@@ -16,8 +16,8 @@ refuses never reaches the drive. Each family of commands sharing an opcode is an
 # caller never breaks a rule; the check stops bugs, such as a command built from
 # a bad value read off a damaged disc.
 #
-# Each family's docstring names the draft and section its layout comes from;
-# `drive` lists the drafts with their links.
+# A comment above each family gives its layout and the draft and section it
+# comes from; `drive` lists the drafts with their links.
 
 from dataclasses import dataclass
 from typing import ClassVar
@@ -45,8 +45,8 @@ class Opcode:
     """A family of commands sharing one opcode, and the rule they must pass.
 
     Defining a subclass adds its family to `ALLOWLIST`. A subclass sets `opcode`
-    and defines `allows`; its docstring gives the command layout and the draft
-    and section it comes from. Its commands follow the class.
+    and defines `allows`; a comment above it gives the command layout and the
+    draft and section it comes from. Its commands follow the class.
     """
 
     # A family is only added once it is needed and understood (see the comments
@@ -111,21 +111,21 @@ def check_allowed(command: DriveCommand) -> None:
 ################################################################################
 
 
+# The CDB, from MMC-5 section 6.14, table 339::
+#
+#     byte 0     Operation Code (1Eh)
+#     bytes 1-3  reserved
+#     byte 4     bits 7-2: reserved
+#                bit 1: Persistent (0: act on the ordinary lock; 1: act on the
+#                       separate persistent lock)
+#                bit 0: Prevent (0: clear that lock; 1: set it)
+#     byte 5     Control
 class OpcodePreventAllowMediumRemoval(Opcode):
-    """PREVENT ALLOW MEDIUM REMOVAL (1Eh); MMC-5 section 6.14.
+    """PREVENT ALLOW MEDIUM REMOVAL (1Eh): locks or unlocks the tray.
 
-    Locks the tray, so the disc can't be removed while a program is using it, or
-    unlocks it. While it's locked, the drive's eject button does nothing.
-    Burning software, for example, locks the tray while it writes a disc.
-
-    6 bytes:
-
-    - bytes 1 to 3: reserved
-    - byte 4, bits 7-2: reserved
-    - byte 4, bit 1: Persistent (0: act on the ordinary lock; 1: act on the
-      separate persistent lock)
-    - byte 4, bit 0: Prevent (0: clear that lock; 1: set it)
-    - byte 5: Control
+    While it's locked, the disc can't be removed and the drive's eject button
+    does nothing. Burning software, for example, locks the tray while it writes
+    a disc.
     """
 
     opcode = 0x1E
@@ -135,9 +135,9 @@ class OpcodePreventAllowMediumRemoval(Opcode):
     def allows(cls, cdb: bytes) -> bool:
         """Allow clearing the ordinary lock only.
 
-        Every byte after the opcode is 0: Persistent = 0 and Prevent = 0. Never
-        set either lock, or clear the persistent one (nothing needs to).
+        Never set either lock, or clear the persistent one (nothing needs to).
         """
+        # Every byte after the opcode is 0: Persistent = 0 and Prevent = 0.
         return len(cdb) == cls.LENGTH and not any(cdb[1:])
 
 
@@ -148,27 +148,27 @@ UNLOCK = DriveCommand(
 """Unlock the tray, in case another program left it locked."""
 
 
+# The CDB, from MMC-5 section 6.40, table 625::
+#
+#     byte 0  Operation Code (1Bh)
+#     byte 1  bits 7-1: reserved
+#             bit 0: Immed (answer at once, before the action finishes)
+#     byte 2  reserved
+#     byte 3  bits 7-2: reserved
+#             bits 1-0: Format-Layer Number (used with FL)
+#     byte 4  bits 7-4: Power Conditions (0: leave the power state alone;
+#                       otherwise LoEj and Start are ignored)
+#             bit 3: reserved
+#             bit 2: FL (switch a hybrid disc to the Format-Layer Number)
+#             bit 1: LoEj (load or eject the disc)
+#             bit 0: Start (with LoEj: 1 loads the disc, 0 ejects it; without
+#                    LoEj: 1 spins the disc up, 0 stops it)
+#     byte 5  Control
 class OpcodeStartStopUnit(Opcode):
-    """START STOP UNIT (1Bh); MMC-5 section 6.40.
+    """START STOP UNIT (1Bh): ejects or loads the disc, or spins it up or down.
 
-    Ejects or loads the disc, spins it up or stops it, or changes the drive's
-    power state. Operating systems and players use it to eject a disc, and to
-    stop it spinning when it isn't needed.
-
-    6 bytes:
-
-    - byte 1, bits 7-1: reserved
-    - byte 1, bit 0: Immed (answer at once, before the action finishes)
-    - byte 2: reserved
-    - byte 3: Format-layer Number (used with FL), and reserved bits
-    - byte 4, bits 7-4: Power Conditions (0: leave the power state alone;
-      otherwise LoEj and Start are ignored)
-    - byte 4, bit 3: reserved
-    - byte 4, bit 2: FL (switch a hybrid disc to the Format-layer Number)
-    - byte 4, bit 1: LoEj (load or eject the disc)
-    - byte 4, bit 0: Start (with LoEj: 1 loads the disc, 0 ejects it; without
-      LoEj: 1 spins the disc up, 0 stops it)
-    - byte 5: Control
+    It can also change the drive's power state. Operating systems and players
+    use it to eject a disc, and to stop it spinning when it isn't needed.
     """
 
     opcode = 0x1B
@@ -179,10 +179,11 @@ class OpcodeStartStopUnit(Opcode):
     def allows(cls, cdb: bytes) -> bool:
         """Allow ejecting only, answering once the eject is done.
 
-        LoEj = 1; every other bit is 0, Immed, Start, FL and Power Conditions
-        included. Never load, stop or start the disc, switch its layer, or
-        change the power state.
+        Never load the disc, start or stop it, switch its layer, or change the
+        power state.
         """
+        # LoEj = 1; every other bit is 0, Immed, Start, FL and Power Conditions
+        # included.
         return (
             len(cdb) == cls.LENGTH
             and cdb[1] == 0

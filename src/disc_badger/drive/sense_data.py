@@ -1,8 +1,42 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Sense data: a drive's report of an error or other condition."""
 
-# The layouts are from SPC-3, section 4.5; `drive` lists the drafts with their
-# links.
+# The layouts of sense data, from SPC-3 section 4.5; `drive` lists the drafts
+# with their links. It comes in two standard formats, told apart by the response
+# code. Response code 7Fh is vendor specific, with a layout the standard doesn't
+# define.
+#
+# Fixed format, response codes 70h and 71h (section 4.5.3, table 26)::
+#
+#     byte 0       bit 7: VALID (the INFORMATION field is valid)
+#                  bits 6-0: RESPONSE CODE
+#     byte 1       obsolete
+#     byte 2       bit 7: FILEMARK (a tape reached a file mark)
+#                  bit 6: EOM (end of medium)
+#                  bit 5: ILI (incorrect length indicator)
+#                  bit 4: reserved
+#                  bits 3-0: SENSE KEY
+#     bytes 3-6    INFORMATION
+#     byte 7       ADDITIONAL SENSE LENGTH (n - 7)
+#     bytes 8-11   COMMAND-SPECIFIC INFORMATION
+#     byte 12      ADDITIONAL SENSE CODE
+#     byte 13      ADDITIONAL SENSE CODE QUALIFIER
+#     byte 14      FIELD REPLACEABLE UNIT CODE
+#     bytes 15-17  byte 15, bit 7: SKSV (sense key specific valid)
+#                  the rest: SENSE KEY SPECIFIC
+#     bytes 18-n   additional sense bytes
+#
+# Descriptor format, response codes 72h and 73h (section 4.5.2, table 13)::
+#
+#     byte 0     bit 7: reserved
+#                bits 6-0: RESPONSE CODE
+#     byte 1     bits 7-4: reserved
+#                bits 3-0: SENSE KEY
+#     byte 2     ADDITIONAL SENSE CODE
+#     byte 3     ADDITIONAL SENSE CODE QUALIFIER
+#     bytes 4-6  reserved
+#     byte 7     ADDITIONAL SENSE LENGTH (n - 7)
+#     bytes 8-n  sense data descriptors
 
 from dataclasses import dataclass
 from enum import IntEnum, unique
@@ -117,44 +151,7 @@ _SENSE_KEY_MEANINGS: dict[int, str] = {
 
 @dataclass(frozen=True)
 class SenseData:
-    """A drive's report of an error or other condition (SPC-3 section 4.5).
-
-    The drive sends it with the status CHECK CONDITION, or in answer to REQUEST
-    SENSE. It usually says why a command failed, but can also report a recovered
-    error, a changed disc (UNIT ATTENTION), or an earlier command that failed
-    later (a deferred error).
-
-    Its sense key says what kind of condition it is (such as ILLEGAL REQUEST),
-    and the additional sense code (ASC) and its qualifier (ASCQ) say which one
-    (such as MEDIUM REMOVAL PREVENTED). It comes in two formats, told apart by
-    the response code in the low 7 bits of byte 0. Both keep in byte 7 the
-    number of bytes after it. Response code 7Fh is vendor specific, with a
-    layout the standard doesn't define.
-
-    Fixed format, response codes 70h and 71h (section 4.5.3, table 26)::
-
-        byte 0       bit 7: VALID; bits 6-0: RESPONSE CODE
-        byte 1       obsolete
-        byte 2       bit 7: FILEMARK; bit 6: EOM; bit 5: ILI; bit 4: reserved;
-                     bits 3-0: SENSE KEY
-        bytes 3-6    INFORMATION
-        byte 7       ADDITIONAL SENSE LENGTH (n - 7)
-        bytes 8-11   COMMAND-SPECIFIC INFORMATION
-        byte 12      ADDITIONAL SENSE CODE
-        byte 13      ADDITIONAL SENSE CODE QUALIFIER
-        byte 14      FIELD REPLACEABLE UNIT CODE
-        bytes 15-17  byte 15, bit 7: SKSV; the rest: SENSE KEY SPECIFIC
-        bytes 18-n   additional sense bytes
-
-    Descriptor format, response codes 72h and 73h (section 4.5.2, table 13)::
-
-        byte 0       bit 7: reserved; bits 6-0: RESPONSE CODE
-        byte 1       bits 7-4: reserved; bits 3-0: SENSE KEY
-        byte 2       ADDITIONAL SENSE CODE
-        byte 3       ADDITIONAL SENSE CODE QUALIFIER
-        bytes 4-6    reserved
-        byte 7       ADDITIONAL SENSE LENGTH (n - 7)
-        bytes 8-n    sense data descriptors
+    """A drive's report of an error or other condition.
 
     Only `parse` builds one.
     """
