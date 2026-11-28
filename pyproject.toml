@@ -74,7 +74,7 @@ ignore = [
     "T201",  # the command line prints to the user on purpose
 ]
 "tools/**" = [
-    # Developer tools run git, Python and uv by full path, with only the
+    # Developer tools run git, Python, and uv by full path, with only the
     # repository's own file names and settings as arguments.
     "S603",
     "T201",  # developer tools print their findings on purpose

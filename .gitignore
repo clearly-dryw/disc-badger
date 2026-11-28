@@ -1,7 +1,7 @@
 # Private notes for Claude sessions on one machine (local paths, private links)
 CLAUDE.local.md
 
-# Disc images, video and rip work files: large, and copies of copyrighted discs
+# Disc images, video, and rip work files: large, and copies of copyrighted discs
 *.iso
 *.img
 *.mkv
@@ -13,7 +13,7 @@ CLAUDE.local.md
 !/uv.lock
 *.tmp
 
-# Decryption key caches, key files and logs that may print keys
+# Decryption key caches, key files, and logs that may print keys
 dvdcss/
 *dvdcss*.log
 KEYDB.cfg

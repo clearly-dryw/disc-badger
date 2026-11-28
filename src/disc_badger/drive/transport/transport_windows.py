@@ -12,9 +12,9 @@ passes to `TransportWindows`.
 #   https://learn.microsoft.com/windows-hardware/drivers/kernel/defining-i-o-control-codes
 # - "Specifying Device Types", FILE_DEVICE_CONTROLLER:
 #   https://learn.microsoft.com/windows-hardware/drivers/kernel/specifying-device-types
-# - "Generic Access Rights", GENERIC_READ and GENERIC_WRITE:
+# - "Generic Access Rights", GENERIC_READ, and GENERIC_WRITE:
 #   https://learn.microsoft.com/windows/win32/secauthz/generic-access-rights
-# - "CreateFileW", FILE_SHARE_READ, FILE_SHARE_WRITE and OPEN_EXISTING:
+# - "CreateFileW", FILE_SHARE_READ, FILE_SHARE_WRITE, and OPEN_EXISTING:
 #   https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew
 #
 # The rest appear only in the Windows SDK's headers (ntddscsi.h, devioctl.h);
@@ -48,7 +48,7 @@ _DRIVE_NAME = re.compile(r"^(?:\\\\\.\\)?([A-Za-z]):?\\?$")
 
 
 def normalize_name(name: str) -> str:
-    r"""Turn `D`, `D:`, `D:\`, `d:` or `\\.\D:` into `D:`."""
+    r"""Turn `D`, `D:`, `D:\`, `d:`, or `\\.\D:` into `D:`."""
     stripped = name.strip()
     match = _DRIVE_NAME.match(stripped)
     if match is None:

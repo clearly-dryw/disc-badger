@@ -5,7 +5,7 @@ The commands are SCSI commands: the command set computers use to control storage
 devices, which optical drives understand whether they connect by SATA or USB.
 `Drive._send` calls `check_allowed` on every command; anything the allowlist
 refuses never reaches the drive. Each family of commands sharing an opcode is an
-`Opcode` subclass, holding its layout, its rule and its commands.
+`Opcode` subclass, holding its layout, its rule, and its commands.
 """
 
 # Everything that can reach a drive is in this file, to be reviewed in one
@@ -182,7 +182,7 @@ class OpcodeStartStopUnit(Opcode):
         Never load the disc, start or stop it, switch its layer, or change the
         power state.
         """
-        # LoEj = 1; every other bit is 0, Immed, Start, FL and Power Conditions
+        # LoEj = 1; every other bit is 0, Immed, Start, FL, and Power Conditions
         # included.
         return (
             len(cdb) == cls.LENGTH

@@ -15,7 +15,7 @@ from tests.fakes import (
 # out, not read from the module, so a wrong number there can't pass unnoticed.
 SENSE_BUFFER_SIZE_BYTES = 252
 
-# The tray is locked, in each format, and the sense key, ASC and ASCQ that say
+# The tray is locked, in each format, and the sense key, ASC, and ASCQ that say
 # so: 5h ILLEGAL REQUEST, 53h/02h MEDIUM REMOVAL PREVENTED.
 FIXED = SENSE_DATA_TRAY_LOCKED_FIXED
 DESCRIPTOR = SENSE_DATA_TRAY_LOCKED_DESCRIPTOR

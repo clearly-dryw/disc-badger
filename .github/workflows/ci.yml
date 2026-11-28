@@ -6,7 +6,7 @@
 # Everything is pinned to an exact version: actions to a full commit, machines
 # and Python to a version, uv to the oldest pyproject.toml allows, and Python
 # packages to a version and hash in uv.lock. Dependabot proposes updates for the
-# actions and packages; the machine, Python and uv versions are updated by hand.
+# actions and packages; the machine, Python, and uv are updated by hand.
 name: CI
 
 on:

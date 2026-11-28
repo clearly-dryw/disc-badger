@@ -97,7 +97,7 @@ class Drive:
         Raise ValueError if it can't be a drive, or NotImplementedError if Disc
         Badger doesn't support this operating system. On each one:
 
-        - Windows: `D`, `D:`, `D:\`, `d:` and `\\.\D:` all become `D:`.
+        - Windows: `D`, `D:`, `D:\`, `d:`, and `\\.\D:` all become `D:`.
         """
         return system.normalize_name(name)
 

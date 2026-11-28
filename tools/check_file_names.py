@@ -12,7 +12,7 @@ import sys
 
 from exit_code import ExitCode
 
-# A file or folder name: ASCII letters, digits, ".", "_" and "-", not starting
+# A file or folder name: ASCII letters, digits, ".", "_", and "-", not starting
 # with "-". Other names cause trouble across systems and tools: macOS and
 # Windows store accented letters differently, some tools mangle them, scripts
 # trip over spaces, and a leading "-" makes a name look like an option.
@@ -41,7 +41,7 @@ def main(argv: list[str]) -> ExitCode:
     for name in bad:
         print(
             f"{name}: rename this file; names use only ASCII letters, digits, "
-            "`.`, `_` and `-`, and don't start with `-`",
+            "`.`, `_`, and `-`, and don't start with `-`",
         )
     return ExitCode.PROBLEMS if bad else ExitCode.OK
 

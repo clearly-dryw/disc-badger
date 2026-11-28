@@ -53,7 +53,7 @@ _SENSE_KEY_MASK = 0x0F
 
 @dataclass(frozen=True)
 class _Format:
-    """Where one standard format keeps the sense key, ASC and ASCQ."""
+    """Where one standard format keeps the sense key, ASC, and ASCQ."""
 
     sense_key_byte: int
     asc_byte: int
@@ -218,7 +218,7 @@ class SenseData:
         )
 
     def sense_report(self) -> str | None:
-        """Return the sense key, ASC and ASCQ as people write them, or None.
+        """Return the sense key, ASC, and ASCQ as people write them, or None.
 
         For example "sense 5/53/02": the key as one hex digit, the ASC and ASCQ
         as two. A deferred error reads "deferred sense 5/53/02". None when the

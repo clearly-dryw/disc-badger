@@ -55,14 +55,14 @@ _OTHER_BULLET = re.compile(r"^[*+] ")
 # that holds a backtick itself, which single ones can't enclose.
 _DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
 
-# A comment that switches checks off, for a line, a block or a whole file,
-# whichever tool reads it: ruff, its formatter, pyright or another type checker.
-# Exceptions go in pyproject.toml instead, for a whole file or folder, with a
-# reason, where reviewers see every exception in one place. A comment counts at
-# its start or after another `#`, in capitals too, as ruff reads them either
-# way. Any `ruff:`, `flake8:` or `pyright:` comment counts, even one that makes
-# checks stricter, as its settings belong in pyproject.toml too; ruff still
-# obeys comments meant for flake8, the tool it replaces.
+# A comment that switches checks off, for a line, a block, or a whole file,
+# whichever tool reads it: ruff, its formatter, pyright, or another type
+# checker. Exceptions go in pyproject.toml instead, for a whole file or folder,
+# with a reason, where reviewers see every exception in one place. A comment
+# counts at its start or after another `#`, in capitals too, as ruff reads them
+# either way. Any `ruff:`, `flake8:`, or `pyright:` comment counts, even one
+# that makes checks stricter, as its settings belong in pyproject.toml too; ruff
+# still obeys comments meant for flake8, the tool it replaces.
 _EXCEPTION_COMMENT = re.compile(
     r"(^|#)\s*(noqa|ruff:|flake8:|pyright:|type:\s*ignore"
     r"|fmt:\s*(off|on|skip)|isort:\s*(off|on|skip))",

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Stand-ins the tests use in place of real drives, systems and transports.
+"""Stand-ins the tests use in place of real drives, systems, and transports.
 
 Each module stands in for the source module of the same name. This package
 re-exports every name, so tests import them from `tests.fakes` itself.

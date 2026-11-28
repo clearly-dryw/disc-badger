@@ -28,8 +28,8 @@ from disc_badger.drive.transport import (
 SENSE_DATA_TRAY_LOCKED_FIXED = bytes.fromhex(
     "70 00 05 00 00 00 00 0A 00 00 00 00 53 02 00 00 00 00",
 )
-# In descriptor format (section 4.5.2): response code 72h in byte 0, the key,
-# ASC and ASCQ in bytes 1 to 3, and no descriptors after byte 7.
+# In descriptor format (section 4.5.2): response code 72h in byte 0; the key,
+# ASC, and ASCQ in bytes 1 to 3; and no descriptors after byte 7.
 SENSE_DATA_TRAY_LOCKED_DESCRIPTOR = bytes.fromhex("72 05 53 02 00 00 00 00")
 
 GOOD = DriveAnswer(scsi_status=ScsiStatus.GOOD, sense_data=None)

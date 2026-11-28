@@ -60,7 +60,7 @@ class DriveConnectError(Exception):
         os_report: str | None,
         reason: DriveConnectReason,
     ) -> None:
-        """Record the drive, what the system reported and what it means."""
+        """Record the drive, what the system reported, and what it means."""
         if os_error is not None and os_report is None:
             raise ValueError("an os_error needs an os_report")
         self.drive_name = drive_name
