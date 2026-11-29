@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Stand-ins for a transport: `TransportFake` and the answers it gives."""
 
-from typing import ClassVar
+from typing import ClassVar, override
 
 from disc_badger.drive.commands import DriveCommand
 from disc_badger.drive.scsi_status import ScsiStatus
@@ -64,9 +64,11 @@ class TransportFake(Transport):
         self.disconnected = False
         TransportFake.made.append(self)
 
+    @override
     def disconnect(self) -> None:
         self.disconnected = True
 
+    @override
     def send(self, command: DriveCommand) -> CommandResult:
         if self.disconnected:
             raise RuntimeError("the fake transport is disconnected")

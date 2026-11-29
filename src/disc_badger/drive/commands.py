@@ -20,7 +20,7 @@ refuses never reaches the drive. Each family of commands sharing an opcode is an
 # comes from; `drive` lists the drafts with their links.
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, override
 
 ################################################################################
 # The allowlist
@@ -131,6 +131,7 @@ class OpcodePreventAllowMediumRemoval(Opcode):
     opcode = 0x1E
     LENGTH = 6
 
+    @override
     @classmethod
     def allows(cls, cdb: bytes) -> bool:
         """Allow clearing the ordinary lock only.
@@ -175,6 +176,7 @@ class OpcodeStartStopUnit(Opcode):
     LENGTH = 6
     LOEJ = 0b10
 
+    @override
     @classmethod
     def allows(cls, cdb: bytes) -> bool:
         """Allow ejecting only, answering once the eject is done.

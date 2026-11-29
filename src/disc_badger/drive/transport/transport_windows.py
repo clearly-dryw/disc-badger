@@ -24,7 +24,7 @@ passes to `TransportWindows`.
 import ctypes
 import re
 from enum import IntEnum, unique
-from typing import NewType, Protocol
+from typing import NewType, Protocol, override
 
 from disc_badger.drive.commands import DriveCommand
 from disc_badger.drive.sense_data import SenseData
@@ -400,6 +400,7 @@ class TransportWindows(Transport):
             )
         self._device_handle: Handle | None = device_handle
 
+    @override
     def disconnect(self) -> None:
         """Give up the handle; calling it again does nothing."""
         # Windows reuses handle numbers, so closing one twice could close
@@ -411,6 +412,7 @@ class TransportWindows(Transport):
         _ = self._c_calls.close_handle(self._device_handle)
         self._device_handle = None
 
+    @override
     def send(self, command: DriveCommand) -> CommandResult:
         """Send one command that moves no data."""
         if self._device_handle is None:

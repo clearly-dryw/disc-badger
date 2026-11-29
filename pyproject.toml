@@ -102,6 +102,9 @@ venv = ".venv"
 extraPaths = ["src", "tools"]
 # Ignoring a result must be explicit: `_ = call()`, with a comment saying why.
 reportUnusedCallResult = "error"
+# A method that replaces its base class's says so with `@override`, so renaming
+# the base method can't silently leave the old one unused.
+reportImplicitOverride = "error"
 
 # The text check, tools/check_text.py, reads every file git tracks but these.
 [tool.check-text]
