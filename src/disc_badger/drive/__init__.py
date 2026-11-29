@@ -32,6 +32,7 @@ from disc_badger.drive.transport import (
 )
 
 __all__ = [
+    "CommandError",
     "CommandResult",
     "Drive",
     "DriveAnswer",
@@ -41,6 +42,21 @@ __all__ = [
     "OsFailureKind",
     "SenseData",
 ]
+
+
+class CommandError(Exception):
+    """A command that failed; the message is why, from `failure_reason`.
+
+    For example "sense 5/53/02: the drive rejected the request".
+    """
+
+    result: CommandResult
+    """What came back: the drive's answer, or why there was none."""
+
+    def __init__(self, result: CommandResult) -> None:
+        """Keep the failed command's result."""
+        super().__init__(result.failure_reason())
+        self.result = result
 
 
 class Drive:
@@ -88,6 +104,15 @@ class Drive:
         commands.check_allowed(command)
         return self._transport.send(command)
 
+    def _send_or_raise(self, command: DriveCommand) -> None:
+        """Send one allowed command; raise CommandError if it failed."""
+        # Operations use this when a failed command means they can't carry on,
+        # so their callers get an exception rather than a result whose two types
+        # they would have to sort.
+        result = self._send(command)
+        if not result.succeeded():
+            raise CommandError(result)
+
     # Names --------------------------------------------------------------------
 
     @staticmethod
@@ -103,8 +128,8 @@ class Drive:
 
     # Tray ---------------------------------------------------------------------
 
-    def eject(self) -> CommandResult:
-        """Unlock the tray, then eject; the result is the eject's.
+    def eject(self) -> None:
+        """Unlock the tray, then eject; raise CommandError if the eject fails.
 
         The eject is tried even if the unlock fails.
         """
@@ -112,4 +137,4 @@ class Drive:
         # drive's eject button stops working. The unlock's result isn't needed,
         # since the eject is sent either way.
         _ = self._send(commands.UNLOCK)
-        return self._send(commands.EJECT)
+        self._send_or_raise(commands.EJECT)
