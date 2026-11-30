@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A stand-in for `transport_windows_c`, the calls into Windows."""
 
+import ctypes
 from dataclasses import dataclass
 
 from disc_badger.drive.scsi_status import ScsiStatus
@@ -20,10 +21,12 @@ ERROR_GEN_FAILURE = 31  # "A device attached to the system is not functioning."
 
 @dataclass(frozen=True)
 class WindowsAnswer:
-    """What Windows writes into a delivered command's buffer from the drive."""
+    """What Windows writes into a delivered command's buffers from the drive."""
 
     scsi_status: int = ScsiStatus.GOOD
     sense_data: bytes = b""
+    data: bytes = b""
+    """The data the drive sends; as much as the data buffer holds arrives."""
 
 
 class TransportWindowsCFake:
@@ -85,6 +88,13 @@ class TransportWindowsCFake:
             return False
         pass_through.ScsiStatus = answer.scsi_status
         in_out_buffer.Sense[: len(answer.sense_data)] = list(answer.sense_data)
+        # Write the data into the data buffer, no more than it holds, and say
+        # how much arrived, as Windows does. memmove returns the buffer's
+        # address, which isn't needed.
+        received = answer.data[: pass_through.DataTransferLength]
+        if received:
+            _ = ctypes.memmove(pass_through.DataBuffer, received, len(received))
+        pass_through.DataTransferLength = len(received)
         return True
 
     def close_handle(self, device_handle: Handle) -> bool:

@@ -6,9 +6,12 @@ import pytest
 from disc_badger.drive import commands
 from disc_badger.drive.commands import (
     ALLOWLIST,
+    EJECT,
+    INQUIRY,
     CommandNotAllowedError,
     DriveCommand,
     Opcode,
+    OpcodeInquiry,
     OpcodePreventAllowMediumRemoval,
     OpcodeStartStopUnit,
 )
@@ -21,6 +24,7 @@ EVERY_COMMAND = [
 
 OPCODE_COUNT = 256  # an opcode is one byte
 
+INQUIRY_RULE = "breaks the rule of OpcodeInquiry"
 UNLOCK_RULE = "breaks the rule of OpcodePreventAllowMediumRemoval"
 EJECT_RULE = "breaks the rule of OpcodeStartStopUnit"
 
@@ -33,8 +37,17 @@ def _any_rule(
     return len(cdb) > 0
 
 
+def _no_data(
+    _cls: type[Opcode],
+    _cdb: bytes,
+) -> int:
+    """Serve as a family's data size; it never runs in these tests."""
+    return 0
+
+
 def test_every_family_is_on_the_allowlist() -> None:
     expected = {
+        0x12: OpcodeInquiry,
         0x1E: OpcodePreventAllowMediumRemoval,
         0x1B: OpcodeStartStopUnit,
     }
@@ -49,6 +62,13 @@ def test_every_command_passes_its_familys_rule(command: DriveCommand) -> None:
 @pytest.mark.parametrize(
     ("cdb", "reason"),
     [
+        ("12 01 80 00 FF 00", INQUIRY_RULE),  # the serial number page
+        ("12 01 00 00 60 00", INQUIRY_RULE),  # a vital product data page
+        ("12 02 00 00 60 00", INQUIRY_RULE),  # the obsolete bit in byte 1
+        ("12 00 80 00 60 00", INQUIRY_RULE),  # a page code without EVPD
+        ("12 00 00 01 00 00", INQUIRY_RULE),  # more than 255 bytes
+        ("12 00 00 00 60 80", INQUIRY_RULE),  # a vendor bit in Control
+        ("12 00 00 00 60", INQUIRY_RULE),  # too short
         ("1E 00 00 00 01 00", UNLOCK_RULE),  # lock the tray
         ("1E 00 00 00 03 00", UNLOCK_RULE),  # set the persistent lock
         ("1E 00 00 00 02 00", UNLOCK_RULE),  # clear it (nothing needs to)
@@ -98,25 +118,72 @@ def test_the_timeout_doesnt_affect_the_allowlist() -> None:
     commands.check_allowed(longer)
 
 
+def test_inquiry_may_ask_for_less_data() -> None:
+    # 36 bytes: the standard data up to the product revision.
+    shorter = DriveCommand(
+        cdb=bytes.fromhex("12 00 00 00 24 00"),
+        timeout_s=10,
+        data_in_size_bytes=36,
+    )
+    commands.check_allowed(shorter)
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        (
+            DriveCommand(cdb=INQUIRY.cdb, timeout_s=10, data_in_size_bytes=95),
+            "has room for 95 bytes back, but the CDB asks for 96",
+        ),
+        (
+            DriveCommand(cdb=EJECT.cdb, timeout_s=30, data_in_size_bytes=8),
+            "has room for 8 bytes back, but the CDB asks for 0",
+        ),
+    ],
+)
+def test_a_command_must_have_room_for_exactly_the_data_it_asks_for(
+    command: DriveCommand,
+    reason: str,
+) -> None:
+    with pytest.raises(CommandNotAllowedError, match=reason):
+        commands.check_allowed(command)
+
+
 # An incomplete family is refused when it is defined, before it is added to the
 # allowlist, so these test classes leave ALLOWLIST as it was. type() defines
 # each class, as a class statement would.
 
 
 def test_a_family_must_set_its_opcode() -> None:
+    contents = {
+        "allows": classmethod(_any_rule),
+        "data_in_size_bytes": classmethod(_no_data),
+    }
     with pytest.raises(TypeError, match="doesn't set its opcode"):
         # It raises, so there is no result to use.
-        _ = type("NoOpcode", (Opcode,), {"allows": classmethod(_any_rule)})
+        _ = type("NoOpcode", (Opcode,), contents)
 
 
 def test_a_family_must_define_its_rule() -> None:
+    contents = {"opcode": 0x00, "data_in_size_bytes": classmethod(_no_data)}
     with pytest.raises(TypeError, match="doesn't define its allows rule"):
         # It raises, so there is no result to use.
-        _ = type("NoRule", (Opcode,), {"opcode": 0x12})
+        _ = type("NoRule", (Opcode,), contents)
+
+
+def test_a_family_must_say_how_much_data_it_receives() -> None:
+    contents = {"opcode": 0x00, "allows": classmethod(_any_rule)}
+    with pytest.raises(TypeError, match="doesn't say how much data"):
+        # It raises, so there is no result to use.
+        _ = type("NoDataSize", (Opcode,), contents)
 
 
 def test_a_family_cant_reuse_an_opcode() -> None:
-    contents = {"opcode": 0x1B, "allows": classmethod(_any_rule)}
+    contents = {
+        "opcode": 0x1B,
+        "allows": classmethod(_any_rule),
+        "data_in_size_bytes": classmethod(_no_data),
+    }
     with pytest.raises(TypeError, match="reuses opcode 1b of OpcodeStartStop"):
         # It raises, so there is no result to use.
         _ = type("Again", (Opcode,), contents)

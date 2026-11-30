@@ -3,7 +3,8 @@
 
 from typing import ClassVar, override
 
-from disc_badger.drive.commands import DriveCommand
+from disc_badger.drive.commands import DriveCommand, OpcodeInquiry
+from disc_badger.drive.inquiry import PeripheralQualifier
 from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
@@ -32,7 +33,24 @@ SENSE_DATA_TRAY_LOCKED_FIXED = bytes.fromhex(
 # ASC, and ASCQ in bytes 1 to 3; and no descriptors after byte 7.
 SENSE_DATA_TRAY_LOCKED_DESCRIPTOR = bytes.fromhex("72 05 53 02 00 00 00 00")
 
+# Standard INQUIRY data for an optical drive, with a made-up identity (SPC-3
+# section 6.4.2, table 81): qualifier 000b and device type 05h in byte 0, RMB
+# (removable) in byte 1, version 05h (SPC-3) in byte 2, response data format 2
+# in byte 3, additional length 31 in byte 4 (36 bytes in all), then the vendor,
+# product, and revision.
+INQUIRY_DATA_OPTICAL_DRIVE = (
+    bytes([0x05, 0x80, 0x05, 0x02, 31, 0, 0, 0])
+    + b"FAKE    "
+    + b"OPTICAL DRIVE   "
+    + b"1.00"
+)
+
 GOOD = DriveAnswer(scsi_status=ScsiStatus.GOOD, sense_data=None)
+OPTICAL_DRIVE = DriveAnswer(
+    scsi_status=ScsiStatus.GOOD,
+    sense_data=None,
+    data=INQUIRY_DATA_OPTICAL_DRIVE,
+)
 REFUSED = DriveAnswer(
     scsi_status=ScsiStatus.CHECK_CONDITION,
     sense_data=SenseData.parse(SENSE_DATA_TRAY_LOCKED_FIXED),
@@ -47,19 +65,39 @@ OS_FAILED = OsFailure(
 )
 
 
-class TransportFake(Transport):
-    """Records the commands it is sent and answers from a list.
+def inquiry_answer_for(
+    device_type: int,
+    qualifier: int = PeripheralQualifier.CONNECTED,
+) -> DriveAnswer:
+    """Return an answer to INQUIRY from a device of this type and qualifier."""
+    first_byte = qualifier << 5 | device_type
+    return DriveAnswer(
+        scsi_status=ScsiStatus.GOOD,
+        sense_data=None,
+        data=bytes([first_byte]) + INQUIRY_DATA_OPTICAL_DRIVE[1:],
+    )
 
-    A command with no answer left fails the test, and so does an answer left
-    unused when the test ends (`check_all_answered`, which `conftest.py` runs
-    after every test).
+
+class TransportFake(Transport):
+    """Records the commands it is sent and answers them.
+
+    INQUIRY gets `inquiry_answer`, an optical drive's unless set; every other
+    command gets the next answer from a list. A command with no answer left
+    fails the test, and so does an answer left unused when the test ends
+    (`check_all_answered`, which `conftest.py` runs after every test).
     """
 
+    drive_name = "D:"
     made: ClassVar[list["TransportFake"]] = []
     """Every fake made since the last `check_all_answered`."""
 
-    def __init__(self, *answers: CommandResult) -> None:
+    def __init__(
+        self,
+        *answers: CommandResult,
+        inquiry_answer: CommandResult = OPTICAL_DRIVE,
+    ) -> None:
         self.answers = list(answers)
+        self.inquiry_answer = inquiry_answer
         self.sent: list[tuple[bytes, int]] = []
         self.disconnected = False
         TransportFake.made.append(self)
@@ -73,6 +111,8 @@ class TransportFake(Transport):
         if self.disconnected:
             raise RuntimeError("the fake transport is disconnected")
         self.sent.append((command.cdb, command.timeout_s))
+        if command.cdb[:1] == bytes([OpcodeInquiry.opcode]):
+            return self.inquiry_answer
         if not self.answers:
             message = f"no answer left for CDB [{command.cdb.hex(' ')}]"
             raise AssertionError(message)

@@ -5,7 +5,8 @@ import ctypes
 
 import pytest
 
-from disc_badger.drive.commands import EJECT
+from disc_badger.drive import Drive
+from disc_badger.drive.commands import EJECT, INQUIRY
 from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
@@ -20,6 +21,8 @@ from disc_badger.drive.transport.transport_windows import (
     GENERIC_READ_WRITE,
     IOCTL_SCSI_PASS_THROUGH_DIRECT,
     OPEN_EXISTING,
+    PAGE_SIZE_BYTES,
+    SCSI_IOCTL_DATA_IN,
     SCSI_IOCTL_DATA_UNSPECIFIED,
     SENSE_DATA_SIZE_BYTES,
     DriveType,
@@ -29,6 +32,7 @@ from disc_badger.drive.transport.transport_windows import (
     TransportWindows,
     command_result,
     connect_reason,
+    data_buffer_for,
     device_path,
     drive_type_reason,
     drive_type_report,
@@ -40,6 +44,7 @@ from disc_badger.drive.transport.transport_windows import (
 from tests.fakes import (
     DEVICE_HANDLE,
     ERROR_GEN_FAILURE,
+    INQUIRY_DATA_OPTICAL_DRIVE,
     SENSE_DATA_TRAY_LOCKED_DESCRIPTOR,
     SENSE_DATA_TRAY_LOCKED_FIXED,
     TransportWindowsCFake,
@@ -126,7 +131,9 @@ def test_the_filler_puts_sense_data_where_windows_expects_it() -> None:
 def test_windows_values_match_the_documentation() -> None:
     constants = {
         "IOCTL_SCSI_PASS_THROUGH_DIRECT": IOCTL_SCSI_PASS_THROUGH_DIRECT,
+        "SCSI_IOCTL_DATA_IN": SCSI_IOCTL_DATA_IN,
         "SCSI_IOCTL_DATA_UNSPECIFIED": SCSI_IOCTL_DATA_UNSPECIFIED,
+        "PAGE_SIZE_BYTES": PAGE_SIZE_BYTES,
         "GENERIC_READ_WRITE": GENERIC_READ_WRITE,
         "FILE_SHARE_READ_WRITE": FILE_SHARE_READ_WRITE,
         "OPEN_EXISTING": OPEN_EXISTING,
@@ -134,7 +141,9 @@ def test_windows_values_match_the_documentation() -> None:
     }
     assert constants == {
         "IOCTL_SCSI_PASS_THROUGH_DIRECT": 0x4D014,
+        "SCSI_IOCTL_DATA_IN": 1,
         "SCSI_IOCTL_DATA_UNSPECIFIED": 2,
+        "PAGE_SIZE_BYTES": 4096,
         "GENERIC_READ_WRITE": 0xC0000000,
         "FILE_SHARE_READ_WRITE": 3,
         "OPEN_EXISTING": 3,
@@ -166,7 +175,10 @@ def test_windows_values_match_the_documentation() -> None:
 
 
 def test_the_pass_through_buffer_carries_the_command() -> None:
-    pass_through = pass_through_buffer_for(EJECT).pass_through
+    pass_through_buffer = pass_through_buffer_for(
+        command=EJECT, data_buffer=None
+    )
+    pass_through = pass_through_buffer.pass_through
     assert pass_through.Length == PASS_THROUGH_SIZE_BYTES
     assert pass_through.CdbLength == len(EJECT.cdb)
     assert pass_through.SenseInfoLength == SENSE_DATA_SIZE_BYTES
@@ -179,13 +191,99 @@ def test_the_pass_through_buffer_carries_the_command() -> None:
     assert bytes(pass_through.Cdb) == EJECT.cdb + padding
 
 
+def test_a_command_that_receives_no_data_gets_no_data_buffer() -> None:
+    assert data_buffer_for(EJECT) is None
+
+
+def test_a_data_buffer_is_page_aligned_and_the_size_asked_for() -> None:
+    data_buffer = data_buffer_for(INQUIRY)
+    assert data_buffer is not None
+    assert len(data_buffer) == INQUIRY.data_in_size_bytes
+    assert ctypes.addressof(data_buffer) % PAGE_SIZE_BYTES == 0
+
+
+def test_the_pass_through_buffer_points_at_the_data_buffer() -> None:
+    data_buffer = data_buffer_for(INQUIRY)
+    assert data_buffer is not None
+    pass_through_buffer = pass_through_buffer_for(
+        command=INQUIRY,
+        data_buffer=data_buffer,
+    )
+    pass_through = pass_through_buffer.pass_through
+    assert pass_through.DataIn == SCSI_IOCTL_DATA_IN
+    assert pass_through.DataTransferLength == len(data_buffer)
+    assert pass_through.DataBuffer == ctypes.addressof(data_buffer)
+
+
+def _answered_inquiry(
+    scsi_status: int,
+    received_size_bytes: int,
+) -> DriveAnswer | OsFailure:
+    """Return the result of an INQUIRY the drive answered as given.
+
+    The data buffer holds the optical drive's INQUIRY data, and Windows says
+    `received_size_bytes` of it arrived.
+    """
+    data_buffer = data_buffer_for(INQUIRY)
+    assert data_buffer is not None
+    data_buffer[: len(INQUIRY_DATA_OPTICAL_DRIVE)] = INQUIRY_DATA_OPTICAL_DRIVE
+    pass_through_buffer = pass_through_buffer_for(
+        command=INQUIRY,
+        data_buffer=data_buffer,
+    )
+    pass_through_buffer.pass_through.ScsiStatus = scsi_status
+    pass_through_buffer.pass_through.DataTransferLength = received_size_bytes
+    return command_result(
+        pass_through_buffer=pass_through_buffer,
+        data_buffer=data_buffer,
+        os_error=None,
+    )
+
+
+def test_received_data_is_what_arrived() -> None:
+    arrived_size_bytes = len(INQUIRY_DATA_OPTICAL_DRIVE)  # fewer than asked for
+    answer = _answered_inquiry(
+        scsi_status=ScsiStatus.GOOD,
+        received_size_bytes=arrived_size_bytes,
+    )
+    assert answer == DriveAnswer(
+        scsi_status=ScsiStatus.GOOD,
+        sense_data=None,
+        data=INQUIRY_DATA_OPTICAL_DRIVE,
+    )
+
+
+def test_a_count_past_the_buffer_reads_no_further_than_it() -> None:
+    answer = _answered_inquiry(
+        scsi_status=ScsiStatus.GOOD,
+        received_size_bytes=INQUIRY.data_in_size_bytes + 1,
+    )
+    assert isinstance(answer, DriveAnswer)
+    assert len(answer.data) == INQUIRY.data_in_size_bytes
+
+
+def test_a_refused_command_has_no_data() -> None:
+    answer = _answered_inquiry(
+        scsi_status=ScsiStatus.CHECK_CONDITION,
+        received_size_bytes=len(INQUIRY_DATA_OPTICAL_DRIVE),
+    )
+    assert isinstance(answer, DriveAnswer)
+    assert answer.data == b""
+
+
 def test_a_delivered_command_returns_the_drives_answer() -> None:
-    pass_through_buffer = pass_through_buffer_for(EJECT)
+    pass_through_buffer = pass_through_buffer_for(
+        command=EJECT, data_buffer=None
+    )
     # Answer as a drive refusing the command would.
     pass_through_buffer.pass_through.ScsiStatus = ScsiStatus.CHECK_CONDITION
     sense_sent = SENSE_DATA_TRAY_LOCKED_FIXED
     pass_through_buffer.Sense[: len(sense_sent)] = list(sense_sent)
-    answer = command_result(pass_through_buffer, os_error=None)
+    answer = command_result(
+        pass_through_buffer=pass_through_buffer,
+        data_buffer=None,
+        os_error=None,
+    )
     assert answer == DriveAnswer(
         scsi_status=ScsiStatus.CHECK_CONDITION,
         sense_data=SenseData(
@@ -200,7 +298,11 @@ def test_a_delivered_command_returns_the_drives_answer() -> None:
 
 def test_an_undelivered_command_returns_the_os_error() -> None:
     answer = command_result(
-        pass_through_buffer_for(EJECT),
+        pass_through_buffer=pass_through_buffer_for(
+            command=EJECT,
+            data_buffer=None,
+        ),
+        data_buffer=None,
         os_error=ErrorCode.SEM_TIMEOUT,  # the drive stopped answering
     )
     assert answer == OsFailure(
@@ -331,7 +433,7 @@ def test_a_drive_that_isnt_optical_never_gets_a_handle(
         _ = TransportWindows(drive_name="C:", c_calls=c_calls)
     assert error_info.value.reason is reason
     assert error_info.value.os_error is None
-    assert error_info.value.os_report == drive_type_report(drive_type)
+    assert error_info.value.report == drive_type_report(drive_type)
     assert c_calls.calls == [("get_drive_type", "C:\\")]
 
 
@@ -346,7 +448,7 @@ def test_a_refused_connection_says_why() -> None:
     assert error_info.value.reason is DriveConnectReason.REFUSED
     assert error_info.value.os_error == ErrorCode.INVALID_FUNCTION
     # Written out, so a wrong format or number can't pass unnoticed.
-    assert error_info.value.os_report == "Windows error 1"
+    assert error_info.value.report == "Windows error 1"
 
 
 def test_connect_needs_a_normalized_name() -> None:
@@ -394,6 +496,30 @@ def test_send_returns_a_refusal_and_its_sense_data(sense_sent: bytes) -> None:
             ascq=0x02,
         ),
     )
+
+
+def test_send_returns_the_data_the_drive_sends() -> None:
+    c_calls = TransportWindowsCFake(
+        windows_answer=WindowsAnswer(data=INQUIRY_DATA_OPTICAL_DRIVE),
+    )
+    transport = TransportWindows(drive_name="D:", c_calls=c_calls)
+    answer = transport.send(INQUIRY)
+    assert answer == DriveAnswer(
+        scsi_status=ScsiStatus.GOOD,
+        sense_data=None,
+        data=INQUIRY_DATA_OPTICAL_DRIVE,  # 36 bytes of the 96 asked for
+    )
+
+
+def test_a_drive_connects_through_the_windows_transport() -> None:
+    c_calls = TransportWindowsCFake(
+        windows_answer=WindowsAnswer(data=INQUIRY_DATA_OPTICAL_DRIVE),
+    )
+    _ = Drive(TransportWindows(drive_name="D:", c_calls=c_calls))
+    cdbs_sent = [
+        call[3] for call in c_calls.calls if call[0] == "device_io_control"
+    ]
+    assert cdbs_sent == [INQUIRY.cdb]
 
 
 def test_send_reports_an_undelivered_command() -> None:

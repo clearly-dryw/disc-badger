@@ -29,7 +29,7 @@ from typing import ClassVar, override
 
 @dataclass(frozen=True)
 class DriveCommand:
-    """One command a drive can be sent, and how long to wait for it.
+    """One command for a drive, how long to wait, and how much data returns.
 
     `cdb` is a SCSI Command Descriptor Block: the first byte (the opcode) names
     the command, the rest are its settings.
@@ -39,14 +39,17 @@ class DriveCommand:
     # Timeouts are generous: a drive spinning up a damaged disc can take many
     # seconds to answer.
     timeout_s: int
+    data_in_size_bytes: int = 0
+    """How many bytes the drive sends back, at most; 0 when it sends none."""
 
 
 class Opcode:
     """A family of commands sharing one opcode, and the rule they must pass.
 
     Defining a subclass adds its family to `ALLOWLIST`. A subclass sets `opcode`
-    and defines `allows`; a comment above it gives the command layout and the
-    draft and section it comes from. Its commands follow the class.
+    and defines `allows` and `data_in_size_bytes`; a comment above it gives the
+    command layout and the draft and section it comes from. Its commands follow
+    the class.
     """
 
     # A family is only added once it is needed and understood (see the comments
@@ -69,6 +72,8 @@ class Opcode:
             raise TypeError(f"{name} doesn't set its opcode")
         if "allows" not in vars(cls):
             raise TypeError(f"{name} doesn't define its allows rule")
+        if "data_in_size_bytes" not in vars(cls):
+            raise TypeError(f"{name} doesn't say how much data it receives")
         if cls.opcode in ALLOWLIST:
             other = ALLOWLIST[cls.opcode].__name__
             message = f"{name} reuses opcode {cls.opcode:02x} of {other}"
@@ -78,6 +83,17 @@ class Opcode:
     @classmethod
     def allows(cls, cdb: bytes) -> bool:
         """Return whether this CDB may be sent; every subclass replaces it."""
+        raise NotImplementedError
+
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return how many bytes this allowed CDB asks the drive to send back.
+
+        Every subclass replaces it, returning 0 if its commands receive no data.
+        """
+        # A family's CDB says how much data the drive may send, and its
+        # DriveCommand how much room there is for it; check_allowed refuses a
+        # command where the two differ.
         raise NotImplementedError
 
 
@@ -101,6 +117,13 @@ def check_allowed(command: DriveCommand) -> None:
         reason = f"opcode {cdb[0]:02x} has no Opcode class"
     elif not family.allows(cdb):
         reason = f"it breaks the rule of {family.__name__}"
+    elif (expected := family.data_in_size_bytes(cdb)) != (
+        command.data_in_size_bytes
+    ):
+        reason = (
+            f"it has room for {command.data_in_size_bytes} bytes back, but "
+            f"the CDB asks for {expected}"
+        )
     else:
         return
     raise CommandNotAllowedError(f"CDB [{cdb.hex(' ')}] not sent: {reason}")
@@ -109,6 +132,63 @@ def check_allowed(command: DriveCommand) -> None:
 ################################################################################
 # Command families, each followed by its commands
 ################################################################################
+
+
+# The CDB, from SPC-3 section 6.4.1, table 80::
+#
+#     byte 0     OPERATION CODE (12h)
+#     byte 1     bits 7-2: reserved
+#                bit 1: obsolete
+#                bit 0: EVPD (0: the standard INQUIRY data; 1: a vital product
+#                       data page instead)
+#     byte 2     PAGE CODE (which vital product data page)
+#     bytes 3-4  ALLOCATION LENGTH (the most bytes to send back)
+#     byte 5     CONTROL
+class OpcodeInquiry(Opcode):
+    """INQUIRY (12h): asks the device what it is.
+
+    Its type (an optical drive is 05h), maker, model, and firmware version.
+    Operating systems send it to every device they find.
+    """
+
+    opcode = 0x12
+    LENGTH = 6
+
+    @override
+    @classmethod
+    def allows(cls, cdb: bytes) -> bool:
+        """Allow asking for the standard INQUIRY data only, up to 255 bytes.
+
+        Never ask for a vital product data page, which can hold the drive's
+        serial number.
+        """
+        # EVPD = 0 and Page Code 0. Allocation Length at most 255, so byte 3 is
+        # 0. Every other byte is 0.
+        return (
+            len(cdb) == cls.LENGTH
+            and cdb[1] == 0
+            and cdb[2] == 0
+            and cdb[3] == 0
+            and cdb[5] == 0
+        )
+
+    @override
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return the Allocation Length: the most bytes the drive sends back."""
+        return int.from_bytes(cdb[3:5], byteorder="big")
+
+
+# All of the standard INQUIRY data SPC-3 defines (table 81); what follows is
+# vendor specific.
+INQUIRY_SIZE_BYTES = 96
+
+INQUIRY = DriveCommand(
+    cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, INQUIRY_SIZE_BYTES, 0]),
+    timeout_s=10,
+    data_in_size_bytes=INQUIRY_SIZE_BYTES,
+)
+"""Ask the drive what it is, for its standard INQUIRY data."""
 
 
 # The CDB, from MMC-5 section 6.14, table 339::
@@ -140,6 +220,12 @@ class OpcodePreventAllowMediumRemoval(Opcode):
         """
         # Every byte after the opcode is 0: Persistent = 0 and Prevent = 0.
         return len(cdb) == cls.LENGTH and not any(cdb[1:])
+
+    @override
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return 0: these commands receive no data."""
+        return 0
 
 
 UNLOCK = DriveCommand(
@@ -194,6 +280,12 @@ class OpcodeStartStopUnit(Opcode):
             and cdb[4] == cls.LOEJ
             and cdb[5] == 0
         )
+
+    @override
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return 0: these commands receive no data."""
+        return 0
 
 
 EJECT = DriveCommand(

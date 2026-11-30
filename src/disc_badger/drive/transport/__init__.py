@@ -38,6 +38,9 @@ class DriveConnectReason(Enum):
 
     NO_SUCH_DRIVE = "no such drive"
     NOT_OPTICAL = "not an optical drive"
+    NOT_CONNECTED = "no device connected"
+    INQUIRY_FAILED = "INQUIRY failed"
+    INQUIRY_INVALID = "invalid INQUIRY data"
     REFUSED = "refused"
     DENIED = "access denied"
     UNRECOGNIZED = "unrecognized"
@@ -46,41 +49,42 @@ class DriveConnectReason(Enum):
 class DriveConnectError(Exception):
     """Disc Badger couldn't connect to a drive.
 
-    `reason` says why, the same on every operating system. `os_report` is what
-    the system reported, in its own form, or None when it reported nothing:
-    either an error, whose number is `os_error` and whose meaning is `reason`
-    ("Windows error 5"), or an answer that says its own meaning ("Windows drive
-    type 3: fixed drive, such as a hard disk"), when `os_error` is None.
+    `reason` says why, the same on every operating system. `report` is what the
+    system or the drive reported, in its own form, or None when it reported
+    nothing: either an operating system error, whose number is `os_error` and
+    whose meaning is `reason` ("Windows error 5"), or, when `os_error` is None,
+    an answer that says its own meaning ("Windows drive type 3: fixed drive,
+    such as a hard disk", "SCSI device type 0x00: …").
     """
 
     def __init__(
         self,
         drive_name: str,
         os_error: int | None,
-        os_report: str | None,
+        report: str | None,
         reason: DriveConnectReason,
     ) -> None:
-        """Record the drive, what the system reported, and what it means."""
-        if os_error is not None and os_report is None:
-            raise ValueError("an os_error needs an os_report")
+        """Record the drive, what was reported, and what it means."""
+        if os_error is not None and report is None:
+            raise ValueError("an os_error needs a report")
         self.drive_name = drive_name
         self.os_error = os_error
-        self.os_report = os_report
+        self.report = report
         self.reason = reason
         message = f"couldn't connect to {drive_name} ({self.failure_reason()})"
         super().__init__(message)
 
     def failure_reason(self) -> str:
-        """Return why, after what the system reported, if anything.
+        """Return why, after what was reported, if anything.
 
         For example "Windows error 5: access denied", "Windows drive type 3:
         fixed drive, such as a hard disk", or "not an optical drive".
         """
-        if self.os_report is None:
+        if self.report is None:
             return self.reason.value
         if self.os_error is None:
-            return self.os_report  # it says its own meaning
-        return f"{self.os_report}: {self.reason.value}"
+            return self.report  # it says its own meaning
+        return f"{self.report}: {self.reason.value}"
 
 
 @unique
@@ -131,7 +135,7 @@ class OsFailure:
 
 @dataclass(frozen=True)
 class DriveAnswer:
-    """The drive's answer to a command: its status, and any sense data."""
+    """The drive's answer to a command: its status, sense data, and data."""
 
     scsi_status: int
     """The SCSI status, as a plain number.
@@ -140,6 +144,17 @@ class DriveAnswer:
     """
     sense_data: SenseData | None
     """The drive's report on the command, or None when it sent none."""
+    data: bytes = b""
+    """The data the drive sent back: only what arrived, and only with GOOD.
+
+    Empty for a command that receives none, such as EJECT. A command may receive
+    less than it asked for; `len(data)` says how much.
+    """
+
+    def __post_init__(self) -> None:
+        """Check that data only comes with GOOD, as SCSI sends it."""
+        if self.data and not self.succeeded():
+            raise ValueError("data comes only with a GOOD status")
 
     def succeeded(self) -> bool:
         """Return whether the command worked: the drive answered GOOD."""
@@ -177,7 +192,10 @@ whether the command worked, and why not, doesn't have to ask which one it got.
 
 
 class Transport(Protocol):
-    """A connected drive that can run one command without data."""
+    """A connected drive that can run one command at a time."""
+
+    drive_name: str
+    """The drive's normalized name, such as `D:`."""
 
     def disconnect(self) -> None:
         """Give up the connection; calling it again does nothing."""

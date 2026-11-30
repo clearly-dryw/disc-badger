@@ -8,11 +8,14 @@ re-exports every name, so tests import them from `tests.fakes` itself.
 from tests.fakes.system import pretend_windows
 from tests.fakes.transport import (
     GOOD,
+    INQUIRY_DATA_OPTICAL_DRIVE,
+    OPTICAL_DRIVE,
     OS_FAILED,
     REFUSED,
     SENSE_DATA_TRAY_LOCKED_DESCRIPTOR,
     SENSE_DATA_TRAY_LOCKED_FIXED,
     TransportFake,
+    inquiry_answer_for,
 )
 from tests.fakes.transport_windows_c import (
     DEVICE_HANDLE,
@@ -25,6 +28,8 @@ __all__ = [
     "DEVICE_HANDLE",
     "ERROR_GEN_FAILURE",
     "GOOD",
+    "INQUIRY_DATA_OPTICAL_DRIVE",
+    "OPTICAL_DRIVE",
     "OS_FAILED",
     "REFUSED",
     "SENSE_DATA_TRAY_LOCKED_DESCRIPTOR",
@@ -32,5 +37,6 @@ __all__ = [
     "TransportFake",
     "TransportWindowsCFake",
     "WindowsAnswer",
+    "inquiry_answer_for",
     "pretend_windows",
 ]

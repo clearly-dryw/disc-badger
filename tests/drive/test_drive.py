@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A connected drive: ejecting, what it sends, disconnecting, drive names."""
+"""A connected drive: checking it, ejecting, disconnecting, drive names."""
 
 import sys
 
@@ -9,24 +9,154 @@ from disc_badger import drive
 from disc_badger.drive import CommandError, commands
 from disc_badger.drive.commands import (
     EJECT,
+    INQUIRY,
     UNLOCK,
     CommandNotAllowedError,
     DriveCommand,
 )
-from disc_badger.drive.transport import system
+from disc_badger.drive.inquiry import PeripheralDeviceType, PeripheralQualifier
+from disc_badger.drive.scsi_status import ScsiStatus
+from disc_badger.drive.transport import (
+    CommandResult,
+    DriveAnswer,
+    DriveConnectError,
+    DriveConnectReason,
+    system,
+)
 from tests.fakes import (
     GOOD,
+    INQUIRY_DATA_OPTICAL_DRIVE,
     OS_FAILED,
     REFUSED,
     TransportFake,
+    inquiry_answer_for,
     pretend_windows,
 )
+
+
+def _refused_device(inquiry_answer: CommandResult) -> DriveConnectError:
+    """Make a Drive whose device answers INQUIRY so; return the error raised."""
+    fake = TransportFake(inquiry_answer=inquiry_answer)
+    with pytest.raises(DriveConnectError) as error_info:
+        # It raises, so there is no result to use.
+        _ = drive.Drive(fake)
+    assert fake.sent == [(INQUIRY.cdb, INQUIRY.timeout_s)]  # nothing else
+    assert fake.disconnected
+    return error_info.value
+
+
+def test_a_drive_is_asked_what_it_is_before_anything_else() -> None:
+    fake = TransportFake()
+    _ = drive.Drive(fake)  # an optical drive: nothing is raised
+    # Written out, so a wrong command can't pass unnoticed.
+    assert fake.sent == [(bytes.fromhex("12 00 00 00 60 00"), 10)]
+    assert not fake.disconnected
+
+
+def test_a_drive_keeps_what_it_said_it_is() -> None:
+    inquiry_data = drive.Drive(TransportFake()).inquiry_data
+    assert inquiry_data.raw == INQUIRY_DATA_OPTICAL_DRIVE
+    assert (
+        inquiry_data.vendor,
+        inquiry_data.product,
+        inquiry_data.revision,
+    ) == (
+        "FAKE",
+        "OPTICAL DRIVE",
+        "1.00",
+    )
+
+
+def test_a_device_that_isnt_optical_is_refused() -> None:
+    disk = inquiry_answer_for(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
+    error = _refused_device(disk)
+    assert error.reason is DriveConnectReason.NOT_OPTICAL
+    assert error.drive_name == "D:"
+    assert error.report == (
+        "SCSI device type 0x00: direct access block device, such as a "
+        "magnetic disk"
+    )
+
+
+def test_an_optical_drive_that_isnt_connected_is_refused() -> None:
+    not_connected = inquiry_answer_for(
+        PeripheralDeviceType.CD_DVD,
+        qualifier=PeripheralQualifier.NOT_CONNECTED,
+    )
+    error = _refused_device(not_connected)
+    assert error.reason is DriveConnectReason.NOT_CONNECTED
+    assert error.report == "SCSI peripheral qualifier 001b: not connected"
+
+
+def test_the_device_type_is_checked_before_the_qualifier() -> None:
+    disk_not_connected = inquiry_answer_for(
+        PeripheralDeviceType.DIRECT_ACCESS_BLOCK,
+        qualifier=PeripheralQualifier.NOT_CONNECTED,
+    )
+    error = _refused_device(disk_not_connected)
+    assert error.reason is DriveConnectReason.NOT_OPTICAL
+
+
+@pytest.mark.parametrize(
+    ("inquiry_answer", "reason", "report"),
+    [
+        (
+            OS_FAILED,
+            DriveConnectReason.INQUIRY_FAILED,
+            "Windows error 121: the drive didn't answer in time",
+        ),
+        (
+            REFUSED,
+            DriveConnectReason.INQUIRY_FAILED,
+            "sense 5/53/02: the drive rejected the request",
+        ),
+        (
+            GOOD,  # it sent no data
+            DriveConnectReason.INQUIRY_INVALID,
+            "INQUIRY data is 0 bytes: at least 36 bytes required",
+        ),
+        (
+            DriveAnswer(
+                scsi_status=ScsiStatus.GOOD,
+                sense_data=None,
+                data=INQUIRY_DATA_OPTICAL_DRIVE[:35],  # SPC-3 requires 36
+            ),
+            DriveConnectReason.INQUIRY_INVALID,
+            "INQUIRY data is 35 bytes: at least 36 bytes required",
+        ),
+    ],
+)
+def test_a_device_that_doesnt_say_what_it_is_is_refused(
+    inquiry_answer: CommandResult,
+    reason: DriveConnectReason,
+    report: str,
+) -> None:
+    error = _refused_device(inquiry_answer)
+    assert error.reason is reason
+    assert error.report == report
+
+
+def test_a_drive_is_disconnected_if_asking_it_is_interrupted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = TransportFake()
+
+    def interrupted(_: DriveCommand) -> CommandResult:
+        raise KeyboardInterrupt  # such as the user pressing Ctrl+C
+
+    monkeypatch.setattr(fake, "send", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        # It raises, so there is no result to use.
+        _ = drive.Drive(fake)
+    assert fake.disconnected
 
 
 def test_eject_unlocks_then_ejects() -> None:
     fake = TransportFake(GOOD, GOOD)
     drive.Drive(fake).eject()
+    # Written out, so a wrong command can't pass unnoticed.
     assert fake.sent == [
+        (bytes.fromhex("12 00 00 00 60 00"), 10),  # sent by Drive itself
         (bytes.fromhex("1E 00 00 00 00 00"), 10),
         (bytes.fromhex("1B 00 00 00 02 00"), 30),
     ]
@@ -35,13 +165,15 @@ def test_eject_unlocks_then_ejects() -> None:
 def test_a_failed_unlock_doesnt_stop_the_eject() -> None:
     fake = TransportFake(REFUSED, GOOD)
     drive.Drive(fake).eject()  # doesn't raise
-    assert [cdb for cdb, _ in fake.sent] == [UNLOCK.cdb, EJECT.cdb]
+    sent = [cdb for cdb, _ in fake.sent]
+    assert sent == [INQUIRY.cdb, UNLOCK.cdb, EJECT.cdb]
 
 
 def test_an_undelivered_unlock_doesnt_stop_the_eject() -> None:
     fake = TransportFake(OS_FAILED, GOOD)
     drive.Drive(fake).eject()  # doesn't raise
-    assert [cdb for cdb, _ in fake.sent] == [UNLOCK.cdb, EJECT.cdb]
+    sent = [cdb for cdb, _ in fake.sent]
+    assert sent == [INQUIRY.cdb, UNLOCK.cdb, EJECT.cdb]
 
 
 def test_a_refused_eject_raises() -> None:
@@ -71,8 +203,11 @@ def test_a_refused_command_is_never_sent(
     fake = TransportFake(GOOD)  # only the unlock is sent
     with pytest.raises(CommandNotAllowedError):
         drive.Drive(fake).eject()
-    # Only the unlock was sent; the lock never reached the drive.
-    assert fake.sent == [(UNLOCK.cdb, UNLOCK.timeout_s)]
+    # Only INQUIRY and the unlock were sent; the lock never reached the drive.
+    assert fake.sent == [
+        (INQUIRY.cdb, INQUIRY.timeout_s),
+        (UNLOCK.cdb, UNLOCK.timeout_s),
+    ]
 
 
 def test_each_command_keeps_its_timeout(

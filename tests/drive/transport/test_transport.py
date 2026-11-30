@@ -59,6 +59,25 @@ def test_a_refusal_without_a_sense_key_gives_its_status(
     )
 
 
+def test_data_comes_with_a_good_answer() -> None:
+    answer = DriveAnswer(
+        scsi_status=ScsiStatus.GOOD,
+        sense_data=None,
+        data=b"data",
+    )
+    assert answer.data == b"data"
+
+
+def test_data_comes_only_with_a_good_answer() -> None:
+    with pytest.raises(ValueError, match="only with a GOOD status"):
+        # It raises, so there is no result to use.
+        _ = DriveAnswer(
+            scsi_status=ScsiStatus.CHECK_CONDITION,
+            sense_data=None,
+            data=b"data",
+        )
+
+
 def test_another_status_gives_its_report_then_its_meaning() -> None:
     busy = DriveAnswer(scsi_status=ScsiStatus.BUSY, sense_data=None)
     assert busy.failure_reason() == "SCSI status 0x08: the drive was busy"
@@ -88,7 +107,7 @@ def test_a_connect_error_gives_an_error_code_then_its_reason() -> None:
     refused = DriveConnectError(
         drive_name="D:",
         os_error=1,
-        os_report="Windows error 1",
+        report="Windows error 1",
         reason=DriveConnectReason.REFUSED,
     )
     assert refused.failure_reason() == "Windows error 1: refused"
@@ -99,7 +118,7 @@ def test_a_connect_error_gives_a_report_that_says_its_own_meaning() -> None:
     hard_disk = DriveConnectError(
         drive_name="C:",
         os_error=None,
-        os_report="Windows drive type 3: fixed drive, such as a hard disk",
+        report="Windows drive type 3: fixed drive, such as a hard disk",
         reason=DriveConnectReason.NOT_OPTICAL,
     )
     assert hard_disk.failure_reason() == (
@@ -111,18 +130,18 @@ def test_a_connect_error_with_no_report_gives_its_reason() -> None:
     not_optical = DriveConnectError(
         drive_name="C:",
         os_error=None,
-        os_report=None,
+        report=None,
         reason=DriveConnectReason.NOT_OPTICAL,
     )
     assert str(not_optical) == "couldn't connect to C: (not an optical drive)"
 
 
 def test_an_os_error_needs_a_report() -> None:
-    with pytest.raises(ValueError, match="an os_error needs an os_report"):
+    with pytest.raises(ValueError, match="an os_error needs a report"):
         # It raises, so there is no result to use.
         _ = DriveConnectError(
             drive_name="D:",
             os_error=1,
-            os_report=None,
+            report=None,
             reason=DriveConnectReason.REFUSED,
         )

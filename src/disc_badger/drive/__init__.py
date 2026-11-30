@@ -19,6 +19,12 @@ from typing import Self
 
 from disc_badger.drive import commands
 from disc_badger.drive.commands import DriveCommand
+from disc_badger.drive.inquiry import (
+    InquiryData,
+    InquiryDataError,
+    PeripheralDeviceType,
+    PeripheralQualifier,
+)
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
     CommandResult,
@@ -38,6 +44,7 @@ __all__ = [
     "DriveAnswer",
     "DriveConnectError",
     "DriveConnectReason",
+    "InquiryData",
     "OsFailure",
     "OsFailureKind",
     "SenseData",
@@ -66,9 +73,28 @@ class Drive:
     block, so it's disconnected even when something fails.
     """
 
+    inquiry_data: InquiryData
+    """What the drive said it is when connected, such as its maker and model."""
+
     def __init__(self, transport: Transport) -> None:
-        """Wrap a transport; `connect` makes one for a real drive."""
+        """Take a connected transport, and check it reaches an optical drive.
+
+        `connect` makes the transport for a real drive. Raise DriveConnectError,
+        after disconnecting the transport, if the device isn't an optical drive,
+        has none connected, or doesn't say what it is.
+        """
         self._transport = transport
+
+        # Ask the device what it is before anything else, on every system, so
+        # only an optical drive is ever sent another command. Disconnect if
+        # anything stops it, Ctrl+C included, so the handle isn't left open.
+        try:
+            inquiry_data = self._request_inquiry_data()
+            self._check_optical_drive(inquiry_data)
+        except BaseException:
+            transport.disconnect()
+            raise
+        self.inquiry_data = inquiry_data
 
     @classmethod
     def connect(cls, name: str) -> Self:
@@ -104,14 +130,58 @@ class Drive:
         commands.check_allowed(command)
         return self._transport.send(command)
 
-    def _send_or_raise(self, command: DriveCommand) -> None:
-        """Send one allowed command; raise CommandError if it failed."""
+    def _send_or_raise(self, command: DriveCommand) -> bytes:
+        """Send one allowed command; return its data, or raise CommandError."""
         # Operations use this when a failed command means they can't carry on,
         # so their callers get an exception rather than a result whose two types
         # they would have to sort.
         result = self._send(command)
-        if not result.succeeded():
-            raise CommandError(result)
+        if isinstance(result, DriveAnswer) and result.succeeded():
+            return result.data
+        raise CommandError(result)
+
+    def _request_inquiry_data(self) -> InquiryData:
+        """Return the device's INQUIRY data, or raise DriveConnectError."""
+        # Attempt to read the INQUIRY data.
+        try:
+            data = self._send_or_raise(commands.INQUIRY)
+        except CommandError as error:
+            raise DriveConnectError(
+                drive_name=self._transport.drive_name,
+                os_error=None,
+                report=str(error),
+                reason=DriveConnectReason.INQUIRY_FAILED,
+            ) from error
+
+        # Attempt to parse the INQUIRY data.
+        try:
+            return InquiryData.parse(data)
+        except InquiryDataError as error:
+            raise DriveConnectError(
+                drive_name=self._transport.drive_name,
+                os_error=None,
+                report=str(error),
+                reason=DriveConnectReason.INQUIRY_INVALID,
+            ) from error
+
+    def _check_optical_drive(self, inquiry_data: InquiryData) -> None:
+        """Raise DriveConnectError unless it's a connected optical drive."""
+        # The type comes first, as a device of another kind is the bigger
+        # problem, even when none is connected either.
+        if inquiry_data.peripheral_device_type != PeripheralDeviceType.CD_DVD:
+            raise DriveConnectError(
+                drive_name=self._transport.drive_name,
+                os_error=None,
+                report=inquiry_data.peripheral_device_type_report(),
+                reason=DriveConnectReason.NOT_OPTICAL,
+            )
+        if inquiry_data.peripheral_qualifier != PeripheralQualifier.CONNECTED:
+            raise DriveConnectError(
+                drive_name=self._transport.drive_name,
+                os_error=None,
+                report=inquiry_data.peripheral_qualifier_report(),
+                reason=DriveConnectReason.NOT_CONNECTED,
+            )
 
     # Names --------------------------------------------------------------------
 
@@ -137,4 +207,5 @@ class Drive:
         # drive's eject button stops working. The unlock's result isn't needed,
         # since the eject is sent either way.
         _ = self._send(commands.UNLOCK)
-        self._send_or_raise(commands.EJECT)
+        # EJECT returns no data.
+        _ = self._send_or_raise(commands.EJECT)

@@ -27,6 +27,7 @@ from enum import IntEnum, unique
 from typing import NewType, Protocol, override
 
 from disc_badger.drive.commands import DriveCommand
+from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
     CommandResult,
@@ -256,12 +257,41 @@ class ScsiPassThroughBuffer(ctypes.Structure):
 #     = (4 << 16) | ((1 | 2) << 14) | (0x405 << 2) | 0
 #     = 0x4D014
 IOCTL_SCSI_PASS_THROUGH_DIRECT = 0x4D014
-# Direction of the data a command moves; eject moves none. From ntddscsi.h.
+# Direction of the data a command moves, from ntddscsi.h: from the drive, or
+# none at all.
+SCSI_IOCTL_DATA_IN = 1
 SCSI_IOCTL_DATA_UNSPECIFIED = 2
+# Data buffers start at a multiple of the page size, since some adapters require
+# it. Windows' pages are 4 KiB on x64 and ARM64.
+PAGE_SIZE_BYTES = 4096
+
+type DataBuffer = ctypes.Array[ctypes.c_char]
+"""Room for the data a command receives, which the drive writes directly."""
 
 
-def pass_through_buffer_for(command: DriveCommand) -> ScsiPassThroughBuffer:
-    """Return the buffer that sends `command`, which moves no data."""
+def data_buffer_for(command: DriveCommand) -> DataBuffer | None:
+    """Return a page-aligned buffer for the data `command` receives.
+
+    None when it receives none.
+    """
+    size_bytes = command.data_in_size_bytes
+    if size_bytes == 0:
+        return None
+    # Make room for a whole extra page, then start the buffer at the first page
+    # boundary inside it. The buffer keeps the larger block alive.
+    block = ctypes.create_string_buffer(size_bytes + PAGE_SIZE_BYTES)
+    offset_bytes = -ctypes.addressof(block) % PAGE_SIZE_BYTES
+    return (ctypes.c_char * size_bytes).from_buffer(block, offset_bytes)
+
+
+def pass_through_buffer_for(
+    command: DriveCommand,
+    data_buffer: DataBuffer | None,
+) -> ScsiPassThroughBuffer:
+    """Return the buffer that sends `command`, receiving into `data_buffer`.
+
+    `data_buffer` is None for a command that receives no data.
+    """
     cdb = command.cdb
     pass_through_buffer = ScsiPassThroughBuffer()
     pass_through = pass_through_buffer.pass_through
@@ -269,14 +299,20 @@ def pass_through_buffer_for(command: DriveCommand) -> ScsiPassThroughBuffer:
     pass_through.CdbLength = len(cdb)
     pass_through.SenseInfoLength = SENSE_DATA_SIZE_BYTES
     pass_through.SenseInfoOffset = ScsiPassThroughBuffer.Sense.offset
-    pass_through.DataIn = SCSI_IOCTL_DATA_UNSPECIFIED
     pass_through.TimeOutValue = command.timeout_s
     pass_through.Cdb[: len(cdb)] = list(cdb)
+    if data_buffer is None:
+        pass_through.DataIn = SCSI_IOCTL_DATA_UNSPECIFIED
+    else:
+        pass_through.DataIn = SCSI_IOCTL_DATA_IN
+        pass_through.DataTransferLength = len(data_buffer)
+        pass_through.DataBuffer = ctypes.addressof(data_buffer)
     return pass_through_buffer
 
 
 def command_result(
     pass_through_buffer: ScsiPassThroughBuffer,
+    data_buffer: DataBuffer | None,
     os_error: int | None,
 ) -> CommandResult:
     """Return what came back from sending `pass_through_buffer`.
@@ -292,9 +328,21 @@ def command_result(
             os_error=os_error,
             os_report=os_error_report(os_error),
         )
+    pass_through = pass_through_buffer.pass_through
+    data = b""
+    if pass_through.ScsiStatus == ScsiStatus.GOOD and data_buffer is not None:
+        # Windows writes back how many bytes arrived, which may be fewer than
+        # asked for; the rest of the buffer isn't data. Never read past the
+        # buffer, whatever the count says.
+        received_size_bytes = min(
+            pass_through.DataTransferLength,
+            len(data_buffer),
+        )
+        data = data_buffer.raw[:received_size_bytes]
     return DriveAnswer(
-        scsi_status=pass_through_buffer.pass_through.ScsiStatus,
+        scsi_status=pass_through.ScsiStatus,
         sense_data=SenseData.parse(bytes(pass_through_buffer.Sense)),
+        data=data,
     )
 
 
@@ -378,7 +426,7 @@ class TransportWindows(Transport):
             raise DriveConnectError(
                 drive_name=drive_name,
                 os_error=None,
-                os_report=drive_type_report(drive_type),
+                report=drive_type_report(drive_type),
                 reason=drive_type_reason(drive_type),
             )
         # Get a handle to the drive itself, for reading and writing, as
@@ -395,7 +443,7 @@ class TransportWindows(Transport):
             raise DriveConnectError(
                 drive_name=drive_name,
                 os_error=os_error,
-                os_report=os_error_report(os_error),
+                report=os_error_report(os_error),
                 reason=connect_reason(os_error),
             )
         self._device_handle: Handle | None = device_handle
@@ -414,12 +462,16 @@ class TransportWindows(Transport):
 
     @override
     def send(self, command: DriveCommand) -> CommandResult:
-        """Send one command that moves no data."""
+        """Send one command, and return what came back."""
         if self._device_handle is None:
             raise RuntimeError(f"{self.drive_name} is disconnected")
-        # Send the buffer and get it back: Windows fills in ScsiStatus and Sense
-        # when the drive answers.
-        pass_through_buffer = pass_through_buffer_for(command)
+        # Send the buffer and get it back: Windows fills in ScsiStatus, Sense,
+        # and the data when the drive answers.
+        data_buffer = data_buffer_for(command)
+        pass_through_buffer = pass_through_buffer_for(
+            command=command,
+            data_buffer=data_buffer,
+        )
         delivered = self._c_calls.device_io_control(
             device_handle=self._device_handle,
             io_control_code=IOCTL_SCSI_PASS_THROUGH_DIRECT,
@@ -429,5 +481,6 @@ class TransportWindows(Transport):
         os_error = None if delivered else self._c_calls.last_error()
         return command_result(
             pass_through_buffer=pass_through_buffer,
+            data_buffer=data_buffer,
             os_error=os_error,
         )
