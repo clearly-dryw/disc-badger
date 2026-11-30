@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""`main()`: every command is registered and dispatched to."""
+
+import argparse
+
+import pytest
+
+from disc_badger import cli
+from disc_badger.cli.exit_code import ExitCode
+from tests.fakes import CommandFake, only_command_fake
+
+
+def test_every_command_has_a_name_help_and_options() -> None:
+    names = [command.name for command in cli.COMMANDS]
+    assert len(names) == len(set(names))
+    for command in cli.COMMANDS:
+        assert command.help
+        command.configure(argparse.ArgumentParser())
+
+
+def test_main_runs_the_named_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    command = CommandFake()
+    only_command_fake(monkeypatch, command)
+    assert cli.main(["fake", "D:"]) == ExitCode.OK
+    assert [args.drive for args in command.runs] == ["D:"]
+
+
+def test_ctrl_c_stops_any_command_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    only_command_fake(monkeypatch, CommandFake(raises=KeyboardInterrupt))
+    assert cli.main(["fake", "D:"]) == ExitCode.STOPPED
+    assert capsys.readouterr().err == "Stopping...\n"
+
+
+def test_no_command_prints_the_help(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    only_command_fake(monkeypatch, CommandFake())
+    assert cli.main([]) == ExitCode.OK
+    stdout = capsys.readouterr().out
+    assert stdout.startswith("usage: disc-badger <command> [options]\n")
+    commands_at, options_at = (
+        stdout.index("\ncommands:\n"),
+        stdout.index("\noptions:\n"),
+    )
+    assert commands_at < options_at
+    assert "\n  fake " in stdout[commands_at:options_at]
+    assert stdout.rstrip().endswith("for a command's options.")
+
+
+def test_each_command_has_its_own_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for command in cli.COMMANDS:
+        with pytest.raises(SystemExit) as exit_info:
+            # It exits, so there is no result to use.
+            _ = cli.main([command.name, "--help"])
+        assert exit_info.value.code == ExitCode.OK
+        stdout = capsys.readouterr().out
+        assert stdout.startswith(f"usage: disc-badger {command.name}")
+        assert "show this help message" in stdout
+
+
+def test_unknown_command_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        # It exits, so there is no result to use.
+        _ = cli.main(["spin"])
+    assert exit_info.value.code == ExitCode.USAGE
+    assert capsys.readouterr().err.startswith("Error: spin isn't a command.")
+
+
+def test_missing_argument_names_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    only_command_fake(monkeypatch, CommandFake())
+    with pytest.raises(SystemExit) as exit_info:
+        # It exits, so there is no result to use.
+        _ = cli.main(["fake"])
+    assert exit_info.value.code == ExitCode.USAGE
+    assert capsys.readouterr().err == (
+        "Error: missing <drive>.\n"
+        "\n"
+        "usage: disc-badger fake <drive> [options]\n"
+        'Run "disc-badger fake --help" for details.\n'
+    )
