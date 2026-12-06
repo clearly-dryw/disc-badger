@@ -130,55 +130,28 @@ def create_file(
 def device_io_control(
     device_handle: Handle,
     io_control_code: int,
-    in_out_buffer: ctypes.Structure,
-) -> bool:
-    """Send a buffer to a device, which answers in the same buffer.
-
-    Return whether Windows delivered it; if not, `last_error` says why.
-    """
-    buffer_size_bytes = ctypes.sizeof(in_out_buffer)
-    # Windows needs somewhere to write how many bytes it returned, though the
-    # answer is read from the buffer's own fields.
-    returned_size_bytes = wintypes.DWORD(0)
-    delivered: int = _c_win32_device_io_control(
-        device_handle,  # hDevice
-        io_control_code,  # dwIoControlCode
-        ctypes.byref(in_out_buffer),  # lpInBuffer
-        buffer_size_bytes,  # nInBufferSize
-        ctypes.byref(in_out_buffer),  # lpOutBuffer
-        buffer_size_bytes,  # nOutBufferSize
-        ctypes.byref(returned_size_bytes),  # lpBytesReturned
-        None,  # lpOverlapped
-    )
-    return bool(delivered)
-
-
-def device_io_control_read(
-    device_handle: Handle,
-    io_control_code: int,
     in_buffer: ctypes.Structure,
-    out_size_bytes: int,
-) -> bytes | None:
-    """Send a request to a device; return the bytes Windows wrote back.
+    out_buffer: ctypes.Structure | ctypes.Array[ctypes.c_char],
+) -> int | None:
+    """Send a request to a device, which answers in `out_buffer`.
 
-    Return None if Windows refused; `last_error` then says why.
+    `out_buffer` may be `in_buffer` itself. Return how many bytes Windows wrote
+    to it, or None if Windows refused; `last_error` then says why.
     """
-    out_buffer = ctypes.create_string_buffer(out_size_bytes)
     returned_size_bytes = wintypes.DWORD(0)
     delivered: int = _c_win32_device_io_control(
         device_handle,  # hDevice
         io_control_code,  # dwIoControlCode
         ctypes.byref(in_buffer),  # lpInBuffer
         ctypes.sizeof(in_buffer),  # nInBufferSize
-        out_buffer,  # lpOutBuffer
-        out_size_bytes,  # nOutBufferSize
+        ctypes.byref(out_buffer),  # lpOutBuffer
+        ctypes.sizeof(out_buffer),  # nOutBufferSize
         ctypes.byref(returned_size_bytes),  # lpBytesReturned
         None,  # lpOverlapped
     )
     if not delivered:
         return None
-    # Never more than the buffer holds, whatever the count says.
-    return out_buffer.raw[: min(returned_size_bytes.value, out_size_bytes)]
+    return returned_size_bytes.value
 
 
 def close_handle(device_handle: Handle) -> bool:

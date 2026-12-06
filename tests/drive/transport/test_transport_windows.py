@@ -800,7 +800,7 @@ def test_describe_asks_windows_without_access_and_sends_nothing() -> None:
     assert c_calls.calls == [
         ("get_drive_type", "E:\\"),
         ("create_file", "\\\\.\\E:", 0, 3, 3),
-        ("device_io_control_read", DEVICE_HANDLE, 0x2D1400, 0, 0, 1024),
+        ("device_io_control", DEVICE_HANDLE, 0x2D1400, 0, 0, 1024),
         ("close_handle", DEVICE_HANDLE),
     ]
 

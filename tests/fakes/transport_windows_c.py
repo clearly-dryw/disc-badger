@@ -124,22 +124,26 @@ class TransportWindowsCFake:
         )
         return self.device_handle
 
-    def device_io_control(
+    def _pass_through(
         self,
         device_handle: Handle,
         io_control_code: int,
-        in_out_buffer: ScsiPassThroughBuffer,
-    ) -> bool:
-        pass_through = in_out_buffer.pass_through
+        in_buffer: ScsiPassThroughBuffer,
+        out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
+    ) -> int | None:
+        """Answer a command sent through SCSI pass-through."""
+        if out_buffer is not in_buffer:
+            raise ValueError("pass-through answers in the buffer it's sent")
+        pass_through = in_buffer.pass_through
         cdb = bytes(pass_through.Cdb)[: pass_through.CdbLength]
         self.calls.append(
             ("device_io_control", device_handle, io_control_code, cdb),
         )
         answer = self.windows_answer
         if answer is None:
-            return False
+            return None
         pass_through.ScsiStatus = answer.scsi_status
-        in_out_buffer.Sense[: len(answer.sense_data)] = list(answer.sense_data)
+        in_buffer.Sense[: len(answer.sense_data)] = list(answer.sense_data)
         # Write the data into the data buffer, no more than it holds, and say
         # how much arrived, as Windows does. memmove returns the buffer's
         # address, which isn't needed.
@@ -147,18 +151,20 @@ class TransportWindowsCFake:
         if received:
             _ = ctypes.memmove(pass_through.DataBuffer, received, len(received))
         pass_through.DataTransferLength = len(received)
-        return True
+        return ctypes.sizeof(in_buffer)
 
-    def device_io_control_read(
+    def _query_property(
         self,
         device_handle: Handle,
         io_control_code: int,
         in_buffer: StoragePropertyQuery,
-        out_size_bytes: int,
-    ) -> bytes | None:
+        out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
+    ) -> int | None:
+        """Answer a request for the drive's description."""
+        out_size_bytes = ctypes.sizeof(out_buffer)
         self.calls.append(
             (
-                "device_io_control_read",
+                "device_io_control",
                 device_handle,
                 io_control_code,
                 in_buffer.PropertyId,
@@ -168,7 +174,33 @@ class TransportWindowsCFake:
         )
         if self.storage_descriptor is None:
             return None
-        return self.storage_descriptor[:out_size_bytes]
+        # Write the description, no more than the buffer holds, and say how much
+        # was written, as Windows does. memmove returns the buffer's address,
+        # which isn't needed.
+        written = self.storage_descriptor[:out_size_bytes]
+        _ = ctypes.memmove(ctypes.byref(out_buffer), written, len(written))
+        return len(written)
+
+    def device_io_control(
+        self,
+        device_handle: Handle,
+        io_control_code: int,
+        in_buffer: ScsiPassThroughBuffer | StoragePropertyQuery,
+        out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
+    ) -> int | None:
+        if isinstance(in_buffer, StoragePropertyQuery):
+            return self._query_property(
+                device_handle=device_handle,
+                io_control_code=io_control_code,
+                in_buffer=in_buffer,
+                out_buffer=out_buffer,
+            )
+        return self._pass_through(
+            device_handle=device_handle,
+            io_control_code=io_control_code,
+            in_buffer=in_buffer,
+            out_buffer=out_buffer,
+        )
 
     def close_handle(self, device_handle: Handle) -> bool:
         self.calls.append(("close_handle", device_handle))

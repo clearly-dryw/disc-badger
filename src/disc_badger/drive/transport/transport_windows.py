@@ -593,19 +593,13 @@ class TransportWindowsC(Protocol):
         self,
         device_handle: Handle,
         io_control_code: int,
-        in_out_buffer: ScsiPassThroughBuffer,
-    ) -> bool:
-        """Send a buffer to a device; return whether Windows delivered it."""
-        ...
+        in_buffer: ScsiPassThroughBuffer | StoragePropertyQuery,
+        out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
+    ) -> int | None:
+        """Send a request to a device, which answers in `out_buffer`.
 
-    def device_io_control_read(
-        self,
-        device_handle: Handle,
-        io_control_code: int,
-        in_buffer: StoragePropertyQuery,
-        out_size_bytes: int,
-    ) -> bytes | None:
-        """Send a request; return what came back, or None if Windows refused."""
+        Return how many bytes Windows wrote to it, or None if Windows refused.
+        """
         ...
 
     def close_handle(self, device_handle: Handle) -> bool:
@@ -660,18 +654,21 @@ class TransportWindows(Transport):
         if self._device_handle is None:
             raise RuntimeError(f"{self.drive_name} is disconnected")
         # Send the buffer and get it back: Windows fills in ScsiStatus, Sense,
-        # and the data when the drive answers.
+        # and the data when the drive answers. The answer is read from the
+        # buffer's own fields, so how many bytes Windows wrote isn't needed.
         data_buffer = data_buffer_for(command)
         pass_through_buffer = pass_through_buffer_for(
             command=command,
             data_buffer=data_buffer,
         )
-        delivered = self._c_calls.device_io_control(
+        returned_size_bytes = self._c_calls.device_io_control(
             device_handle=self._device_handle,
             io_control_code=IOCTL_SCSI_PASS_THROUGH_DIRECT,
-            in_out_buffer=pass_through_buffer,
+            in_buffer=pass_through_buffer,
+            out_buffer=pass_through_buffer,
         )
         # Windows' error code means something only when the call failed.
+        delivered = returned_size_bytes is not None
         os_error = None if delivered else self._c_calls.last_error()
         return command_result(
             pass_through_buffer=pass_through_buffer,
@@ -776,26 +773,30 @@ def describe_drive(
 
     # Ask Windows for the drive's description, then give up the handle, even if
     # the request failed.
+    description_buffer = ctypes.create_string_buffer(DESCRIPTOR_ROOM_SIZE_BYTES)
     try:
-        raw = c_calls.device_io_control_read(
+        returned_size_bytes = c_calls.device_io_control(
             device_handle=device_handle,
             io_control_code=IOCTL_STORAGE_QUERY_PROPERTY,
             in_buffer=StoragePropertyQuery(
                 PropertyId=STORAGE_DEVICE_PROPERTY,
                 QueryType=PROPERTY_STANDARD_QUERY,
             ),
-            out_size_bytes=DESCRIPTOR_ROOM_SIZE_BYTES,
+            out_buffer=description_buffer,
         )
-        if raw is None:
+        if returned_size_bytes is None:
             raise refused_error(drive_name=drive_name, c_calls=c_calls)
     finally:
         # CloseHandle's result is ignored: if it fails there is nothing more to
         # do, and the handle is given up either way.
         _ = c_calls.close_handle(device_handle)
 
-    # Read the maker, model, firmware, and connection from the description.
+    # Read the maker, model, firmware, and connection from what Windows wrote. A
+    # slice never runs past the buffer, whatever the count says.
     try:
-        return parse_drive_description(raw)
+        return parse_drive_description(
+            description_buffer.raw[:returned_size_bytes],
+        )
     except DriveDescriptionError as error:
         raise DriveConnectError(
             drive_name=drive_name,
