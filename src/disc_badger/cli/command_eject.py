@@ -93,9 +93,6 @@ class CommandEject(Command):
             background.wait(
                 background.start(partial(self._eject, drive_name)),
             )
-        except NotImplementedError as error:
-            print(error, file=sys.stderr)
-            return ExitCode.SOURCE_UNAVAILABLE
         except DriveConnectError as error:
             print(_connect_failure(error), file=sys.stderr)
             return ExitCode.SOURCE_UNAVAILABLE
