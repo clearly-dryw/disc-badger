@@ -10,13 +10,14 @@ from collections.abc import Callable
 
 from disc_badger.cli.command import Command
 from disc_badger.cli.command_drives import CommandDrives
+from disc_badger.cli.command_eject import CommandEject
 from disc_badger.cli.exit_code import ExitCode
 from disc_badger.cli.formatting import ArgumentParser, HelpFormatter
 
 # To add a command, add its module and list it here. List the most used or most
 # helpful first, not alphabetically, so a new user reading the help meets the
 # commands they need before the rarer ones.
-COMMANDS: tuple[Command, ...] = (CommandDrives(),)
+COMMANDS: tuple[Command, ...] = (CommandDrives(), CommandEject())
 """Every command, in the order the help lists them."""
 
 
@@ -62,7 +63,9 @@ def main(argv: list[str] | None = None) -> ExitCode:
         parser.print_help()
         return ExitCode.OK
     run: Callable[[argparse.Namespace], ExitCode] = args.run
-    # Stop at once on Ctrl+C, with a word instead of Python's traceback.
+    # Stop at once on Ctrl+C, with a word instead of Python's traceback. Work
+    # still waiting on a drive runs in threads Python doesn't wait for at exit
+    # (`background`), so a stuck drive can't keep the command from stopping.
     try:
         return run(args)
     except KeyboardInterrupt:

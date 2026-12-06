@@ -76,6 +76,11 @@ ignore = [
 "src/disc_badger/cli/**" = [
     "T201",  # the command line prints to the user on purpose
 ]
+"src/disc_badger/cli/background.py" = [
+    # It hands any exception a worker thread raises, whatever it is, to the
+    # thread waiting for the result, as concurrent.futures does.
+    "BLE001",
+]
 "tools/**" = [
     # Developer tools run git, Python, and uv by full path, with only the
     # repository's own file names and settings as arguments.
