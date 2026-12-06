@@ -23,10 +23,12 @@ passes to `TransportWindows`.
 
 import ctypes
 import re
+import string
 from enum import IntEnum, unique
 from typing import NewType, Protocol, override
 
 from disc_badger.drive.commands import DriveCommand
+from disc_badger.drive.safe_text import safe_text
 from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
@@ -34,6 +36,8 @@ from disc_badger.drive.transport import (
     DriveAnswer,
     DriveConnectError,
     DriveConnectReason,
+    DriveDescription,
+    DriveListError,
     OsFailure,
     OsFailureKind,
     Transport,
@@ -347,6 +351,203 @@ def command_result(
 
 
 ################################################################################
+# Drive descriptions
+################################################################################
+
+# Windows keeps the INQUIRY answer of each drive it knows, and describes the
+# drive from it, through a handle with no access (see `describe_drive`).
+# Microsoft documents the request and its structures:
+#
+# - IOCTL_STORAGE_QUERY_PROPERTY:
+#   https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-ioctl_storage_query_property
+# - STORAGE_PROPERTY_QUERY, with STORAGE_PROPERTY_ID and STORAGE_QUERY_TYPE:
+#   https://learn.microsoft.com/windows/win32/api/winioctl/ns-winioctl-storage_property_query
+# - STORAGE_DEVICE_DESCRIPTOR:
+#   https://learn.microsoft.com/windows/win32/api/winioctl/ns-winioctl-storage_device_descriptor
+# - STORAGE_BUS_TYPE:
+#   https://learn.microsoft.com/windows/win32/api/winioctl/ne-winioctl-storage_bus_type
+#
+# The control code isn't on Microsoft's page; winioctl.h builds it with
+# CTL_CODE, and windows-sys gives the same value::
+#
+#     CTL_CODE(IOCTL_STORAGE_BASE, 0x500, METHOD_BUFFERED,
+#              FILE_ANY_ACCESS)
+#     = (0x2D << 16) | (0 << 14) | (0x500 << 2) | 0
+#     = 0x2D1400
+IOCTL_STORAGE_QUERY_PROPERTY = 0x2D1400
+STORAGE_DEVICE_PROPERTY = 0  # StorageDeviceProperty: the device descriptor
+PROPERTY_STANDARD_QUERY = 0  # PropertyStandardQuery: return the descriptor
+NO_ACCESS = 0  # CreateFileW's dwDesiredAccess for a handle with no access
+
+# Room for the descriptor and the text after it; the drive tested needed 120.
+DESCRIPTOR_ROOM_SIZE_BYTES = 1024
+
+
+class StoragePropertyQuery(ctypes.Structure):
+    """Windows STORAGE_PROPERTY_QUERY, field for field, from winioctl.h."""
+
+    _fields_ = (
+        ("PropertyId", ctypes.c_int32),  # STORAGE_PROPERTY_ID, a C enum
+        ("QueryType", ctypes.c_int32),  # STORAGE_QUERY_TYPE, a C enum
+        ("AdditionalParameters", ctypes.c_uint8 * 1),
+        # Padding: 3 bytes, to make the size a multiple of 4 (12).
+    )
+
+
+class StorageDeviceDescriptor(ctypes.Structure):
+    """Windows STORAGE_DEVICE_DESCRIPTOR, field for field, from winioctl.h.
+
+    Disc Badger reads it from bytes, by these fields' offsets: Windows appends
+    the text it points to, so the whole answer is longer than the structure.
+    """
+
+    _fields_ = (
+        ("Version", ctypes.c_uint32),
+        ("Size", ctypes.c_uint32),
+        ("DeviceType", ctypes.c_uint8),
+        ("DeviceTypeModifier", ctypes.c_uint8),
+        ("RemovableMedia", ctypes.c_uint8),  # BOOLEAN
+        ("CommandQueueing", ctypes.c_uint8),  # BOOLEAN
+        # Each offset is from the start of the structure to null-terminated
+        # ASCII text, or 0 if there is none.
+        ("VendorIdOffset", ctypes.c_uint32),
+        ("ProductIdOffset", ctypes.c_uint32),
+        ("ProductRevisionOffset", ctypes.c_uint32),
+        # Never read: Disc Badger doesn't look at serial numbers.
+        ("SerialNumberOffset", ctypes.c_uint32),
+        ("BusType", ctypes.c_int32),  # STORAGE_BUS_TYPE, a C enum
+        ("RawPropertiesLength", ctypes.c_uint32),
+        ("RawDeviceProperties", ctypes.c_uint8 * 1),
+        # Padding: 3 bytes, to make the size a multiple of 4 (40).
+    )
+
+
+# The fields read, up to and including BusType.
+_DESCRIPTOR_READ_SIZE_BYTES = StorageDeviceDescriptor.RawPropertiesLength.offset
+
+# Where text can start at the earliest: after the fields, where the raw
+# properties begin when there are none.
+_DESCRIPTOR_TEXT_START = StorageDeviceDescriptor.RawDeviceProperties.offset
+
+
+class DriveDescriptionError(ValueError):
+    """A drive description too short to read; the message is the report."""
+
+
+# Values from Microsoft's page for STORAGE_BUS_TYPE, linked above.
+@unique
+class BusType(IntEnum):
+    """How a drive is connected, as Windows reports it."""
+
+    UNKNOWN = 0x00
+    SCSI = 0x01
+    ATAPI = 0x02
+    ATA = 0x03
+    IEEE_1394 = 0x04
+    SSA = 0x05
+    FIBRE = 0x06
+    USB = 0x07
+    RAID = 0x08
+    ISCSI = 0x09
+    SAS = 0x0A
+    SATA = 0x0B
+    SD = 0x0C
+    MMC = 0x0D
+    VIRTUAL = 0x0E
+    FILE_BACKED_VIRTUAL = 0x0F
+    SPACES = 0x10
+    NVME = 0x11
+    SCM = 0x12
+    UFS = 0x13
+    NVMEOF = 0x14
+
+
+# What each bus type means, in plain words.
+_BUS_TYPE_MEANINGS: dict[int, str] = {
+    BusType.UNKNOWN: "unknown",
+    BusType.SCSI: "SCSI",
+    BusType.ATAPI: "ATAPI",
+    BusType.ATA: "ATA",
+    BusType.IEEE_1394: "FireWire (IEEE 1394)",
+    BusType.SSA: "SSA",
+    BusType.FIBRE: "Fibre Channel",
+    BusType.USB: "USB",
+    BusType.RAID: "RAID",
+    BusType.ISCSI: "iSCSI",
+    BusType.SAS: "SAS",
+    BusType.SATA: "SATA",
+    BusType.SD: "SD card",
+    BusType.MMC: "MMC card",
+    BusType.VIRTUAL: "virtual",
+    BusType.FILE_BACKED_VIRTUAL: "virtual, backed by a file",
+    BusType.SPACES: "Storage Spaces",
+    BusType.NVME: "NVMe",
+    BusType.SCM: "storage-class memory",
+    BusType.UFS: "UFS",
+    BusType.NVMEOF: "NVMe over Fabrics",
+}
+
+
+def _descriptor_text(
+    raw: bytes,
+    offset: int,
+) -> str | None:
+    """Return the text a descriptor's offset points to, or None if none."""
+    # 0 means no text, and any other offset inside the fields themselves can't
+    # be text either; an offset past what Windows returned can't be read.
+    if offset < _DESCRIPTOR_TEXT_START or offset >= len(raw):
+        return None
+    # The text ends at its null byte, where safe_text stops.
+    return safe_text(raw[offset:])
+
+
+def _descriptor_field(
+    raw: bytes,
+    field: str,
+) -> int:
+    """Return one 4-byte field of a descriptor, read from its bytes."""
+    offset: int = getattr(StorageDeviceDescriptor, field).offset
+    return int.from_bytes(raw[offset : offset + 4], byteorder="little")
+
+
+def bus_type_report(bus_type: int) -> str:
+    """Return how a drive is connected, such as "USB".
+
+    A type Microsoft's list doesn't give reads "Windows bus type 21:
+    unrecognized".
+    """
+    meaning = _BUS_TYPE_MEANINGS.get(bus_type)
+    if meaning is None:
+        return f"Windows bus type {bus_type}: unrecognized"
+    return meaning
+
+
+def parse_drive_description(raw: bytes) -> DriveDescription:
+    """Return the description in a STORAGE_DEVICE_DESCRIPTOR's bytes.
+
+    Raise DriveDescriptionError if there are too few to read.
+    """
+    if len(raw) < _DESCRIPTOR_READ_SIZE_BYTES:
+        message = (
+            f"Windows drive description is {len(raw)} bytes: "
+            f"at least {_DESCRIPTOR_READ_SIZE_BYTES} bytes required"
+        )
+        raise DriveDescriptionError(message)
+    return DriveDescription(
+        vendor=_descriptor_text(raw, _descriptor_field(raw, "VendorIdOffset")),
+        product=_descriptor_text(
+            raw,
+            _descriptor_field(raw, "ProductIdOffset"),
+        ),
+        revision=_descriptor_text(
+            raw,
+            _descriptor_field(raw, "ProductRevisionOffset"),
+        ),
+        connection=bus_type_report(_descriptor_field(raw, "BusType")),
+    )
+
+
+################################################################################
 # The transport
 ################################################################################
 
@@ -369,6 +570,10 @@ class TransportWindowsC(Protocol):
 
     `transport_windows_c` follows it on Windows; tests use a fake.
     """
+
+    def get_logical_drives(self) -> int:
+        """Return the drive letters in use, as bits, or 0 if the call failed."""
+        ...
 
     def get_drive_type(self, root_path_name: str) -> int:
         """Return what kind of drive a root directory is on."""
@@ -393,6 +598,16 @@ class TransportWindowsC(Protocol):
         """Send a buffer to a device; return whether Windows delivered it."""
         ...
 
+    def device_io_control_read(
+        self,
+        device_handle: Handle,
+        io_control_code: int,
+        in_buffer: StoragePropertyQuery,
+        out_size_bytes: int,
+    ) -> bytes | None:
+        """Send a request; return what came back, or None if Windows refused."""
+        ...
+
     def close_handle(self, device_handle: Handle) -> bool:
         """Close a handle; return whether Windows closed it."""
         ...
@@ -411,24 +626,9 @@ class TransportWindows(Transport):
         c_calls: TransportWindowsC,
     ) -> None:
         """Connect to a drive through `c_calls`, or raise DriveConnectError."""
-        # The name goes into a device path given write access, so accept only a
-        # normalized drive letter, which is all Drive.connect passes; anything
-        # else is a bug in the caller.
-        if normalize_name(drive_name) != drive_name:
-            message = f"{drive_name!r} isn't a normalized drive name such as D:"
-            raise ValueError(message)
+        check_optical_drive(drive_name=drive_name, c_calls=c_calls)
         self.drive_name = drive_name
         self._c_calls = c_calls
-        # Ask Windows what kind of drive the letter is, and refuse all but an
-        # optical drive, so a hard disk or USB stick never even gets a handle.
-        drive_type = c_calls.get_drive_type(root_path(drive_name))
-        if drive_type != DriveType.CDROM:
-            raise DriveConnectError(
-                drive_name=drive_name,
-                os_error=None,
-                report=drive_type_report(drive_type),
-                reason=drive_type_reason(drive_type),
-            )
         # Get a handle to the drive itself, for reading and writing, as
         # pass-through needs. Share it: an exclusive handle can't be had while
         # another program, such as Windows Explorer, has a handle to the drive.
@@ -439,13 +639,7 @@ class TransportWindows(Transport):
             creation_disposition=OPEN_EXISTING,
         )
         if device_handle is None:
-            os_error = c_calls.last_error()
-            raise DriveConnectError(
-                drive_name=drive_name,
-                os_error=os_error,
-                report=os_error_report(os_error),
-                reason=connect_reason(os_error),
-            )
+            raise refused_error(drive_name=drive_name, c_calls=c_calls)
         self._device_handle: Handle | None = device_handle
 
     @override
@@ -484,3 +678,128 @@ class TransportWindows(Transport):
             data_buffer=data_buffer,
             os_error=os_error,
         )
+
+
+def check_optical_drive(
+    drive_name: str,
+    c_calls: TransportWindowsC,
+) -> None:
+    """Refuse a name that isn't normalized, or a letter that isn't optical.
+
+    Raise ValueError for the name, a bug in the caller, or DriveConnectError.
+    """
+    # The name goes into a device path, so accept only a normalized drive
+    # letter, which is all the drive layer passes.
+    if normalize_name(drive_name) != drive_name:
+        message = f"{drive_name!r} isn't a normalized drive name such as D:"
+        raise ValueError(message)
+    # Ask Windows what kind of drive the letter is, and refuse all but an
+    # optical drive, so a hard disk or USB stick never even gets a handle.
+    drive_type = c_calls.get_drive_type(root_path(drive_name))
+    if drive_type != DriveType.CDROM:
+        raise DriveConnectError(
+            drive_name=drive_name,
+            os_error=None,
+            report=drive_type_report(drive_type),
+            reason=drive_type_reason(drive_type),
+        )
+
+
+def refused_error(
+    drive_name: str,
+    c_calls: TransportWindowsC,
+) -> DriveConnectError:
+    """Return the error for a call about the drive that Windows refused."""
+    os_error = c_calls.last_error()
+    return DriveConnectError(
+        drive_name=drive_name,
+        os_error=os_error,
+        report=os_error_report(os_error),
+        reason=connect_reason(os_error),
+    )
+
+
+################################################################################
+# Finding and describing drives
+################################################################################
+
+
+def optical_drive_names(c_calls: TransportWindowsC) -> list[str]:
+    """Return the letters Windows lists as optical drives, such as `D:`.
+
+    Raise DriveListError if Windows can't say which letters are in use.
+    """
+    # Ask which letters are in use. Windows always has one in use, for its own
+    # drive, so 0 means the call failed.
+    letters_in_use = c_calls.get_logical_drives()
+    if letters_in_use == 0:
+        raise DriveListError(report=os_error_report(c_calls.last_error()))
+
+    # Name the letters in use: bit 0 is A, bit 1 is B, and so on.
+    names = [
+        f"{letter}:"
+        for bit, letter in enumerate(string.ascii_uppercase)
+        if letters_in_use >> bit & 1
+    ]
+
+    # Keep the ones Windows lists as optical drives, as connecting checks them;
+    # nothing is sent to a drive.
+    return [
+        name
+        for name in names
+        if c_calls.get_drive_type(root_path(name)) == DriveType.CDROM
+    ]
+
+
+def describe_drive(
+    drive_name: str,
+    c_calls: TransportWindowsC,
+) -> DriveDescription:
+    """Return what Windows knows about an optical drive, sending it nothing.
+
+    Raise DriveConnectError if the drive can't be described.
+    """
+    # Check that the letter belongs to an optical drive.
+    check_optical_drive(drive_name=drive_name, c_calls=c_calls)
+
+    # Get a handle to the drive. Doing so with read and write access can block
+    # for several seconds if Windows is still mounting a newly loaded disc, so
+    # use no access instead.
+    device_handle = c_calls.create_file(
+        file_name=device_path(drive_name),
+        desired_access=NO_ACCESS,
+        share_mode=FILE_SHARE_READ_WRITE,
+        creation_disposition=OPEN_EXISTING,
+    )
+    if device_handle is None:
+        raise refused_error(drive_name=drive_name, c_calls=c_calls)
+
+    # Ask Windows for the drive's description, then give up the handle, even if
+    # the request failed.
+    try:
+        raw = c_calls.device_io_control_read(
+            device_handle=device_handle,
+            io_control_code=IOCTL_STORAGE_QUERY_PROPERTY,
+            in_buffer=StoragePropertyQuery(
+                PropertyId=STORAGE_DEVICE_PROPERTY,
+                QueryType=PROPERTY_STANDARD_QUERY,
+            ),
+            out_size_bytes=DESCRIPTOR_ROOM_SIZE_BYTES,
+        )
+        if raw is None:
+            raise refused_error(drive_name=drive_name, c_calls=c_calls)
+    finally:
+        # CloseHandle's result is ignored: if it fails there is nothing more to
+        # do, and the handle is given up either way.
+        _ = c_calls.close_handle(device_handle)
+
+    # Read the maker, model, firmware, and connection from the description.
+    try:
+        return parse_drive_description(raw)
+    except DriveDescriptionError as error:
+        raise DriveConnectError(
+            drive_name=drive_name,
+            os_error=None,
+            report=str(error),
+            reason=DriveConnectReason.DESCRIPTION_INVALID,
+        ) from error

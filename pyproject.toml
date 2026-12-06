@@ -19,6 +19,9 @@ classifiers = [
 ]
 authors = [{ name = "Dryw Wade Clere" }]
 
+[project.scripts]
+disc-badger = "disc_badger.cli:main"
+
 [project.urls]
 Repository = "https://github.com/clearly-dryw/disc-badger"
 

@@ -23,12 +23,14 @@ from disc_badger.drive.transport import (
     DriveConnectReason,
     system,
 )
+from disc_badger.drive.transport.transport_windows import DriveType
 from tests.fakes import (
     GOOD,
     INQUIRY_DATA_OPTICAL_DRIVE,
     OS_FAILED,
     REFUSED,
     TransportFake,
+    TransportWindowsCFake,
     inquiry_answer_for,
     pretend_windows,
 )
@@ -257,6 +259,39 @@ def test_connect_normalizes_the_name(
     assert names == ["D:"]
 
 
+def test_optical_drive_names_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend_windows(monkeypatch)
+    # Stand in for the calls into Windows, so no real drive is needed.
+    c_calls = TransportWindowsCFake(
+        drive_type=DriveType.NO_ROOT_DIR,
+        drive_types={"E:\\": DriveType.CDROM},
+    )
+    monkeypatch.setattr(
+        system,
+        "transport_windows_c",
+        c_calls,
+        raising=False,
+    )
+    assert drive.Drive.optical_drive_names() == ["E:"]
+
+
+def test_describe_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pretend_windows(monkeypatch)
+    # Stand in for the calls into Windows, so no real drive is needed.
+    monkeypatch.setattr(
+        system,
+        "transport_windows_c",
+        TransportWindowsCFake(),
+        raising=False,
+    )
+    description = drive.Drive.describe("e")  # any form of the name
+    assert (description.vendor, description.connection) == ("FAKE", "USB")
+
+
 def test_connect_refuses_a_name_that_cant_be_a_drive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -276,3 +311,9 @@ def test_an_unsupported_system_says_so(
     with pytest.raises(NotImplementedError, match="doesn't support FakeOS"):
         # It raises, so there is no result to use.
         _ = drive.Drive.connect("D:")
+    with pytest.raises(NotImplementedError, match="doesn't support FakeOS"):
+        # It raises, so there is no result to use.
+        _ = drive.Drive.optical_drive_names()
+    with pytest.raises(NotImplementedError, match="doesn't support FakeOS"):
+        # It raises, so there is no result to use.
+        _ = drive.Drive.describe("D:")

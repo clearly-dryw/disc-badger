@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Windows: the calls into Windows that `TransportWindows` makes.
+"""Windows: the calls into Windows that the Windows transport makes.
 
 Each function wraps one Windows function, taking and returning plain Python
 values. `system` passes this module to `TransportWindows`; tests pass a fake.
@@ -43,6 +43,11 @@ _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 # Disc Badger always passes as None is declared as a plain pointer (LPVOID), and
 # its comment names the documented type.
 
+# https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-getlogicaldrives
+_c_win32_get_logical_drives = _kernel32.GetLogicalDrives
+_c_win32_get_logical_drives.argtypes = ()
+_c_win32_get_logical_drives.restype = wintypes.DWORD
+
 # https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-getdrivetypew
 _c_win32_get_drive_type = _kernel32.GetDriveTypeW
 _c_win32_get_drive_type.argtypes = (wintypes.LPCWSTR,)  # lpRootPathName
@@ -79,6 +84,15 @@ _c_win32_device_io_control.restype = wintypes.BOOL
 _c_win32_close_handle = _kernel32.CloseHandle
 _c_win32_close_handle.argtypes = (wintypes.HANDLE,)  # hObject
 _c_win32_close_handle.restype = wintypes.BOOL
+
+
+def get_logical_drives() -> int:
+    """Return the drive letters in use, as bits: bit 0 is A, bit 1 is B, etc.
+
+    Return 0 if the call failed; `last_error` then says why.
+    """
+    letters_in_use: int = _c_win32_get_logical_drives()
+    return letters_in_use
 
 
 def get_drive_type(root_path_name: str) -> int:
@@ -137,6 +151,34 @@ def device_io_control(
         None,  # lpOverlapped
     )
     return bool(delivered)
+
+
+def device_io_control_read(
+    device_handle: Handle,
+    io_control_code: int,
+    in_buffer: ctypes.Structure,
+    out_size_bytes: int,
+) -> bytes | None:
+    """Send a request to a device; return the bytes Windows wrote back.
+
+    Return None if Windows refused; `last_error` then says why.
+    """
+    out_buffer = ctypes.create_string_buffer(out_size_bytes)
+    returned_size_bytes = wintypes.DWORD(0)
+    delivered: int = _c_win32_device_io_control(
+        device_handle,  # hDevice
+        io_control_code,  # dwIoControlCode
+        ctypes.byref(in_buffer),  # lpInBuffer
+        ctypes.sizeof(in_buffer),  # nInBufferSize
+        out_buffer,  # lpOutBuffer
+        out_size_bytes,  # nOutBufferSize
+        ctypes.byref(returned_size_bytes),  # lpBytesReturned
+        None,  # lpOverlapped
+    )
+    if not delivered:
+        return None
+    # Never more than the buffer holds, whatever the count says.
+    return out_buffer.raw[: min(returned_size_bytes.value, out_size_bytes)]
 
 
 def close_handle(device_handle: Handle) -> bool:

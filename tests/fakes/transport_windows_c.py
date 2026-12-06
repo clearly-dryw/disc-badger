@@ -2,6 +2,7 @@
 """A stand-in for `transport_windows_c`, the calls into Windows."""
 
 import ctypes
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from disc_badger.drive.scsi_status import ScsiStatus
@@ -9,6 +10,7 @@ from disc_badger.drive.transport.transport_windows import (
     DriveType,
     Handle,
     ScsiPassThroughBuffer,
+    StoragePropertyQuery,
 )
 
 DEVICE_HANDLE = Handle(1234)  # any number: the fake only passes it back
@@ -17,6 +19,40 @@ DEVICE_HANDLE = Handle(1234)  # any number: the fake only passes it back
 # other it doesn't know, for tests to have the fake answer with. From
 # Microsoft's lists of system error codes, which `transport_windows` links.
 ERROR_GEN_FAILURE = 31  # "A device attached to the system is not functioning."
+
+# Where the fake descriptor's text starts: just after the 40-byte structure.
+_DESCRIPTOR_TEXT_START = 40
+_VENDOR = b"FAKE\0"
+_PRODUCT = b"OPTICAL DRIVE\0"
+_REVISION = b"1.00\0"
+_BUS_TYPE_USB = 7
+
+
+def _descriptor_field(value: int) -> bytes:
+    """Return a 4-byte field of a descriptor, as Windows stores it."""
+    return value.to_bytes(length=4, byteorder="little")
+
+
+# Windows' description of the fake optical drive: a STORAGE_DEVICE_DESCRIPTOR
+# (winioctl.h, linked from `transport_windows`), then the text it points to. No
+# serial number: its offset is 0.
+STORAGE_DESCRIPTOR_OPTICAL_DRIVE = (
+    _descriptor_field(_DESCRIPTOR_TEXT_START)  # Version: the structure's size
+    + _descriptor_field(
+        _DESCRIPTOR_TEXT_START + len(_VENDOR + _PRODUCT + _REVISION),
+    )  # Size: the whole descriptor's
+    + bytes([0x05, 0, 1, 0])  # CD/DVD, no modifier, removable, no queueing
+    + _descriptor_field(_DESCRIPTOR_TEXT_START)  # VendorIdOffset
+    + _descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR))
+    + _descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR + _PRODUCT))
+    + _descriptor_field(0)  # SerialNumberOffset: none
+    + _descriptor_field(_BUS_TYPE_USB)
+    + _descriptor_field(0)  # RawPropertiesLength
+    + bytes(4)  # RawDeviceProperties and padding
+    + _VENDOR
+    + _PRODUCT
+    + _REVISION
+)
 
 
 @dataclass(frozen=True)
@@ -30,29 +66,45 @@ class WindowsAnswer:
 
 
 class TransportWindowsCFake:
-    """Stands in for `transport_windows_c`: records calls, answers as set.
+    r"""Stands in for `transport_windows_c`: records calls, answers as set.
 
     `device_handle` None makes connecting fail, and `windows_answer` None makes
-    sending fail, each with `os_error`.
+    sending fail, each with `os_error`. Every letter is of `drive_type`, but
+    those in `drive_types`, by root path such as `D:\`. With `drive_types`, only
+    its letters are in use; otherwise `C:` and `D:`. Tests may set
+    `letters_in_use` and `storage_descriptor` themselves.
     """
 
     def __init__(
         self,
         *,
         drive_type: int = DriveType.CDROM,
+        drive_types: Mapping[str, int] | None = None,
         device_handle: Handle | None = DEVICE_HANDLE,
         windows_answer: WindowsAnswer | None = WindowsAnswer(),
         os_error: int = 0,
     ) -> None:
         self.drive_type = drive_type
+        self.drive_types = drive_types or {}
+        self.letters_in_use = sum(
+            1 << (ord(root_path[0]) - ord("A"))
+            for root_path in drive_types or ("C:\\", "D:\\")
+        )
+        """What GetLogicalDrives answers: one bit per letter, bit 0 for A."""
+        self.storage_descriptor: bytes | None = STORAGE_DESCRIPTOR_OPTICAL_DRIVE
+        """What a description request returns; None makes it fail."""
         self.device_handle = device_handle
         self.windows_answer = windows_answer
         self.os_error = os_error
         self.calls: list[tuple[object, ...]] = []
 
+    def get_logical_drives(self) -> int:
+        self.calls.append(("get_logical_drives",))
+        return self.letters_in_use
+
     def get_drive_type(self, root_path_name: str) -> int:
         self.calls.append(("get_drive_type", root_path_name))
-        return self.drive_type
+        return self.drive_types.get(root_path_name, self.drive_type)
 
     def create_file(
         self,
@@ -96,6 +148,27 @@ class TransportWindowsCFake:
             _ = ctypes.memmove(pass_through.DataBuffer, received, len(received))
         pass_through.DataTransferLength = len(received)
         return True
+
+    def device_io_control_read(
+        self,
+        device_handle: Handle,
+        io_control_code: int,
+        in_buffer: StoragePropertyQuery,
+        out_size_bytes: int,
+    ) -> bytes | None:
+        self.calls.append(
+            (
+                "device_io_control_read",
+                device_handle,
+                io_control_code,
+                in_buffer.PropertyId,
+                in_buffer.QueryType,
+                out_size_bytes,
+            ),
+        )
+        if self.storage_descriptor is None:
+            return None
+        return self.storage_descriptor[:out_size_bytes]
 
     def close_handle(self, device_handle: Handle) -> bool:
         self.calls.append(("close_handle", device_handle))

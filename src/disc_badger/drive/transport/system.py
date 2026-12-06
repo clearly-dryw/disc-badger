@@ -3,7 +3,7 @@
 
 import sys
 
-from disc_badger.drive.transport import Transport
+from disc_badger.drive.transport import DriveDescription, Transport
 
 # Each operating system's modules are loaded only on that system.
 if sys.platform == "win32":
@@ -35,6 +35,30 @@ def normalize_name(name: str) -> str:
     """Turn a drive name into this system's form, or raise ValueError."""
     if sys.platform == "win32":
         return transport_windows.normalize_name(name)
+    raise _unsupported()
+
+
+def describe_drive(drive_name: str) -> DriveDescription:
+    """Return what the system knows about a drive, by its normalized name.
+
+    Nothing is sent to the drive. Raise DriveConnectError if it can't be
+    described.
+    """
+    if sys.platform == "win32":
+        return transport_windows.describe_drive(
+            drive_name=drive_name,
+            c_calls=transport_windows_c,
+        )
+    raise _unsupported()
+
+
+def optical_drive_names() -> list[str]:
+    """Return the optical drives this system lists, such as `D:`.
+
+    Raise DriveListError if the system can't say which drives it has.
+    """
+    if sys.platform == "win32":
+        return transport_windows.optical_drive_names(transport_windows_c)
     raise _unsupported()
 
 

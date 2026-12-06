@@ -31,6 +31,8 @@ from disc_badger.drive.transport import (
     DriveAnswer,
     DriveConnectError,
     DriveConnectReason,
+    DriveDescription,
+    DriveListError,
     OsFailure,
     OsFailureKind,
     Transport,
@@ -44,6 +46,8 @@ __all__ = [
     "DriveAnswer",
     "DriveConnectError",
     "DriveConnectReason",
+    "DriveDescription",
+    "DriveListError",
     "InquiryData",
     "OsFailure",
     "OsFailureKind",
@@ -100,9 +104,8 @@ class Drive:
     def connect(cls, name: str) -> Self:
         """Connect to a drive by name, in any form `normalize_name` accepts.
 
-        Raise ValueError if the name can't be a drive, DriveConnectError if the
-        drive can't be reached, or NotImplementedError if Disc Badger doesn't
-        support this operating system.
+        Raise ValueError if the name can't be a drive, or DriveConnectError if
+        the drive can't be reached.
         """
         return cls(system.connect(cls.normalize_name(name)))
 
@@ -189,12 +192,28 @@ class Drive:
     def normalize_name(name: str) -> str:
         r"""Turn a drive name as typed into this operating system's form.
 
-        Raise ValueError if it can't be a drive, or NotImplementedError if Disc
-        Badger doesn't support this operating system. On each one:
+        Raise ValueError if it can't be a drive. On each operating system:
 
         - Windows: `D`, `D:`, `D:\`, `d:`, and `\\.\D:` all become `D:`.
         """
         return system.normalize_name(name)
+
+    @staticmethod
+    def describe(name: str) -> DriveDescription:
+        """Return what the system knows about a drive, sending it nothing.
+
+        Raise ValueError for a name that can't be a drive, or DriveConnectError
+        if the drive can't be described.
+        """
+        return system.describe_drive(system.normalize_name(name))
+
+    @staticmethod
+    def optical_drive_names() -> list[str]:
+        """Return the names of the optical drives, sending them nothing.
+
+        Raise DriveListError if the system can't list them.
+        """
+        return system.optical_drive_names()
 
     # Tray ---------------------------------------------------------------------
 

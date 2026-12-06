@@ -9,13 +9,14 @@ import sys
 from collections.abc import Callable
 
 from disc_badger.cli.command import Command
+from disc_badger.cli.command_drives import CommandDrives
 from disc_badger.cli.exit_code import ExitCode
 from disc_badger.cli.formatting import ArgumentParser, HelpFormatter
 
 # To add a command, add its module and list it here. List the most used or most
 # helpful first, not alphabetically, so a new user reading the help meets the
 # commands they need before the rarer ones.
-COMMANDS: tuple[Command, ...] = ()
+COMMANDS: tuple[Command, ...] = (CommandDrives(),)
 """Every command, in the order the help lists them."""
 
 

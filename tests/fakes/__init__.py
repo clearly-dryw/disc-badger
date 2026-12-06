@@ -21,6 +21,7 @@ from tests.fakes.transport import (
 from tests.fakes.transport_windows_c import (
     DEVICE_HANDLE,
     ERROR_GEN_FAILURE,
+    STORAGE_DESCRIPTOR_OPTICAL_DRIVE,
     TransportWindowsCFake,
     WindowsAnswer,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "REFUSED",
     "SENSE_DATA_TRAY_LOCKED_DESCRIPTOR",
     "SENSE_DATA_TRAY_LOCKED_FIXED",
+    "STORAGE_DESCRIPTOR_OPTICAL_DRIVE",
     "CommandFake",
     "TransportFake",
     "TransportWindowsCFake",

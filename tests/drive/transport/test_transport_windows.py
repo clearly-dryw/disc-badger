@@ -2,6 +2,7 @@
 """The Windows transport and what it builds on, checked on any OS."""
 
 import ctypes
+import hashlib
 
 import pytest
 
@@ -13,6 +14,8 @@ from disc_badger.drive.transport import (
     DriveAnswer,
     DriveConnectError,
     DriveConnectReason,
+    DriveDescription,
+    DriveListError,
     OsFailure,
     OsFailureKind,
 )
@@ -20,24 +23,36 @@ from disc_badger.drive.transport.transport_windows import (
     FILE_SHARE_READ_WRITE,
     GENERIC_READ_WRITE,
     IOCTL_SCSI_PASS_THROUGH_DIRECT,
+    IOCTL_STORAGE_QUERY_PROPERTY,
+    NO_ACCESS,
     OPEN_EXISTING,
     PAGE_SIZE_BYTES,
+    PROPERTY_STANDARD_QUERY,
     SCSI_IOCTL_DATA_IN,
     SCSI_IOCTL_DATA_UNSPECIFIED,
     SENSE_DATA_SIZE_BYTES,
+    STORAGE_DEVICE_PROPERTY,
+    BusType,
+    DriveDescriptionError,
     DriveType,
     ErrorCode,
     ScsiPassThroughBuffer,
     ScsiPassThroughDirect,
+    StorageDeviceDescriptor,
+    StoragePropertyQuery,
     TransportWindows,
+    bus_type_report,
     command_result,
     connect_reason,
     data_buffer_for,
+    describe_drive,
     device_path,
     drive_type_reason,
     drive_type_report,
     normalize_name,
+    optical_drive_names,
     os_failure_kind,
+    parse_drive_description,
     pass_through_buffer_for,
     root_path,
 )
@@ -47,6 +62,7 @@ from tests.fakes import (
     INQUIRY_DATA_OPTICAL_DRIVE,
     SENSE_DATA_TRAY_LOCKED_DESCRIPTOR,
     SENSE_DATA_TRAY_LOCKED_FIXED,
+    STORAGE_DESCRIPTOR_OPTICAL_DRIVE,
     TransportWindowsCFake,
     WindowsAnswer,
 )
@@ -138,6 +154,10 @@ def test_windows_values_match_the_documentation() -> None:
         "FILE_SHARE_READ_WRITE": FILE_SHARE_READ_WRITE,
         "OPEN_EXISTING": OPEN_EXISTING,
         "SENSE_DATA_SIZE_BYTES": SENSE_DATA_SIZE_BYTES,
+        "IOCTL_STORAGE_QUERY_PROPERTY": IOCTL_STORAGE_QUERY_PROPERTY,
+        "STORAGE_DEVICE_PROPERTY": STORAGE_DEVICE_PROPERTY,
+        "PROPERTY_STANDARD_QUERY": PROPERTY_STANDARD_QUERY,
+        "NO_ACCESS": NO_ACCESS,
     }
     assert constants == {
         "IOCTL_SCSI_PASS_THROUGH_DIRECT": 0x4D014,
@@ -148,6 +168,10 @@ def test_windows_values_match_the_documentation() -> None:
         "FILE_SHARE_READ_WRITE": 3,
         "OPEN_EXISTING": 3,
         "SENSE_DATA_SIZE_BYTES": 252,  # the most SPC-3 section 4.5.3 allows
+        "IOCTL_STORAGE_QUERY_PROPERTY": 0x2D1400,
+        "STORAGE_DEVICE_PROPERTY": 0,
+        "PROPERTY_STANDARD_QUERY": 0,
+        "NO_ACCESS": 0,
     }
     assert {member.name: member.value for member in DriveType} == {
         "UNKNOWN": 0,
@@ -171,6 +195,29 @@ def test_windows_values_match_the_documentation() -> None:
         "SEM_TIMEOUT": 121,
         "IO_DEVICE": 1117,
         "DEVICE_NOT_CONNECTED": 1167,
+    }
+    assert {member.name: member.value for member in BusType} == {
+        "UNKNOWN": 0x00,
+        "SCSI": 0x01,
+        "ATAPI": 0x02,
+        "ATA": 0x03,
+        "IEEE_1394": 0x04,
+        "SSA": 0x05,
+        "FIBRE": 0x06,
+        "USB": 0x07,
+        "RAID": 0x08,
+        "ISCSI": 0x09,
+        "SAS": 0x0A,
+        "SATA": 0x0B,
+        "SD": 0x0C,
+        "MMC": 0x0D,
+        "VIRTUAL": 0x0E,
+        "FILE_BACKED_VIRTUAL": 0x0F,
+        "SPACES": 0x10,
+        "NVME": 0x11,
+        "SCM": 0x12,
+        "UFS": 0x13,
+        "NVMEOF": 0x14,
     }
 
 
@@ -543,3 +590,259 @@ def test_disconnect_closes_the_handle_once() -> None:
     with pytest.raises(RuntimeError, match="disconnected"):
         # It raises, so there is no result to use.
         _ = transport.send(EJECT)
+
+
+# Drives C: (a hard disk), E: and G: (optical), and H: (a USB stick).
+DRIVE_TYPES = {
+    "C:\\": DriveType.FIXED,
+    "E:\\": DriveType.CDROM,
+    "G:\\": DriveType.CDROM,
+    "H:\\": DriveType.REMOVABLE,
+}
+
+
+def test_the_optical_drives_are_the_letters_windows_lists_as_optical() -> None:
+    c_calls = TransportWindowsCFake(drive_types=DRIVE_TYPES)
+    assert optical_drive_names(c_calls) == ["E:", "G:"]
+    # Only the letters in use are asked about, in order; nothing else is called.
+    assert c_calls.calls == [
+        ("get_logical_drives",),
+        ("get_drive_type", "C:\\"),
+        ("get_drive_type", "E:\\"),
+        ("get_drive_type", "G:\\"),
+        ("get_drive_type", "H:\\"),
+    ]
+
+
+def test_no_drives_are_listed_if_the_letters_in_use_are_unknown() -> None:
+    c_calls = TransportWindowsCFake(
+        drive_types=DRIVE_TYPES,
+        os_error=ERROR_GEN_FAILURE,
+    )
+    c_calls.letters_in_use = 0  # GetLogicalDrives failed
+    with pytest.raises(DriveListError) as error_info:
+        # It raises, so there is no result to use.
+        _ = optical_drive_names(c_calls)
+    assert error_info.value.failure_reason() == "Windows error 31: unrecognized"
+    assert c_calls.calls == [("get_logical_drives",)]
+
+
+# Drive descriptions ---------------------------------------------------------
+
+# The layouts the 64-bit C headers give, padding included, written out.
+STORAGE_PROPERTY_QUERY_SIZE_BYTES = 12
+STORAGE_DEVICE_DESCRIPTOR_SIZE_BYTES = 40
+
+
+def test_description_structure_layouts_match_windows() -> None:
+    query_size_bytes = ctypes.sizeof(StoragePropertyQuery)
+    assert query_size_bytes == STORAGE_PROPERTY_QUERY_SIZE_BYTES
+    descriptor_size_bytes = ctypes.sizeof(StorageDeviceDescriptor)
+    assert descriptor_size_bytes == STORAGE_DEVICE_DESCRIPTOR_SIZE_BYTES
+
+
+@pytest.mark.parametrize(
+    ("field", "offset_bytes"),
+    [
+        ("Version", 0),
+        ("Size", 4),
+        ("DeviceType", 8),
+        ("DeviceTypeModifier", 9),
+        ("RemovableMedia", 10),
+        ("CommandQueueing", 11),
+        ("VendorIdOffset", 12),
+        ("ProductIdOffset", 16),
+        ("ProductRevisionOffset", 20),
+        ("SerialNumberOffset", 24),
+        ("BusType", 28),
+        ("RawPropertiesLength", 32),
+        ("RawDeviceProperties", 36),
+    ],
+)
+def test_each_descriptor_field_is_where_windows_writes_it(
+    field: str,
+    offset_bytes: int,
+) -> None:
+    assert getattr(StorageDeviceDescriptor, field).offset == offset_bytes
+
+
+@pytest.mark.parametrize(
+    ("field", "offset_bytes"),
+    [("PropertyId", 0), ("QueryType", 4), ("AdditionalParameters", 8)],
+)
+def test_each_query_field_is_where_windows_reads_it(
+    field: str,
+    offset_bytes: int,
+) -> None:
+    assert getattr(StoragePropertyQuery, field).offset == offset_bytes
+
+
+FAKE_DESCRIPTION = DriveDescription(
+    vendor="FAKE",
+    product="OPTICAL DRIVE",
+    revision="1.00",
+    connection="USB",
+)
+
+
+def test_a_description_is_read() -> None:
+    parsed = parse_drive_description(STORAGE_DESCRIPTOR_OPTICAL_DRIVE)
+    assert parsed == FAKE_DESCRIPTION
+
+
+def _with_field(
+    field: str,
+    value: int,
+) -> bytes:
+    """Return the fake descriptor with one 4-byte field changed."""
+    offset: int = getattr(StorageDeviceDescriptor, field).offset
+    raw = bytearray(STORAGE_DESCRIPTOR_OPTICAL_DRIVE)
+    raw[offset : offset + 4] = value.to_bytes(length=4, byteorder="little")
+    return bytes(raw)
+
+
+def test_text_with_no_offset_is_none() -> None:
+    parsed = parse_drive_description(_with_field("ProductIdOffset", 0))
+    assert parsed.product is None
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        1,  # the first byte after where 0 would point
+        StorageDeviceDescriptor.VendorIdOffset.offset,  # the offset itself
+        StorageDeviceDescriptor.RawDeviceProperties.offset - 1,  # last field
+    ],
+)
+def test_text_inside_the_fields_is_none(offset: int) -> None:
+    parsed = parse_drive_description(_with_field("VendorIdOffset", offset))
+    assert parsed.vendor is None
+
+
+def test_text_past_what_windows_returned_is_none() -> None:
+    past = len(STORAGE_DESCRIPTOR_OPTICAL_DRIVE)
+    parsed = parse_drive_description(_with_field("VendorIdOffset", past))
+    assert parsed.vendor is None
+
+
+def test_a_description_too_short_to_read_is_refused() -> None:
+    with pytest.raises(DriveDescriptionError) as error_info:
+        # It raises, so there is no result to use.
+        _ = parse_drive_description(STORAGE_DESCRIPTOR_OPTICAL_DRIVE[:31])
+    assert str(error_info.value) == (
+        "Windows drive description is 31 bytes: at least 32 bytes required"
+    )
+
+
+@pytest.mark.parametrize(
+    ("bus_type", "report"),
+    [
+        (BusType.USB, "USB"),
+        (BusType.SATA, "SATA"),
+        (BusType.IEEE_1394, "FireWire (IEEE 1394)"),
+        (0x15, "Windows bus type 21: unrecognized"),  # BusTypeMax, not a bus
+    ],
+)
+def test_bus_type_reports(
+    bus_type: int,
+    report: str,
+) -> None:
+    assert bus_type_report(bus_type) == report
+
+
+def test_every_listed_bus_type_has_a_meaning() -> None:
+    for bus_type in BusType:
+        assert "unrecognized" not in bus_type_report(bus_type)
+
+
+# Windows' answer is untrusted, like the drive's, so the parser must cope with
+# any bytes at all, raising only DriveDescriptionError. The answers are
+# pseudo-random, from SHAKE-256, so every run checks the same ones.
+DESCRIPTION_FUZZ_CASES = 3000
+DESCRIPTOR_FUZZ_MAX_SIZE_BYTES = 200
+
+
+def _fuzz_description(case: int) -> bytes:
+    """Return the pseudo-random description for one fuzzing case."""
+    seed = case.to_bytes(length=4, byteorder="big")
+    size_digest = hashlib.shake_256(b"size" + seed).digest(2)
+    size_bytes = int.from_bytes(size_digest, byteorder="big")
+    size_bytes %= DESCRIPTOR_FUZZ_MAX_SIZE_BYTES + 1
+    raw = bytearray(hashlib.shake_256(b"data" + seed).digest(size_bytes))
+    # Point the offsets inside the answer often, so the text is read too.
+    for field in ("VendorIdOffset", "ProductIdOffset", "ProductRevisionOffset"):
+        offset: int = getattr(StorageDeviceDescriptor, field).offset
+        if len(raw) >= offset + 4:
+            raw[offset] %= max(len(raw), 1)
+            raw[offset + 1 : offset + 4] = bytes(3)
+    return bytes(raw)
+
+
+def test_any_description_is_read_or_refused() -> None:
+    for case in range(DESCRIPTION_FUZZ_CASES):
+        raw = _fuzz_description(case)
+        try:
+            parsed = parse_drive_description(raw)
+        except DriveDescriptionError:
+            assert len(raw) < StorageDeviceDescriptor.RawPropertiesLength.offset
+            continue
+        except Exception as error:
+            error.add_note(f"fuzzing case {case}: [{raw.hex(' ')}]")
+            raise
+        for text in (parsed.vendor, parsed.product, parsed.revision):
+            assert text is None or (text.isprintable() and text.isascii())
+
+
+def test_describe_asks_windows_without_access_and_sends_nothing() -> None:
+    c_calls = TransportWindowsCFake()
+    assert describe_drive(drive_name="E:", c_calls=c_calls) == FAKE_DESCRIPTION
+    # Written out, so a wrong call can't pass unnoticed.
+    assert c_calls.calls == [
+        ("get_drive_type", "E:\\"),
+        ("create_file", "\\\\.\\E:", 0, 3, 3),
+        ("device_io_control_read", DEVICE_HANDLE, 0x2D1400, 0, 0, 1024),
+        ("close_handle", DEVICE_HANDLE),
+    ]
+
+
+def test_describe_never_touches_a_drive_that_isnt_optical() -> None:
+    c_calls = TransportWindowsCFake(drive_type=DriveType.FIXED)
+    with pytest.raises(DriveConnectError) as error_info:
+        # It raises, so there is no result to use.
+        _ = describe_drive(drive_name="C:", c_calls=c_calls)
+    assert error_info.value.reason is DriveConnectReason.NOT_OPTICAL
+    assert c_calls.calls == [("get_drive_type", "C:\\")]
+
+
+def test_describe_reports_a_refused_handle() -> None:
+    c_calls = TransportWindowsCFake(
+        device_handle=None,
+        os_error=ErrorCode.ACCESS_DENIED,
+    )
+    with pytest.raises(DriveConnectError) as error_info:
+        # It raises, so there is no result to use.
+        _ = describe_drive(drive_name="E:", c_calls=c_calls)
+    assert error_info.value.os_error == ErrorCode.ACCESS_DENIED
+    assert error_info.value.reason is DriveConnectReason.DENIED
+
+
+def test_describe_reports_a_refused_request_and_lets_go_of_the_handle() -> None:
+    c_calls = TransportWindowsCFake(os_error=ERROR_GEN_FAILURE)
+    c_calls.storage_descriptor = None
+    with pytest.raises(DriveConnectError) as error_info:
+        # It raises, so there is no result to use.
+        _ = describe_drive(drive_name="E:", c_calls=c_calls)
+    assert error_info.value.os_error == ERROR_GEN_FAILURE
+    assert c_calls.calls[-1] == ("close_handle", DEVICE_HANDLE)
+
+
+def test_describe_reports_a_description_too_short_to_read() -> None:
+    c_calls = TransportWindowsCFake()
+    c_calls.storage_descriptor = STORAGE_DESCRIPTOR_OPTICAL_DRIVE[:8]
+    with pytest.raises(DriveConnectError) as error_info:
+        # It raises, so there is no result to use.
+        _ = describe_drive(drive_name="E:", c_calls=c_calls)
+    assert error_info.value.reason is DriveConnectReason.DESCRIPTION_INVALID
+    assert error_info.value.report == (
+        "Windows drive description is 8 bytes: at least 32 bytes required"
+    )

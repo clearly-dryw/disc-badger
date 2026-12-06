@@ -26,6 +26,8 @@ __all__ = [
     "DriveAnswer",
     "DriveConnectError",
     "DriveConnectReason",
+    "DriveDescription",
+    "DriveListError",
     "OsFailure",
     "OsFailureKind",
     "Transport",
@@ -41,6 +43,7 @@ class DriveConnectReason(Enum):
     NOT_CONNECTED = "no device connected"
     INQUIRY_FAILED = "INQUIRY failed"
     INQUIRY_INVALID = "invalid INQUIRY data"
+    DESCRIPTION_INVALID = "invalid drive description"
     REFUSED = "refused"
     DENIED = "access denied"
     UNRECOGNIZED = "unrecognized"
@@ -85,6 +88,42 @@ class DriveConnectError(Exception):
         if self.os_error is None:
             return self.report  # it says its own meaning
         return f"{self.report}: {self.reason.value}"
+
+
+@dataclass(frozen=True)
+class DriveDescription:
+    """What the system knows about a drive, read without connecting to it.
+
+    The system takes the text from the drive's own INQUIRY answer, when it first
+    finds the drive. None means it gave none.
+    """
+
+    vendor: str | None
+    """Who made it, as its T10 vendor ID."""
+    product: str | None
+    """Its model."""
+    revision: str | None
+    """Its firmware's version."""
+    connection: str
+    """How it's connected, such as "USB", or what the system reported."""
+
+
+class DriveListError(Exception):
+    """The system couldn't say which drives it has.
+
+    `report` is what it reported, in its own form, such as "Windows error 8".
+    """
+
+    def __init__(self, report: str) -> None:
+        """Record what the system reported."""
+        self.report = report
+        super().__init__(f"couldn't list the drives ({self.failure_reason()})")
+
+    def failure_reason(self) -> str:
+        """Return what the system reported, then what it means."""
+        # Listing the drives has no documented way to fail, so no report has a
+        # known meaning.
+        return f"{self.report}: unrecognized"
 
 
 @unique
