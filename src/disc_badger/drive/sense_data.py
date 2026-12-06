@@ -150,6 +150,25 @@ _SENSE_KEY_MEANINGS: dict[int, str] = {
 
 
 @dataclass(frozen=True)
+class SenseCode:
+    """Which condition sense data reports: its sense key, ASC, and ASCQ."""
+
+    sense_key: int
+    """What kind of condition it is.
+
+    T10 lists what each key means: https://www.t10.org/lists/2sensekey.htm
+    """
+    asc: int
+    """The additional sense code: which condition.
+
+    T10 lists what each ASC and ASCQ pair means:
+    https://www.t10.org/lists/asc-num.htm
+    """
+    ascq: int
+    """The additional sense code qualifier: detail on the ASC."""
+
+
+@dataclass(frozen=True)
 class SenseData:
     """A drive's report of an error or other condition.
 
@@ -163,19 +182,8 @@ class SenseData:
 
     Response codes 71h and 73h mark such a deferred error.
     """
-    sense_key: int | None
-    """What kind of condition it is, or None if the format doesn't say.
-
-    T10 lists what each key means: https://www.t10.org/lists/2sensekey.htm
-    """
-    asc: int | None
-    """The additional sense code: which condition, or None.
-
-    T10 lists what each ASC and ASCQ pair means:
-    https://www.t10.org/lists/asc-num.htm
-    """
-    ascq: int | None
-    """The additional sense code qualifier: detail on the ASC, or None."""
+    sense_code: SenseCode | None
+    """Which condition it reports, or None if the format doesn't say."""
 
     @classmethod
     def parse(cls, sense_buffer: bytes) -> Self | None:
@@ -192,13 +200,7 @@ class SenseData:
         response_code = sense_buffer[0] & _RESPONSE_CODE_MASK
         sense_format = _FORMATS.get(response_code)
         if sense_format is None:
-            return cls(
-                raw=sense_buffer,
-                deferred=False,
-                sense_key=None,
-                asc=None,
-                ascq=None,
-            )
+            return cls(raw=sense_buffer, deferred=False, sense_code=None)
 
         # Trim to the length the sense data gives, once it's long enough to say.
         deferred = response_code in _DEFERRED_RESPONSE_CODES
@@ -208,21 +210,17 @@ class SenseData:
 
         # Too short for a sense key: keep what there is.
         if len(raw) < sense_format.minimum_size_bytes:
-            return cls(
-                raw=raw,
-                deferred=deferred,
-                sense_key=None,
-                asc=None,
-                ascq=None,
-            )
+            return cls(raw=raw, deferred=deferred, sense_code=None)
 
         # Read the sense key, ASC, and ASCQ.
         return cls(
             raw=raw,
             deferred=deferred,
-            sense_key=raw[sense_format.sense_key_byte] & _SENSE_KEY_MASK,
-            asc=raw[sense_format.asc_byte],
-            ascq=raw[sense_format.ascq_byte],
+            sense_code=SenseCode(
+                sense_key=raw[sense_format.sense_key_byte] & _SENSE_KEY_MASK,
+                asc=raw[sense_format.asc_byte],
+                ascq=raw[sense_format.ascq_byte],
+            ),
         )
 
     def sense_report(self) -> str | None:
@@ -232,12 +230,13 @@ class SenseData:
         as two. A deferred error reads "deferred sense 5/53/02". None when the
         format doesn't give them.
         """
-        if self.sense_key is None or self.asc is None or self.ascq is None:
+        code = self.sense_code
+        if code is None:
             return None
-        sense_code = f"{self.sense_key:X}/{self.asc:02X}/{self.ascq:02X}"
+        text = f"{code.sense_key:X}/{code.asc:02X}/{code.ascq:02X}"
         if self.deferred:
-            return f"deferred sense {sense_code}"
-        return f"sense {sense_code}"
+            return f"deferred sense {text}"
+        return f"sense {text}"
 
     def sense_key_meaning(self) -> str | None:
         """Return what the sense key means, in plain words, or None.
@@ -245,6 +244,9 @@ class SenseData:
         For example "the drive rejected the request" for ILLEGAL REQUEST. None
         when the format doesn't give a sense key.
         """
-        if self.sense_key is None:
+        if self.sense_code is None:
             return None
-        return _SENSE_KEY_MEANINGS.get(self.sense_key, "unrecognized")
+        return _SENSE_KEY_MEANINGS.get(
+            self.sense_code.sense_key,
+            "unrecognized",
+        )

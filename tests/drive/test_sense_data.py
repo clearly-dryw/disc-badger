@@ -5,7 +5,12 @@ import hashlib
 
 import pytest
 
-from disc_badger.drive.sense_data import ResponseCode, SenseData, SenseKey
+from disc_badger.drive.sense_data import (
+    ResponseCode,
+    SenseCode,
+    SenseData,
+    SenseKey,
+)
 from tests.fakes import (
     SENSE_DATA_TRAY_LOCKED_DESCRIPTOR,
     SENSE_DATA_TRAY_LOCKED_FIXED,
@@ -19,7 +24,7 @@ SENSE_BUFFER_SIZE_BYTES = 252
 # so: 5h ILLEGAL REQUEST, 53h/02h MEDIUM REMOVAL PREVENTED.
 FIXED = SENSE_DATA_TRAY_LOCKED_FIXED
 DESCRIPTOR = SENSE_DATA_TRAY_LOCKED_DESCRIPTOR
-TRAY_LOCKED = (0x5, 0x53, 0x02)
+TRAY_LOCKED = SenseCode(sense_key=0x5, asc=0x53, ascq=0x02)
 
 # A sense key T10's list doesn't have: Ch, now obsolete.
 SENSE_KEY_NOT_LISTED = 0xC
@@ -28,11 +33,6 @@ SENSE_KEY_NOT_LISTED = 0xC
 def _padded(sense_sent: bytes) -> bytes:
     """Return sense data as a transport reads it: at the start of a buffer."""
     return sense_sent.ljust(SENSE_BUFFER_SIZE_BYTES, b"\0")
-
-
-def _key_asc_ascq(sense_data: SenseData) -> tuple[int | None, ...]:
-    """Return the three codes, to compare them at once."""
-    return (sense_data.sense_key, sense_data.asc, sense_data.ascq)
 
 
 @pytest.mark.parametrize(
@@ -48,7 +48,7 @@ def test_both_formats_are_trimmed_and_read(sense_sent: bytes) -> None:
     sense_data = SenseData.parse(_padded(sense_sent))
     assert sense_data is not None
     assert sense_data.raw == sense_sent
-    assert _key_asc_ascq(sense_data) == TRAY_LOCKED
+    assert sense_data.sense_code == TRAY_LOCKED
 
 
 @pytest.mark.parametrize("sense_sent", [FIXED, DESCRIPTOR])
@@ -73,7 +73,7 @@ def test_deferred_errors_are_read_the_same_way_and_marked(
     sense_data = SenseData.parse(_padded(deferred_sent))
     assert sense_data is not None
     assert sense_data.deferred
-    assert _key_asc_ascq(sense_data) == TRAY_LOCKED
+    assert sense_data.sense_code == TRAY_LOCKED
     assert sense_data.sense_report() == "deferred sense 5/53/02"
 
 
@@ -81,7 +81,7 @@ def test_the_valid_bit_doesnt_change_the_format() -> None:
     valid = bytes([0xF0]) + FIXED[1:]  # 70h with bit 7, VALID, set
     sense_data = SenseData.parse(_padded(valid))
     assert sense_data is not None
-    assert _key_asc_ascq(sense_data) == TRAY_LOCKED
+    assert sense_data.sense_code == TRAY_LOCKED
 
 
 def test_sense_data_too_short_for_its_codes_has_none() -> None:
@@ -90,14 +90,14 @@ def test_sense_data_too_short_for_its_codes_has_none() -> None:
     sense_data = SenseData.parse(_padded(short))
     assert sense_data is not None
     assert sense_data.raw == short
-    assert _key_asc_ascq(sense_data) == (None, None, None)
+    assert sense_data.sense_code is None
 
 
 def test_a_buffer_shorter_than_its_length_field_is_kept_whole() -> None:
     sense_data = SenseData.parse(FIXED[:12])
     assert sense_data is not None
     assert sense_data.raw == FIXED[:12]
-    assert _key_asc_ascq(sense_data) == (None, None, None)
+    assert sense_data.sense_code is None
 
 
 def test_a_vendor_format_is_kept_whole_without_codes() -> None:
@@ -105,7 +105,7 @@ def test_a_vendor_format_is_kept_whole_without_codes() -> None:
     sense_data = SenseData.parse(vendor)
     assert sense_data is not None
     assert sense_data.raw == vendor
-    assert _key_asc_ascq(sense_data) == (None, None, None)
+    assert sense_data.sense_code is None
 
 
 def test_the_sense_report_as_people_write_it() -> None:
@@ -237,11 +237,11 @@ def _check_parse(sense_buffer: bytes) -> None:
         assert not any(sense_buffer)
         return
     assert sense_buffer.startswith(sense_data.raw)
-    if sense_data.sense_key is None:
+    if sense_data.sense_code is None:
         assert sense_data.sense_report() is None
         assert sense_data.sense_key_meaning() is None
         return
-    assert sense_data.sense_key in range(SENSE_KEY_COUNT)
+    assert sense_data.sense_code.sense_key in range(SENSE_KEY_COUNT)
     assert sense_data.sense_report() is not None
     assert sense_data.sense_key_meaning() is not None
 

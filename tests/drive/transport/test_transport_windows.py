@@ -9,7 +9,7 @@ import pytest
 from disc_badger.drive import Drive
 from disc_badger.drive.commands import EJECT, INQUIRY
 from disc_badger.drive.scsi_status import ScsiStatus
-from disc_badger.drive.sense_data import SenseData
+from disc_badger.drive.sense_data import SenseCode, SenseData
 from disc_badger.drive.transport import (
     DriveAnswer,
     DriveConnectError,
@@ -336,9 +336,11 @@ def test_a_delivered_command_returns_the_drives_answer() -> None:
         sense_data=SenseData(
             raw=sense_sent,  # what the drive sent, not the whole buffer
             deferred=False,
-            sense_key=0x5,  # ILLEGAL REQUEST
-            asc=0x53,  # MEDIUM REMOVAL PREVENTED, with the ASCQ
-            ascq=0x02,
+            sense_code=SenseCode(
+                sense_key=0x5,  # ILLEGAL REQUEST
+                asc=0x53,  # MEDIUM REMOVAL PREVENTED, with the ASCQ
+                ascq=0x02,
+            ),
         ),
     )
 
@@ -538,9 +540,11 @@ def test_send_returns_a_refusal_and_its_sense_data(sense_sent: bytes) -> None:
         sense_data=SenseData(
             raw=sense_sent,
             deferred=False,
-            sense_key=0x5,  # ILLEGAL REQUEST
-            asc=0x53,  # MEDIUM REMOVAL PREVENTED, with the ASCQ
-            ascq=0x02,
+            sense_code=SenseCode(
+                sense_key=0x5,  # ILLEGAL REQUEST
+                asc=0x53,  # MEDIUM REMOVAL PREVENTED, with the ASCQ
+                ascq=0x02,
+            ),
         ),
     )
 

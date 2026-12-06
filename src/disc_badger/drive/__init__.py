@@ -25,7 +25,7 @@ from disc_badger.drive.inquiry import (
     PeripheralDeviceType,
     PeripheralQualifier,
 )
-from disc_badger.drive.sense_data import SenseData
+from disc_badger.drive.sense_data import SenseCode, SenseData
 from disc_badger.drive.transport import (
     CommandResult,
     DriveAnswer,
@@ -51,6 +51,7 @@ __all__ = [
     "InquiryData",
     "OsFailure",
     "OsFailureKind",
+    "SenseCode",
     "SenseData",
 ]
 
