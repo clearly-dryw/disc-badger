@@ -73,8 +73,8 @@ class CommandError(Exception):
 class Drive:
     """One connected optical drive.
 
-    Every command is checked against the allowlist. Use a `Drive` in a `with`
-    block, so it's disconnected even when something fails.
+    Use a `Drive` in a `with` block, so it's disconnected even when something
+    fails.
     """
 
     inquiry_data: InquiryData
