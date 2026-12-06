@@ -25,11 +25,25 @@ disc-badger = "disc_badger.cli:main"
 [project.urls]
 Repository = "https://github.com/clearly-dryw/disc-badger"
 
+[tool.hatch.build]
+# What the build hook records, which git ignores, goes in the package too.
+artifacts = ["src/disc_badger/_build_info.json"]
+
+# Record which commit Disc Badger is built from, for `disc-badger --version`.
+[tool.hatch.build.hooks.custom]
+path = "tools/hatch_build.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/disc_badger"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/disc_badger", "README.md", "LICENSE", "pyproject.toml"]
+include = [
+    "src/disc_badger",
+    "tools/hatch_build.py",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+]
 
 [dependency-groups]
 # Exact versions, so a new release can't change what runs. Everything they
@@ -53,6 +67,16 @@ exclude-newer = "1 week"
 # Build Disc Badger with the locked hatchling and editables, installed first,
 # rather than with the newest ones in a separate build environment.
 no-build-isolation-package = ["disc-badger"]
+# Reinstall Disc Badger whenever what the build hook records may have changed:
+# another commit or tag, or an edited source file. Only Python files count, so
+# the record itself, and the files tools write, don't set off a reinstall.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+    { file = "src/**/*.py" },
+    { file = "tests/**/*.py" },
+    { file = "tools/**/*.py" },
+]
 
 [tool.ruff]
 line-length = 80

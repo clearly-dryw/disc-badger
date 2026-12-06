@@ -19,6 +19,9 @@ dvdcss/
 KEYDB.cfg
 *.keydb
 
+# What the build hook records, for `disc-badger --version`
+src/disc_badger/_build_info.json
+
 # Python
 __pycache__/
 *.py[cod]

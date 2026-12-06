@@ -13,6 +13,7 @@ from disc_badger.cli.command_drives import CommandDrives
 from disc_badger.cli.command_eject import CommandEject
 from disc_badger.cli.exit_code import ExitCode
 from disc_badger.cli.formatting import ArgumentParser, HelpFormatter
+from disc_badger.cli.version import version_text
 
 # To add a command, add its module and list it here. List the most used or most
 # helpful first, not alphabetically, so a new user reading the help meets the
@@ -32,14 +33,14 @@ def main(argv: list[str] | None = None) -> ExitCode:
         description="Rips scratched DVDs, Blu-rays, and 4K UHDs.",
         epilog='Run "disc-badger <command> --help" for a command\'s options.',
         formatter_class=HelpFormatter,
-        add_help=False,  # _add_help_option adds our own -h
+        add_help=False,  # _add_options adds our own -h
     )
     subparsers = parser.add_subparsers(
         title="commands",
         dest="command",
         metavar="<command>",
     )
-    _add_help_option(parser)
+    _add_options(parser, version_line=version_text())
 
     # Give each command its own parser, so `disc-badger eject --help` shows only
     # eject's arguments.
@@ -49,15 +50,15 @@ def main(argv: list[str] | None = None) -> ExitCode:
             help=command.help,
             description=f"{command.help[0].upper()}{command.help[1:]}.",
             formatter_class=HelpFormatter,
-            add_help=False,  # _add_help_option adds our own -h
+            add_help=False,  # _add_options adds our own -h
         )
-        _add_help_option(command_parser)
+        _add_options(command_parser, version_line=None)
         command.configure(command_parser)
         # Have parsing put the chosen command's run method in `args.run`, so
         # calling it below needs no list of names to check against.
         command_parser.set_defaults(run=command.run)
 
-    # Parse the command line; usage errors and --help print and exit here.
+    # Parse the command line.
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
@@ -73,8 +74,14 @@ def main(argv: list[str] | None = None) -> ExitCode:
         return ExitCode.STOPPED
 
 
-def _add_help_option(parser: argparse.ArgumentParser) -> None:
-    """Add -h in its own "options" section, listed after everything else."""
+def _add_options(
+    parser: argparse.ArgumentParser,
+    version_line: str | None,
+) -> None:
+    """Add -h, and --version if given its line, in an "options" section.
+
+    The section is listed after everything else.
+    """
     options = parser.add_argument_group("options")
     # add_argument returns the option it made, which isn't needed again.
     _ = options.add_argument(
@@ -83,3 +90,11 @@ def _add_help_option(parser: argparse.ArgumentParser) -> None:
         action="help",
         help="show this help message",
     )
+    if version_line is not None:
+        _ = options.add_argument(
+            "-V",
+            "--version",
+            action="version",
+            version=version_line,
+            help="show the version",
+        )

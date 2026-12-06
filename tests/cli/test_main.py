@@ -7,6 +7,7 @@ import pytest
 
 from disc_badger import cli
 from disc_badger.cli.exit_code import ExitCode
+from disc_badger.cli.version import version_text
 from tests.fakes import CommandFake, only_command_fake
 
 
@@ -32,6 +33,18 @@ def test_ctrl_c_stops_any_command_without_a_traceback(
     only_command_fake(monkeypatch, CommandFake(raises=KeyboardInterrupt))
     assert cli.main(["fake", "D:"]) == ExitCode.STOPPED
     assert capsys.readouterr().err == "Stopping...\n"
+
+
+@pytest.mark.parametrize("option", ["--version", "-V"])
+def test_version_prints_the_version_line(
+    option: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        # It exits, so there is no result to use.
+        _ = cli.main([option])
+    assert exit_info.value.code == ExitCode.OK
+    assert capsys.readouterr().out == f"{version_text()}\n"
 
 
 def test_no_command_prints_the_help(
