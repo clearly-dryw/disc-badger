@@ -166,6 +166,7 @@ class OpcodeInquiry(Opcode):
         # 0. Every other byte is 0.
         return (
             len(cdb) == cls.LENGTH
+            and cdb[0] == cls.opcode
             and cdb[1] == 0
             and cdb[2] == 0
             and cdb[3] == 0
@@ -219,7 +220,9 @@ class OpcodePreventAllowMediumRemoval(Opcode):
         Never set either lock, or clear the persistent one (nothing needs to).
         """
         # Every byte after the opcode is 0: Persistent = 0 and Prevent = 0.
-        return len(cdb) == cls.LENGTH and not any(cdb[1:])
+        return (
+            len(cdb) == cls.LENGTH and cdb[0] == cls.opcode and not any(cdb[1:])
+        )
 
     @override
     @classmethod
@@ -274,6 +277,7 @@ class OpcodeStartStopUnit(Opcode):
         # included.
         return (
             len(cdb) == cls.LENGTH
+            and cdb[0] == cls.opcode
             and cdb[1] == 0
             and cdb[2] == 0
             and cdb[3] == 0

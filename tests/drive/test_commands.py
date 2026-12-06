@@ -113,6 +113,16 @@ def test_no_other_opcode_is_allowed(opcode: int) -> None:
         commands.check_allowed(command)
 
 
+@pytest.mark.parametrize("command", EVERY_COMMAND)
+def test_each_rule_checks_the_opcode_too(command: DriveCommand) -> None:
+    # check_allowed picks the family by opcode, but a rule asked on its own must
+    # still refuse another family's command.
+    family = ALLOWLIST[command.cdb[0]]
+    for opcode in range(OPCODE_COUNT):
+        if opcode != family.opcode:
+            assert not family.allows(bytes([opcode]) + command.cdb[1:])
+
+
 def test_the_timeout_doesnt_affect_the_allowlist() -> None:
     longer = DriveCommand(cdb=commands.EJECT.cdb, timeout_s=60)
     commands.check_allowed(longer)
