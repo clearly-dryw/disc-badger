@@ -184,8 +184,11 @@ class SenseData:
         Return None if the drive left the buffer as zeros. Sense data in a
         format the standard doesn't define is kept whole, with no sense key.
         """
+        # Nothing to read if the drive left the buffer as zeros.
         if not any(sense_buffer):
             return None
+
+        # Keep sense data in a format the standard doesn't define whole.
         response_code = sense_buffer[0] & _RESPONSE_CODE_MASK
         sense_format = _FORMATS.get(response_code)
         if sense_format is None:
@@ -196,11 +199,14 @@ class SenseData:
                 asc=None,
                 ascq=None,
             )
-        deferred = response_code in _DEFERRED_RESPONSE_CODES
+
         # Trim to the length the sense data gives, once it's long enough to say.
+        deferred = response_code in _DEFERRED_RESPONSE_CODES
         raw = sense_buffer
         if len(raw) >= _HEADER_SIZE_BYTES:
             raw = raw[: _HEADER_SIZE_BYTES + raw[_LENGTH_BYTE]]
+
+        # Too short for a sense key: keep what there is.
         if len(raw) < sense_format.minimum_size_bytes:
             return cls(
                 raw=raw,
@@ -209,6 +215,8 @@ class SenseData:
                 asc=None,
                 ascq=None,
             )
+
+        # Read the sense key, ASC, and ASCQ.
         return cls(
             raw=raw,
             deferred=deferred,

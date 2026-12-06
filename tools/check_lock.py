@@ -92,16 +92,21 @@ def outside_pypi(
 
 def main(argv: list[str]) -> ExitCode:
     """Check the lock file; return the exit code."""
+    # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_lock.py",
         description="Check the lock file against pyproject.toml and PyPI.",
     )
     _ = parser.parse_args(argv)  # only --help; the options aren't needed
+
+    # Check that the lock file matches pyproject.toml, and names only PyPI.
     matches = _matches_pyproject()
     problems = outside_pypi(
         lock_text=(ROOT / LOCK_FILE).read_text(encoding="utf-8"),
         project=_project_name(),
     )
+
+    # Say what's wrong, and how to fix it.
     for problem in problems:
         print(f"{LOCK_FILE}: {problem}")
     if problems:
@@ -112,6 +117,8 @@ def main(argv: list[str]) -> ExitCode:
             "Regenerate the lock file with:\n"
             "  uv lock --refresh",
         )
+
+    # Pass only if both checks did.
     return ExitCode.OK if matches and not problems else ExitCode.PROBLEMS
 
 

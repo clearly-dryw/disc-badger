@@ -202,6 +202,7 @@ class InquiryData:
         raw = data
         if len(raw) >= _HEADER_SIZE_BYTES:
             raw = raw[: _HEADER_SIZE_BYTES + raw[_LENGTH_BYTE]]
+
         # Check what's left after trimming.
         if len(raw) < _MIN_SIZE_BYTES:
             message = (
@@ -209,6 +210,8 @@ class InquiryData:
                 f"at least {_MIN_SIZE_BYTES} bytes required"
             )
             raise InquiryDataError(message)
+
+        # Read the fields.
         return cls(
             raw=raw,
             peripheral_qualifier=raw[0] >> _QUALIFIER_SHIFT,

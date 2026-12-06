@@ -90,6 +90,7 @@ def _bug_report(error: Exception) -> str:
 
 def _parse_and_run(argv: list[str] | None) -> ExitCode:
     """Parse the command line, run the command, and return its exit code."""
+    # Build the parser for `disc-badger` itself, with its options.
     parser = ArgumentParser(
         prog="disc-badger",
         description="Rips scratched DVDs, Blu-rays, and 4K UHDs.",
@@ -125,6 +126,8 @@ def _parse_and_run(argv: list[str] | None) -> ExitCode:
     if args.command is None:
         parser.print_help()
         return ExitCode.OK
+
+    # Run the chosen command.
     run: Callable[[argparse.Namespace], ExitCode] = args.run
     return run(args)
 

@@ -66,6 +66,7 @@ class Opcode:
 
     def __init_subclass__(cls) -> None:
         """Check the new family is complete, then add it to ALLOWLIST."""
+        # Check the family defines everything, and doesn't reuse an opcode.
         super().__init_subclass__()
         name = cls.__name__
         if "opcode" not in vars(cls):
@@ -78,6 +79,8 @@ class Opcode:
             other = ALLOWLIST[cls.opcode].__name__
             message = f"{name} reuses opcode {cls.opcode:02x} of {other}"
             raise TypeError(message)
+
+        # Add it to the allowlist.
         ALLOWLIST[cls.opcode] = cls
 
     @classmethod

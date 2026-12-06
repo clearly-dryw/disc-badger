@@ -296,6 +296,7 @@ def pass_through_buffer_for(
 
     `data_buffer` is None for a command that receives no data.
     """
+    # Describe the command: its CDB, the room for sense data, and the timeout.
     cdb = command.cdb
     pass_through_buffer = ScsiPassThroughBuffer()
     pass_through = pass_through_buffer.pass_through
@@ -305,6 +306,8 @@ def pass_through_buffer_for(
     pass_through.SenseInfoOffset = ScsiPassThroughBuffer.Sense.offset
     pass_through.TimeOutValue = command.timeout_s
     pass_through.Cdb[: len(cdb)] = list(cdb)
+
+    # Point Windows to the data buffer, if the command receives data.
     if data_buffer is None:
         pass_through.DataIn = SCSI_IOCTL_DATA_UNSPECIFIED
     else:
@@ -332,6 +335,8 @@ def command_result(
             os_error=os_error,
             os_report=os_error_report(os_error),
         )
+
+    # Read the data that arrived, if any.
     pass_through = pass_through_buffer.pass_through
     data = b""
     if pass_through.ScsiStatus == ScsiStatus.GOOD and data_buffer is not None:
@@ -343,6 +348,8 @@ def command_result(
             len(data_buffer),
         )
         data = data_buffer.raw[:received_size_bytes]
+
+    # Return the drive's answer.
     return DriveAnswer(
         scsi_status=pass_through.ScsiStatus,
         sense_data=SenseData.parse(bytes(pass_through_buffer.Sense)),
@@ -527,12 +534,15 @@ def parse_drive_description(raw: bytes) -> DriveDescription:
 
     Raise DriveDescriptionError if there are too few to read.
     """
+    # Check there's enough to read.
     if len(raw) < _DESCRIPTOR_READ_SIZE_BYTES:
         message = (
             f"Windows drive description is {len(raw)} bytes: "
             f"at least {_DESCRIPTOR_READ_SIZE_BYTES} bytes required"
         )
         raise DriveDescriptionError(message)
+
+    # Read the text fields and the connection.
     return DriveDescription(
         vendor=_descriptor_text(raw, _descriptor_field(raw, "VendorIdOffset")),
         product=_descriptor_text(
@@ -620,9 +630,11 @@ class TransportWindows(Transport):
         c_calls: TransportWindowsC,
     ) -> None:
         """Connect to a drive through `c_calls`, or raise DriveConnectError."""
+        # Check that the letter belongs to an optical drive.
         check_optical_drive(drive_name=drive_name, c_calls=c_calls)
         self.drive_name = drive_name
         self._c_calls = c_calls
+
         # Get a handle to the drive itself, for reading and writing, as
         # pass-through needs. Share it: an exclusive handle can't be had while
         # another program, such as Windows Explorer, has a handle to the drive.
@@ -651,23 +663,30 @@ class TransportWindows(Transport):
     @override
     def send(self, command: DriveCommand) -> CommandResult:
         """Send one command, and return what came back."""
+        # Refuse once disconnected.
         if self._device_handle is None:
             raise RuntimeError(f"{self.drive_name} is disconnected")
-        # Send the buffer and get it back: Windows fills in ScsiStatus, Sense,
-        # and the data when the drive answers. The answer is read from the
-        # buffer's own fields, so how many bytes Windows wrote isn't needed.
+
+        # Build the buffers: the pass-through buffer with the command, and the
+        # buffer for any data the drive sends back.
         data_buffer = data_buffer_for(command)
         pass_through_buffer = pass_through_buffer_for(
             command=command,
             data_buffer=data_buffer,
         )
+
+        # Send the buffer and get it back: Windows fills in ScsiStatus, Sense,
+        # and the data when the drive answers. The answer is read from the
+        # buffer's own fields, so how many bytes Windows wrote isn't needed.
         returned_size_bytes = self._c_calls.device_io_control(
             device_handle=self._device_handle,
             io_control_code=IOCTL_SCSI_PASS_THROUGH_DIRECT,
             in_buffer=pass_through_buffer,
             out_buffer=pass_through_buffer,
         )
-        # Windows' error code means something only when the call failed.
+
+        # Return what came back. Windows' error code means something only when
+        # the call failed.
         delivered = returned_size_bytes is not None
         os_error = None if delivered else self._c_calls.last_error()
         return command_result(

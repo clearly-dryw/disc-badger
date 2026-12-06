@@ -30,6 +30,7 @@ def bad_file_names(names: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> ExitCode:
     """Check the given names; return the exit code."""
+    # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_file_names.py",
         description="Check file and folder names.",
@@ -37,6 +38,8 @@ def main(argv: list[str]) -> ExitCode:
     # add_argument returns the new argument, which isn't needed.
     _ = parser.add_argument("paths", nargs="*", metavar="PATH")
     options = parser.parse_args(argv)
+
+    # Check the names, and say which to rename.
     bad = bad_file_names(options.paths)
     for name in bad:
         print(
