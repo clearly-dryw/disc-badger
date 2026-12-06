@@ -112,9 +112,9 @@ def _connect_failure(error: DriveConnectError) -> str:
     """Build the message for a drive Disc Badger couldn't connect to."""
     name = error.drive_name
     # When the sentence itself gives the reason, only what was reported follows
-    # it. Each of these reasons comes with a report.
+    # it.
     sentence = _CONNECT_FAILURE_SENTENCES.get(error.reason)
-    if sentence is not None and error.report is not None:
+    if sentence is not None:
         return sentence.format(name=name, report=error.report)
     return (
         f"Couldn't connect to {name} ({error.failure_reason()}). Press its "

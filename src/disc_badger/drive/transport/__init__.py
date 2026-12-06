@@ -53,23 +53,21 @@ class DriveConnectError(Exception):
     """Disc Badger couldn't connect to a drive.
 
     `reason` says why, the same on every operating system. `report` is what the
-    system or the drive reported, in its own form, or None when it reported
-    nothing: either an operating system error, whose number is `os_error` and
-    whose meaning is `reason` ("Windows error 5"), or, when `os_error` is None,
-    an answer that says its own meaning ("Windows drive type 3: fixed drive,
-    such as a hard disk", "SCSI device type 0x00: …").
+    system or the drive reported, in its own form: either an operating system
+    error, whose number is `os_error` and whose meaning is `reason` ("Windows
+    error 5"), or, when `os_error` is None, an answer that says its own meaning
+    ("Windows drive type 3: fixed drive, such as a hard disk", "SCSI device type
+    0x00: …").
     """
 
     def __init__(
         self,
         drive_name: str,
         os_error: int | None,
-        report: str | None,
+        report: str,
         reason: DriveConnectReason,
     ) -> None:
         """Record the drive, what was reported, and what it means."""
-        if os_error is not None and report is None:
-            raise ValueError("an os_error needs a report")
         self.drive_name = drive_name
         self.os_error = os_error
         self.report = report
@@ -78,13 +76,11 @@ class DriveConnectError(Exception):
         super().__init__(message)
 
     def failure_reason(self) -> str:
-        """Return why, after what was reported, if anything.
+        """Return what was reported, then what it means.
 
-        For example "Windows error 5: access denied", "Windows drive type 3:
-        fixed drive, such as a hard disk", or "not an optical drive".
+        For example "Windows error 5: access denied", or "Windows drive type 3:
+        fixed drive, such as a hard disk", which says its own meaning.
         """
-        if self.report is None:
-            return self.reason.value
         if self.os_error is None:
             return self.report  # it says its own meaning
         return f"{self.report}: {self.reason.value}"

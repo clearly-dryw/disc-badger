@@ -124,24 +124,3 @@ def test_a_connect_error_gives_a_report_that_says_its_own_meaning() -> None:
     assert hard_disk.failure_reason() == (
         "Windows drive type 3: fixed drive, such as a hard disk"
     )
-
-
-def test_a_connect_error_with_no_report_gives_its_reason() -> None:
-    not_optical = DriveConnectError(
-        drive_name="C:",
-        os_error=None,
-        report=None,
-        reason=DriveConnectReason.NOT_OPTICAL,
-    )
-    assert str(not_optical) == "couldn't connect to C: (not an optical drive)"
-
-
-def test_an_os_error_needs_a_report() -> None:
-    with pytest.raises(ValueError, match="an os_error needs a report"):
-        # It raises, so there is no result to use.
-        _ = DriveConnectError(
-            drive_name="D:",
-            os_error=1,
-            report=None,
-            reason=DriveConnectReason.REFUSED,
-        )
