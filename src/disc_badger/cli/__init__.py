@@ -5,8 +5,11 @@ Each command is a class in its own module, following `Command`.
 """
 
 import argparse
+import re
 import sys
+import traceback
 from collections.abc import Callable
+from pathlib import Path
 
 from disc_badger.cli.command import Command
 from disc_badger.cli.command_drives import CommandDrives
@@ -21,13 +24,72 @@ from disc_badger.cli.version import version_text
 COMMANDS: tuple[Command, ...] = (CommandDrives(), CommandEject())
 """Every command, in the order the help lists them."""
 
+ISSUES_URL = "https://github.com/clearly-dryw/disc-badger/issues"
+"""Where to report a bug."""
 
-def main(argv: list[str] | None = None) -> ExitCode:
-    """Run `disc-badger` and return its exit code.
+_TRACEBACK_FILE = re.compile(r'^( *File ")(.+)(", line \d+)', re.MULTILINE)
+"""A traceback line naming a file: what's before the path, it, and after."""
 
-    `argv` is the command line without the program name; `None` means the real
-    one (`sys.argv`). Tests pass their own.
+
+def _add_options(
+    parser: argparse.ArgumentParser,
+    version_line: str | None,
+) -> None:
+    """Add -h, and --version if given its line, in an "options" section.
+
+    The section is listed after everything else.
     """
+    options = parser.add_argument_group("options")
+    # add_argument returns the option it made, which isn't needed again.
+    _ = options.add_argument(
+        "-h",
+        "--help",
+        action="help",
+        help="show this help message",
+    )
+    if version_line is not None:
+        _ = options.add_argument(
+            "-V",
+            "--version",
+            action="version",
+            version=version_line,
+            help="show the version",
+        )
+
+
+def _short_path(path: str) -> str:
+    """Return `path` from the folder Python imported it from, if any."""
+    # The deepest folder Python imports from that holds the file: the package's
+    # own, then the standard library's, and so on.
+    file = Path(path)
+    roots = [Path(entry) for entry in sys.path if entry]
+    holders = [root for root in roots if file.is_relative_to(root)]
+    if not holders:
+        return path
+    deepest = max(holders, key=lambda root: len(root.parts))
+    return str(file.relative_to(deepest))
+
+
+def _bug_report(error: Exception) -> str:
+    """Return what to print for `error`, a bug: the details, then what to do."""
+    # Shorten the traceback's file paths, which hold the user's folder and so
+    # their account name, since they're asked to publish the report.
+    details = _TRACEBACK_FILE.sub(
+        lambda match: f"{match[1]}{_short_path(match[2])}{match[3]}",
+        "".join(traceback.format_exception(error)),
+    )
+
+    # Put the plain words last, where the user's eye lands.
+    return (
+        f"{version_text()}\n"
+        f"{details}\n"
+        "Disc Badger hit a bug and stopped. Please report it, with everything "
+        f"above, at:\n{ISSUES_URL}"
+    )
+
+
+def _parse_and_run(argv: list[str] | None) -> ExitCode:
+    """Parse the command line, run the command, and return its exit code."""
     parser = ArgumentParser(
         prog="disc-badger",
         description="Rips scratched DVDs, Blu-rays, and 4K UHDs.",
@@ -64,37 +126,27 @@ def main(argv: list[str] | None = None) -> ExitCode:
         parser.print_help()
         return ExitCode.OK
     run: Callable[[argparse.Namespace], ExitCode] = args.run
+    return run(args)
+
+
+def main(argv: list[str] | None = None) -> ExitCode:
+    """Run `disc-badger` and return its exit code.
+
+    `argv` is the command line without the program name; `None` means the real
+    one (`sys.argv`). Tests pass their own.
+    """
+    try:
+        return _parse_and_run(argv)
+
     # Stop at once on Ctrl+C, with a word instead of Python's traceback. Work
     # still waiting on a drive runs in threads Python doesn't wait for at exit
     # (`background`), so a stuck drive can't keep the command from stopping.
-    try:
-        return run(args)
     except KeyboardInterrupt:
         print("Stopping...", file=sys.stderr)
         return ExitCode.STOPPED
 
-
-def _add_options(
-    parser: argparse.ArgumentParser,
-    version_line: str | None,
-) -> None:
-    """Add -h, and --version if given its line, in an "options" section.
-
-    The section is listed after everything else.
-    """
-    options = parser.add_argument_group("options")
-    # add_argument returns the option it made, which isn't needed again.
-    _ = options.add_argument(
-        "-h",
-        "--help",
-        action="help",
-        help="show this help message",
-    )
-    if version_line is not None:
-        _ = options.add_argument(
-            "-V",
-            "--version",
-            action="version",
-            version=version_line,
-            help="show the version",
-        )
+    # Catch any bug, and say how to report it. argparse's exits aren't
+    # `Exception`s, so they pass through.
+    except Exception as error:
+        print(_bug_report(error), file=sys.stderr)
+        return ExitCode.INTERNAL_ERROR

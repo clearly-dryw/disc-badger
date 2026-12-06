@@ -2,6 +2,7 @@
 """`main()`: every command is registered and dispatched to."""
 
 import argparse
+import pathlib
 
 import pytest
 
@@ -33,6 +34,26 @@ def test_ctrl_c_stops_any_command_without_a_traceback(
     only_command_fake(monkeypatch, CommandFake(raises=KeyboardInterrupt))
     assert cli.main(["fake", "D:"]) == ExitCode.STOPPED
     assert capsys.readouterr().err == "Stopping...\n"
+
+
+def test_a_bug_gives_the_details_then_how_to_report_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    only_command_fake(monkeypatch, CommandFake(raises=RuntimeError))
+    assert cli.main(["fake", "D:"]) == ExitCode.INTERNAL_ERROR
+    stderr = capsys.readouterr().err
+    assert stderr.startswith(f"{version_text()}\nTraceback")
+    assert "\nRuntimeError\n" in stderr
+    # File paths start where Python imported them from, without the folders
+    # above, which hold the user's account name.
+    short_path = pathlib.Path("disc_badger", "cli", "__init__.py")
+    assert f'File "{short_path}"' in stderr
+    assert str(pathlib.Path.home()) not in stderr
+    assert stderr.endswith(
+        "Disc Badger hit a bug and stopped. Please report it, with everything "
+        f"above, at:\n{cli.ISSUES_URL}\n",
+    )
 
 
 @pytest.mark.parametrize("option", ["--version", "-V"])
