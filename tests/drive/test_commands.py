@@ -13,22 +13,32 @@ from disc_badger.drive.commands import (
     Opcode,
     OpcodeInquiry,
     OpcodePreventAllowMediumRemoval,
+    OpcodeRead12,
     OpcodeReadCapacity,
     OpcodeStartStopUnit,
 )
 
+# Every command constant, and a read: reads are built for each address.
 EVERY_COMMAND = [
-    command
-    for command in vars(commands).values()
-    if isinstance(command, DriveCommand)
+    *[
+        command
+        for command in vars(commands).values()
+        if isinstance(command, DriveCommand)
+    ],
+    commands.read_sectors(lba=16, sector_count=2),
 ]
 
 OPCODE_COUNT = 256  # an opcode is one byte
+
+# The read timeout, restated so a wrong value in the module can't pass
+# unnoticed.
+READ_TIMEOUT_S = 120
 
 INQUIRY_RULE = "breaks the rule of OpcodeInquiry"
 UNLOCK_RULE = "breaks the rule of OpcodePreventAllowMediumRemoval"
 EJECT_RULE = "breaks the rule of OpcodeStartStopUnit"
 CAPACITY_RULE = "breaks the rule of OpcodeReadCapacity"
+READ_RULE = "breaks the rule of OpcodeRead12"
 
 
 def _any_rule(
@@ -53,6 +63,7 @@ def test_every_family_is_on_the_allowlist() -> None:
         0x1E: OpcodePreventAllowMediumRemoval,
         0x1B: OpcodeStartStopUnit,
         0x25: OpcodeReadCapacity,
+        0xA8: OpcodeRead12,
     }
     assert expected == ALLOWLIST
 
@@ -99,6 +110,16 @@ def test_every_command_passes_its_familys_rule(command: DriveCommand) -> None:
         ("25 00 00 00 00 00 00 00 01 00", CAPACITY_RULE),  # PMI
         ("25 00 00 00 00 00 00 00 00 80", CAPACITY_RULE),  # a vendor bit
         ("25 00 00 00 00 00", CAPACITY_RULE),  # too short
+        ("A8 00 00 00 00 10 00 00 00 00 00 00", READ_RULE),  # no sectors
+        ("A8 00 00 00 00 10 00 00 00 21 00 00", READ_RULE),  # 33 sectors
+        ("A8 00 00 00 00 10 00 01 00 01 00 00", READ_RULE),  # 65,537 sectors
+        ("A8 08 00 00 00 10 00 00 00 01 00 00", READ_RULE),  # FUA
+        ("A8 10 00 00 00 10 00 00 00 01 00 00", READ_RULE),  # DPO
+        ("A8 01 00 00 00 10 00 00 00 01 00 00", READ_RULE),  # the obsolete bit
+        ("A8 00 00 00 00 10 00 00 00 01 80 00", READ_RULE),  # Streaming
+        ("A8 00 00 00 00 10 00 00 00 01 01 00", READ_RULE),  # a restricted bit
+        ("A8 00 00 00 00 10 00 00 00 01 00 80", READ_RULE),  # a vendor bit
+        ("A8 00 00 00 00 10 00 00 00 01", READ_RULE),  # too short
         ("3B 05 00 00 00 00 00 00 00 00", "opcode 3b has no Opcode class"),
         ("", "it is empty"),
     ],
@@ -132,6 +153,29 @@ def test_each_rule_checks_the_opcode_too(command: DriveCommand) -> None:
             assert not family.allows(bytes([opcode]) + command.cdb[1:])
 
 
+def test_a_read_puts_the_address_and_count_in_order() -> None:
+    # Written out, so a wrong layout can't pass unnoticed: the address in bytes
+    # 2 to 5 and the count in bytes 6 to 9, most significant byte first.
+    read = commands.read_sectors(lba=0x01020304, sector_count=32)
+    assert read.cdb == bytes.fromhex("A8 00 01 02 03 04 00 00 00 20 00 00")
+    assert read.data_in_size_bytes == 32 * 2048
+    assert read.timeout_s == READ_TIMEOUT_S
+
+
+@pytest.mark.parametrize(
+    ("lba", "sector_count"),
+    [(0, 1), (0xFFFFFFFF, 1), (16, 32)],
+    ids=["first sector", "last address", "most sectors"],
+)
+def test_reads_within_the_rule_are_allowed(
+    lba: int,
+    sector_count: int,
+) -> None:
+    commands.check_allowed(
+        commands.read_sectors(lba=lba, sector_count=sector_count),
+    )
+
+
 def test_the_timeout_doesnt_affect_the_allowlist() -> None:
     longer = DriveCommand(cdb=commands.EJECT.cdb, timeout_s=60)
     commands.check_allowed(longer)
@@ -157,6 +201,14 @@ def test_inquiry_may_ask_for_less_data() -> None:
         (
             DriveCommand(cdb=EJECT.cdb, timeout_s=30, data_in_size_bytes=8),
             "has room for 8 bytes back, but the CDB asks for 0",
+        ),
+        (  # 2 sectors are 4,096 bytes
+            DriveCommand(
+                cdb=commands.read_sectors(lba=16, sector_count=2).cdb,
+                timeout_s=120,
+                data_in_size_bytes=2048,
+            ),
+            "has room for 2048 bytes back, but the CDB asks for 4096",
         ),
     ],
 )

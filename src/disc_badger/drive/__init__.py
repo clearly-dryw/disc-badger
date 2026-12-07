@@ -241,3 +241,18 @@ class Drive:
         CapacityDataError if its answer can't be used.
         """
         return parse_sector_count(self._send_or_raise(commands.READ_CAPACITY))
+
+    def read(
+        self,
+        lba: int,
+        sector_count: int,
+    ) -> CommandResult:
+        """Read `sector_count` sectors, up to 32, from address `lba`.
+
+        Return what came back: the sectors' data, or why there's none.
+        """
+        # Return the outcome rather than raise, since sorting the outcomes of
+        # reading a damaged disc is the reader's job.
+        return self._send(
+            commands.read_sectors(lba=lba, sector_count=sector_count),
+        )

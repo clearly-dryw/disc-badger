@@ -233,6 +233,34 @@ def test_a_sector_count_that_cant_be_used_raises() -> None:
         _ = drive.Drive(fake).sector_count()
 
 
+def test_a_read_returns_the_sectors() -> None:
+    sectors = bytes(range(256)) * 16  # two sectors of 2,048 bytes
+    answer = DriveAnswer(
+        scsi_status=ScsiStatus.GOOD,
+        sense_data=None,
+        data=sectors,
+    )
+    fake = TransportFake(answer)
+    assert drive.Drive(fake).read(lba=16, sector_count=2) == answer
+    # Written out, so a wrong command can't pass unnoticed.
+    read_16_and_17 = bytes.fromhex("A8 00 00 00 00 10 00 00 00 02 00 00")
+    assert fake.sent[-1][0] == read_16_and_17
+
+
+@pytest.mark.parametrize("result", [REFUSED, OS_FAILED])
+def test_a_failed_read_is_returned_not_raised(result: CommandResult) -> None:
+    fake = TransportFake(result)
+    assert drive.Drive(fake).read(lba=16, sector_count=2) == result
+
+
+def test_a_read_of_too_many_sectors_is_never_sent() -> None:
+    fake = TransportFake()
+    with pytest.raises(CommandNotAllowedError):
+        # It raises, so there is no result to use.
+        _ = drive.Drive(fake).read(lba=16, sector_count=33)
+    assert [cdb for cdb, _ in fake.sent] == [INQUIRY.cdb]
+
+
 def test_a_refused_command_is_never_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

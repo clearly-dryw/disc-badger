@@ -354,3 +354,91 @@ READ_CAPACITY = DriveCommand(
     data_in_size_bytes=READ_CAPACITY_SIZE_BYTES,
 )
 """Ask the drive how many sectors the disc has, and their size."""
+
+
+# The most sectors one read asks for: 32 sectors (64 KiB), one Blu-ray
+# error-correction block, the largest unit Disc Badger ever reads at once.
+READ_MAX_SECTORS = 32
+
+# How long to wait for a read. A drive retrying a damaged sector can take a long
+# time, often tens of seconds. A read given up on while the drive still retries
+# can leave it refusing every read for many minutes, so wait well past that.
+READ_TIMEOUT_S = 120
+
+
+# The CDB, from MMC-5 section 6.16.2, table 347, which misprints the opcode as
+# 28h, READ (10)'s; the command tables, such as table 232, give A8h::
+#
+#     byte 0     Operation Code (A8h)
+#     byte 1     bits 7-5: restricted for SBC-2
+#                bit 4: DPO (disable page out: 0 for optical drives)
+#                bit 3: FUA (force unit access: read the disc, not the drive's
+#                       cache)
+#                bit 2: reserved
+#                bit 1: restricted for SBC-2
+#                bit 0: obsolete
+#     bytes 2-5  Starting Logical Block Address (the first sector to read)
+#     bytes 6-9  Transfer Length (how many sectors to read)
+#     byte 10    bit 7: Streaming (read for real-time playback)
+#                bits 6-5: reserved
+#                bits 4-0: restricted for SBC-2
+#     byte 11    Control
+class OpcodeRead12(Opcode):
+    """READ (12) (A8h): reads sectors from the disc.
+
+    Every read of the disc uses it, from the file system to the video.
+    """
+
+    opcode = 0xA8
+    LENGTH = 12
+    _TRANSFER_LENGTH_BYTES = slice(6, 10)
+
+    @classmethod
+    def _transfer_length(cls, cdb: bytes) -> int:
+        """Return how many sectors the CDB asks for."""
+        return int.from_bytes(cdb[cls._TRANSFER_LENGTH_BYTES], byteorder="big")
+
+    @override
+    @classmethod
+    def allows(cls, cdb: bytes) -> bool:
+        """Allow reading 1 to READ_MAX_SECTORS sectors, from any address.
+
+        Never set DPO, FUA, or Streaming, or any other bit.
+        """
+        # Starting Logical Block Address may be any. Transfer Length is 1 to
+        # READ_MAX_SECTORS. Every other byte is 0.
+        return (
+            len(cdb) == cls.LENGTH
+            and cdb[0] == cls.opcode
+            and cdb[1] == 0
+            and 1 <= cls._transfer_length(cdb) <= READ_MAX_SECTORS
+            and cdb[10] == 0
+            and cdb[11] == 0
+        )
+
+    @override
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return the Transfer Length in bytes: the sectors' size."""
+        return cls._transfer_length(cdb) * SECTOR_SIZE_BYTES
+
+
+def read_sectors(
+    lba: int,
+    sector_count: int,
+) -> DriveCommand:
+    """Return the command reading `sector_count` sectors, from address `lba`."""
+    return DriveCommand(
+        cdb=bytes(
+            [
+                OpcodeRead12.opcode,
+                0,
+                *lba.to_bytes(length=4, byteorder="big"),
+                *sector_count.to_bytes(length=4, byteorder="big"),
+                0,
+                0,
+            ],
+        ),
+        timeout_s=READ_TIMEOUT_S,
+        data_in_size_bytes=sector_count * SECTOR_SIZE_BYTES,
+    )
