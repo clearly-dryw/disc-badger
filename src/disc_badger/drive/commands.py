@@ -302,3 +302,55 @@ EJECT = DriveCommand(
     timeout_s=30,
 )
 """Eject the disc, or the empty tray."""
+
+
+# READ CAPACITY data is always 8 bytes (MMC-5 table 358).
+READ_CAPACITY_SIZE_BYTES = 8
+
+# The size of a sector on a DVD or Blu-ray, which every read assumes.
+SECTOR_SIZE_BYTES = 2048
+
+
+# The CDB, from MMC-5 section 6.19.2, table 357::
+#
+#     byte 0     Operation Code (25h)
+#     byte 1     bits 7-1: reserved
+#                bit 0: obsolete
+#     bytes 2-5  Logical Block Address (not used by optical drives: 0)
+#     bytes 6-7  reserved
+#     byte 8     bits 7-1: reserved
+#                bit 0: PMI (not used by optical drives: 0)
+#     byte 9     Control
+class OpcodeReadCapacity(Opcode):
+    """READ CAPACITY (25h): asks how many sectors the disc has.
+
+    The drive answers with the address of the disc's last sector and the size of
+    its sectors.
+    """
+
+    opcode = 0x25
+    LENGTH = 10
+
+    @override
+    @classmethod
+    def allows(cls, cdb: bytes) -> bool:
+        """Allow the one form optical drives use, with every field 0."""
+        # Every byte after the opcode is 0, Logical Block Address and PMI
+        # included, as MMC-5 requires.
+        return (
+            len(cdb) == cls.LENGTH and cdb[0] == cls.opcode and not any(cdb[1:])
+        )
+
+    @override
+    @classmethod
+    def data_in_size_bytes(cls, cdb: bytes) -> int:
+        """Return the size of READ CAPACITY data, which is fixed."""
+        return READ_CAPACITY_SIZE_BYTES
+
+
+READ_CAPACITY = DriveCommand(
+    cdb=bytes([OpcodeReadCapacity.opcode, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    timeout_s=10,
+    data_in_size_bytes=READ_CAPACITY_SIZE_BYTES,
+)
+"""Ask the drive how many sectors the disc has, and their size."""

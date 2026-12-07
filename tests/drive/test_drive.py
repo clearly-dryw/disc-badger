@@ -25,6 +25,8 @@ from disc_badger.drive.transport import (
 )
 from disc_badger.drive.transport.transport_windows import DriveType
 from tests.fakes import (
+    CAPACITY_DATA,
+    CAPACITY_SECTOR_COUNT,
     GOOD,
     INQUIRY_DATA_OPTICAL_DRIVE,
     OS_FAILED,
@@ -194,6 +196,41 @@ def test_an_undelivered_eject_raises() -> None:
         drive.Drive(fake).eject()
     assert error_info.value.result == OS_FAILED
     assert str(error_info.value) == OS_FAILED.failure_reason()
+
+
+def test_the_sectors_are_counted() -> None:
+    fake = TransportFake(
+        DriveAnswer(
+            scsi_status=ScsiStatus.GOOD,
+            sense_data=None,
+            data=CAPACITY_DATA,
+        ),
+    )
+    assert drive.Drive(fake).sector_count() == CAPACITY_SECTOR_COUNT
+    # Written out, so a wrong command can't pass unnoticed.
+    read_capacity = bytes.fromhex("25 00 00 00 00 00 00 00 00 00")
+    assert fake.sent[-1] == (read_capacity, 10)
+
+
+def test_a_refused_sector_count_raises() -> None:
+    fake = TransportFake(REFUSED)
+    with pytest.raises(CommandError) as error_info:
+        # It raises, so there is no result to use.
+        _ = drive.Drive(fake).sector_count()
+    assert error_info.value.result == REFUSED
+
+
+def test_a_sector_count_that_cant_be_used_raises() -> None:
+    fake = TransportFake(
+        DriveAnswer(
+            scsi_status=ScsiStatus.GOOD,
+            sense_data=None,
+            data=CAPACITY_DATA[:4],
+        ),
+    )
+    with pytest.raises(drive.CapacityDataError, match="4 bytes"):
+        # It raises, so there is no result to use.
+        _ = drive.Drive(fake).sector_count()
 
 
 def test_a_refused_command_is_never_sent(

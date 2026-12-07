@@ -18,6 +18,7 @@ and its named operations, and the results and errors they return.
 from typing import Self
 
 from disc_badger.drive import commands
+from disc_badger.drive.answers import CapacityDataError, parse_sector_count
 from disc_badger.drive.commands import DriveCommand
 from disc_badger.drive.inquiry import (
     InquiryData,
@@ -40,6 +41,7 @@ from disc_badger.drive.transport import (
 )
 
 __all__ = [
+    "CapacityDataError",
     "CommandError",
     "CommandResult",
     "Drive",
@@ -229,3 +231,13 @@ class Drive:
         _ = self._send(commands.UNLOCK)
         # EJECT returns no data.
         _ = self._send_or_raise(commands.EJECT)
+
+    # Disc ---------------------------------------------------------------------
+
+    def sector_count(self) -> int:
+        """Return how many sectors the disc has.
+
+        Raise CommandError if the drive doesn't say, as when it has no disc, or
+        CapacityDataError if its answer can't be used.
+        """
+        return parse_sector_count(self._send_or_raise(commands.READ_CAPACITY))

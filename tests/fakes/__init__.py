@@ -8,6 +8,8 @@ re-exports every name, so tests import them from `tests.fakes` itself.
 from tests.fakes.command import CommandFake, only_command_fake
 from tests.fakes.system import pretend_windows
 from tests.fakes.transport import (
+    CAPACITY_DATA,
+    CAPACITY_SECTOR_COUNT,
     GOOD,
     INQUIRY_DATA_OPTICAL_DRIVE,
     OPTICAL_DRIVE,
@@ -27,6 +29,8 @@ from tests.fakes.transport_windows_c import (
 )
 
 __all__ = [
+    "CAPACITY_DATA",
+    "CAPACITY_SECTOR_COUNT",
     "DEVICE_HANDLE",
     "ERROR_GEN_FAILURE",
     "GOOD",

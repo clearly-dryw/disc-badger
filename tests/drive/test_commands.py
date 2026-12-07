@@ -13,6 +13,7 @@ from disc_badger.drive.commands import (
     Opcode,
     OpcodeInquiry,
     OpcodePreventAllowMediumRemoval,
+    OpcodeReadCapacity,
     OpcodeStartStopUnit,
 )
 
@@ -27,6 +28,7 @@ OPCODE_COUNT = 256  # an opcode is one byte
 INQUIRY_RULE = "breaks the rule of OpcodeInquiry"
 UNLOCK_RULE = "breaks the rule of OpcodePreventAllowMediumRemoval"
 EJECT_RULE = "breaks the rule of OpcodeStartStopUnit"
+CAPACITY_RULE = "breaks the rule of OpcodeReadCapacity"
 
 
 def _any_rule(
@@ -50,6 +52,7 @@ def test_every_family_is_on_the_allowlist() -> None:
         0x12: OpcodeInquiry,
         0x1E: OpcodePreventAllowMediumRemoval,
         0x1B: OpcodeStartStopUnit,
+        0x25: OpcodeReadCapacity,
     }
     assert expected == ALLOWLIST
 
@@ -90,6 +93,12 @@ def test_every_command_passes_its_familys_rule(command: DriveCommand) -> None:
         ("1B 00 00 01 02 00", EJECT_RULE),  # eject, a Format-layer Number
         ("1B 00 00 00 0A 00", EJECT_RULE),  # eject, reserved bit 3 of byte 4
         ("1B 00 00 00 02 80", EJECT_RULE),  # eject, a vendor bit in Control
+        ("25 01 00 00 00 00 00 00 00 00", CAPACITY_RULE),  # the obsolete bit
+        ("25 00 00 00 00 01 00 00 00 00", CAPACITY_RULE),  # an address
+        ("25 00 00 00 00 00 01 00 00 00", CAPACITY_RULE),  # a reserved byte set
+        ("25 00 00 00 00 00 00 00 01 00", CAPACITY_RULE),  # PMI
+        ("25 00 00 00 00 00 00 00 00 80", CAPACITY_RULE),  # a vendor bit
+        ("25 00 00 00 00 00", CAPACITY_RULE),  # too short
         ("3B 05 00 00 00 00 00 00 00 00", "opcode 3b has no Opcode class"),
         ("", "it is empty"),
     ],

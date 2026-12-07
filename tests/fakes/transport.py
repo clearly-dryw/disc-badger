@@ -45,6 +45,12 @@ INQUIRY_DATA_OPTICAL_DRIVE = (
     + b"1.00"
 )
 
+# READ CAPACITY data for a disc of 2,000,000 sectors (MMC-5 section 6.19.3,
+# table 358): the last sector's address, 1,999,999, in bytes 0-3, and the sector
+# size, 2,048 bytes, in bytes 4-7.
+CAPACITY_SECTOR_COUNT = 2_000_000
+CAPACITY_DATA = bytes.fromhex("00 1E 84 7F 00 00 08 00")
+
 GOOD = DriveAnswer(scsi_status=ScsiStatus.GOOD, sense_data=None)
 OPTICAL_DRIVE = DriveAnswer(
     scsi_status=ScsiStatus.GOOD,
