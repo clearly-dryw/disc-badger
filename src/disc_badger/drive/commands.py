@@ -22,6 +22,8 @@ refuses never reaches the drive. Each family of commands sharing an opcode is an
 from dataclasses import dataclass
 from typing import ClassVar, override
 
+from disc_badger.disc import SECTOR_SIZE_BYTES
+
 ################################################################################
 # The allowlist
 ################################################################################
@@ -306,9 +308,6 @@ EJECT = DriveCommand(
 
 # READ CAPACITY data is always 8 bytes (MMC-5 table 358).
 READ_CAPACITY_SIZE_BYTES = 8
-
-# The size of a sector on a DVD or Blu-ray, which every read assumes.
-SECTOR_SIZE_BYTES = 2048
 
 
 # The CDB, from MMC-5 section 6.19.2, table 357::

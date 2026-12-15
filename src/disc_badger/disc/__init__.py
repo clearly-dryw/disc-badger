@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The disc layer: how a disc is organized, read from it or from a copy.
+
+A `SectorSource` supplies a disc's sectors. There's a different source for each
+place they can come from, such as the disc in a drive, a rip folder's cache, or
+a disc image, and every source offers the same operations.
+
+The layer's parsers are the modules that read the structures those sectors hold,
+such as the disc's file systems, each from the standard that defines them. They
+read through a source, so they work the same whichever one they're given, and
+`DiscStructure` gathers what they find.
+"""
+
+# The standards the disc layer is built from. Each module names the standard and
+# section it relies on:
+#
+# - ECMA-167 (the volume and file structures UDF builds on), 3rd edition:
+#   https://www.ecma-international.org/wp-content/uploads/ECMA-167_3rd_edition_june_1997.pdf
+# - UDF (the Universal Disk Format, which DVDs and Blu-rays use), revision 2.60:
+#   https://web.archive.org/web/2020/http://www.osta.org/specs/pdf/udf260.pdf
+# - ECMA-119 (ISO 9660, the file system of CDs, which many DVDs also carry), 4th
+#   edition:
+#   https://www.ecma-international.org/wp-content/uploads/ECMA-119_4th_edition_june_2019.pdf
+
+from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.disc_structure import DiscStructure
+from disc_badger.disc.sector_source import (
+    SECTOR_SIZE_BYTES,
+    SectorSource,
+    UnreadError,
+)
+from disc_badger.disc.udf import UdfVolume
+
+__all__ = [
+    "SECTOR_SIZE_BYTES",
+    "DiscFormatError",
+    "DiscStructure",
+    "SectorSource",
+    "UdfVolume",
+    "UnreadError",
+]
