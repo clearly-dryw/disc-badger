@@ -8,18 +8,15 @@ import pytest
 from disc_badger.disc import (
     DiscFormatError,
     DiscStructure,
-    UdfVolume,
     UnreadError,
 )
-from disc_badger.disc.udf import UdfPartitionPhysical
 from tests.fakes import (
     ANCHOR_LBAS,
     COMPRESSION_ID_16_BITS,
+    EXPECTED_VOLUME,
     ISO9660_PRIMARY_LBA,
     LOGICAL_OFFSET,
     MAIN_SEQUENCE_LBA,
-    PARTITION_FIRST_LBA,
-    PARTITION_SECTOR_COUNT,
     RESERVE_SEQUENCE_LBA,
     UDF_SECTOR_COUNT,
     SectorSourceFake,
@@ -48,17 +45,7 @@ def structure_of(
 def test_structure_reads_its_udf_volume() -> None:
     structure = structure_of(udf_sectors())
     assert structure.sector_count == UDF_SECTOR_COUNT
-    assert structure.udf_volume == UdfVolume(
-        logical_volume_identifier="MY_DISC",
-        volume_identifier="PVD_NAME",
-        partitions=(
-            UdfPartitionPhysical(
-                number=0,
-                first_lba=PARTITION_FIRST_LBA,
-                sector_count=PARTITION_SECTOR_COUNT,
-            ),
-        ),
-    )
+    assert structure.udf_volume == EXPECTED_VOLUME
 
 
 @pytest.mark.parametrize(

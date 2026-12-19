@@ -123,6 +123,11 @@ class UdfPartitionMetadata:
     """
 
 
+type UdfPartition = UdfPartitionPhysical | UdfPartitionMetadata
+"""A partition of either kind; `UdfVolume.partitions` says how each finds a
+block."""
+
+
 def _parse_partition(
     number: int,
     partition_descriptors: dict[int, VolumeDescriptor],
@@ -147,7 +152,7 @@ def _parse_partition(
 def parse_partition_map(
     partition_map: bytes,
     partition_descriptors: dict[int, VolumeDescriptor],
-) -> UdfPartitionPhysical | UdfPartitionMetadata:
+) -> UdfPartition:
     """Return the partition a partition map names.
 
     Raise DiscFormatError if the map is a kind this reader doesn't support, or

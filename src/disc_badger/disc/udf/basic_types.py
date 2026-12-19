@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Basic types, as ECMA-167 part 1 section 7 calls them: numbers and text."""
+"""Basic types, as ECMA-167 part 1 section 7 calls them: numbers and text.
+
+It also spells out names as the standards write them, for messages.
+"""
 
 # A dstring, from ECMA-167 part 1 section 7.2.12, counting from 0 as UDF 2.60
 # section 2.1.3 restates it; n is the field's size::
@@ -59,3 +62,11 @@ def parse_entity_identifier(entity_id: bytes) -> str:
     """Return the Identifier of an EntityID, without its zeros."""
     identifier = entity_id[_ENTITY_ID_IDENTIFIER_BYTES].rstrip(b"\0")
     return identifier.decode("latin-1")
+
+
+def format_standard_name(name: str) -> str:
+    """Return an enum member's name as the standards write it.
+
+    `PRIMARY_VOLUME_DESCRIPTOR` becomes "Primary Volume Descriptor".
+    """
+    return name.replace("_", " ").title()

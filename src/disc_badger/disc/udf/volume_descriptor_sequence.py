@@ -31,6 +31,18 @@ _SEQUENCE_MAX_POINTERS = 8
 #     bytes 28-511  Reserved
 _NEXT_EXTENT_OFFSET = 20
 
+# The kinds of volume descriptor a walk uses: those the volume is read from, and
+# those that continue or end the walk.
+_VOLUME_DESCRIPTOR_IDENTIFIERS = frozenset(
+    {
+        TagIdentifier.PRIMARY_VOLUME_DESCRIPTOR,
+        TagIdentifier.PARTITION_DESCRIPTOR,
+        TagIdentifier.LOGICAL_VOLUME_DESCRIPTOR,
+        TagIdentifier.VOLUME_DESCRIPTOR_POINTER,
+        TagIdentifier.TERMINATING_DESCRIPTOR,
+    },
+)
+
 # A Partition Descriptor's Partition Number, at bytes 22-23 (ECMA-167 part 3
 # section 10.5, figure 11), says which partition it describes.
 _PARTITION_NUMBER_BYTES = slice(22, 24)
@@ -129,10 +141,10 @@ def read_volume_descriptors(
             volume_descriptors.unread_lba = error.lba
             break
 
-        # Skip a sector that isn't a descriptor this reader uses: one with no
-        # valid tag, or a kind `TagIdentifier` doesn't list.
+        # Skip a sector that isn't a descriptor the walk uses: one with no valid
+        # tag, or of another kind.
         tag = parse_tag(sector, tag_location=lba)
-        if tag is None or tag.identifier not in TagIdentifier:
+        if tag is None or tag.identifier not in _VOLUME_DESCRIPTOR_IDENTIFIERS:
             lba += 1
             continue
 

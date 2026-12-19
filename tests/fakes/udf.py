@@ -13,6 +13,8 @@ from collections.abc import Sequence
 
 from disc_badger.disc import SECTOR_SIZE_BYTES
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
+from disc_badger.disc.udf.partition import UdfPartitionPhysical
+from disc_badger.disc.udf.volume import UdfVolume
 from tests.fakes.sector_source import SectorSourceFake
 
 # A small disc: 1,024 sectors, with the anchor at sector 256 and at the last
@@ -36,6 +38,22 @@ TERMINATING_OFFSET = 3
 
 LOGICAL_VOLUME_IDENTIFIER = "MY_DISC"
 VOLUME_IDENTIFIER = "PVD_NAME"
+
+# Where each sequence `udf_sectors` builds has its Logical Volume Descriptor.
+MAIN_LOGICAL_LBA = MAIN_SEQUENCE_LBA + LOGICAL_OFFSET
+RESERVE_LOGICAL_LBA = RESERVE_SEQUENCE_LBA + LOGICAL_OFFSET
+
+# The volume `udf_sectors` builds, as the reader should find it.
+PARTITION = UdfPartitionPhysical(
+    number=0,
+    first_lba=PARTITION_FIRST_LBA,
+    sector_count=PARTITION_SECTOR_COUNT,
+)
+EXPECTED_VOLUME = UdfVolume(
+    logical_volume_identifier=LOGICAL_VOLUME_IDENTIFIER,
+    volume_identifier=VOLUME_IDENTIFIER,
+    partitions=(PARTITION,),
+)
 
 COMPRESSION_ID_8_BITS = 8
 COMPRESSION_ID_16_BITS = 16

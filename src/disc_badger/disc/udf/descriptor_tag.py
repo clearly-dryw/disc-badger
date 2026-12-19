@@ -6,7 +6,7 @@ from binascii import crc_hqx
 from dataclasses import dataclass
 from enum import IntEnum, unique
 
-from disc_badger.disc.udf.basic_types import parse_uint
+from disc_badger.disc.udf.basic_types import format_standard_name, parse_uint
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ class TagIdentifier(IntEnum):
     @property
     def descriptor_name(self) -> str:
         """Return the descriptor's name, as ECMA-167 writes it."""
-        return self.name.replace("_", " ").title()
+        return format_standard_name(self.name)
 
 
 @dataclass(frozen=True)

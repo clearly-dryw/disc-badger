@@ -7,23 +7,19 @@ import pytest
 
 from disc_badger.disc import DiscFormatError, UnreadError
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
-from disc_badger.disc.udf.partition import (
-    UdfPartitionMetadata,
-    UdfPartitionPhysical,
-)
-from disc_badger.disc.udf.volume import UdfVolume, read_volume
+from disc_badger.disc.udf.partition import UdfPartitionMetadata
+from disc_badger.disc.udf.volume import read_volume
 from tests.fakes import (
     ANCHOR_LBAS,
-    LOGICAL_OFFSET,
-    LOGICAL_VOLUME_IDENTIFIER,
+    EXPECTED_VOLUME,
+    MAIN_LOGICAL_LBA,
     MAIN_SEQUENCE_LBA,
-    PARTITION_FIRST_LBA,
+    PARTITION,
     PARTITION_OFFSET,
-    PARTITION_SECTOR_COUNT,
+    RESERVE_LOGICAL_LBA,
     RESERVE_SEQUENCE_LBA,
     SEQUENCE_SECTOR_COUNT,
     TERMINATING_OFFSET,
-    VOLUME_IDENTIFIER,
     descriptor,
     logical_volume_descriptor,
     metadata_partition_map,
@@ -36,19 +32,6 @@ from tests.fakes import (
     volume_descriptor_pointer,
     with_bad_crc,
     with_bytes,
-)
-
-MAIN_LOGICAL_LBA = MAIN_SEQUENCE_LBA + LOGICAL_OFFSET
-RESERVE_LOGICAL_LBA = RESERVE_SEQUENCE_LBA + LOGICAL_OFFSET
-PARTITION = UdfPartitionPhysical(
-    number=0,
-    first_lba=PARTITION_FIRST_LBA,
-    sector_count=PARTITION_SECTOR_COUNT,
-)
-EXPECTED_VOLUME = UdfVolume(
-    logical_volume_identifier=LOGICAL_VOLUME_IDENTIFIER,
-    volume_identifier=VOLUME_IDENTIFIER,
-    partitions=(PARTITION,),
 )
 
 

@@ -21,8 +21,7 @@ from disc_badger.disc.udf.descriptor_tag import (
 from disc_badger.disc.udf.partition import (
     MAP_HEADER_SIZE_BYTES,
     MAP_LENGTH_BYTE,
-    UdfPartitionMetadata,
-    UdfPartitionPhysical,
+    UdfPartition,
     parse_partition_map,
 )
 from disc_badger.disc.udf.volume_descriptor_sequence import (
@@ -95,7 +94,7 @@ class UdfVolume:
     """The name the Logical Volume Descriptor gives it; empty if none."""
     volume_identifier: str  # As ECMA-167 calls it, without "Primary"
     """The name the Primary Volume Descriptor gives it; empty if none."""
-    partitions: tuple[UdfPartitionPhysical | UdfPartitionMetadata, ...]
+    partitions: tuple[UdfPartition, ...]
     """Its partitions, in the order its partition maps list them.
 
     A file's location names a partition by its index here, its partition
@@ -111,7 +110,7 @@ class UdfVolume:
 def _parse_partition_maps(
     lvd: bytes,
     partition_descriptors: dict[int, VolumeDescriptor],
-) -> tuple[UdfPartitionPhysical | UdfPartitionMetadata, ...]:
+) -> tuple[UdfPartition, ...]:
     """Return the partitions the maps in `lvd` name, in the maps' order.
 
     `lvd` is a Logical Volume Descriptor. Raise DiscFormatError if the maps run
@@ -133,7 +132,7 @@ def _parse_partition_maps(
         raise DiscFormatError("partition map table runs past its sector")
 
     # Walk the maps, each starting where the one before it ended.
-    partitions: list[UdfPartitionPhysical | UdfPartitionMetadata] = []
+    partitions: list[UdfPartition] = []
     map_offset = _PARTITION_MAPS_OFFSET
     for index in range(map_count):
         length_offset = map_offset + MAP_LENGTH_BYTE
