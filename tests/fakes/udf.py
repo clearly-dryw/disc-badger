@@ -12,7 +12,8 @@ from binascii import crc_hqx
 from collections.abc import Sequence
 
 from disc_badger.disc import SECTOR_SIZE_BYTES
-from disc_badger.disc.udf import TagIdentifier
+from disc_badger.disc.udf.descriptor_tag import TagIdentifier
+from tests.fakes.sector_source import SectorSourceFake
 
 # A small disc: 1,024 sectors, with the anchor at sector 256 and at the last
 # sector, the main Volume Descriptor Sequence at 32, and its reserve at 48. Each
@@ -307,3 +308,15 @@ def udf_sectors(
             volume_identifier,
         )
     return sectors
+
+
+def source_for(
+    sectors: dict[int, bytes],
+    unread: tuple[int, ...] = (),
+) -> SectorSourceFake:
+    """Return a source of UDF_SECTOR_COUNT sectors holding `sectors`."""
+    return SectorSourceFake(
+        sector_count=UDF_SECTOR_COUNT,
+        sectors=sectors,
+        unread=unread,
+    )

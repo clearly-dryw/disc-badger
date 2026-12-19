@@ -1,26 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The UDF volume: tags, the anchor, and the volume descriptors."""
+"""The UDF volume, read from its Volume Descriptor Sequences."""
 
 import logging
 
 import pytest
 
 from disc_badger.disc import DiscFormatError, UnreadError
-from disc_badger.disc.udf import (
-    Extent,
-    Tag,
-    TagIdentifier,
+from disc_badger.disc.udf.descriptor_tag import TagIdentifier
+from disc_badger.disc.udf.partition import (
     UdfPartitionMetadata,
     UdfPartitionPhysical,
-    UdfVolume,
-    decode_dstring,
-    parse_tag,
-    read_anchor,
-    read_volume,
 )
+from disc_badger.disc.udf.volume import UdfVolume, read_volume
 from tests.fakes import (
     ANCHOR_LBAS,
-    COMPRESSION_ID_16_BITS,
     LOGICAL_OFFSET,
     LOGICAL_VOLUME_IDENTIFIER,
     MAIN_SEQUENCE_LBA,
@@ -30,29 +23,20 @@ from tests.fakes import (
     RESERVE_SEQUENCE_LBA,
     SEQUENCE_SECTOR_COUNT,
     TERMINATING_OFFSET,
-    UDF_SECTOR_COUNT,
     VOLUME_IDENTIFIER,
-    SectorSourceFake,
-    anchor,
     descriptor,
-    dstring,
     logical_volume_descriptor,
     metadata_partition_map,
     partition_descriptor,
+    source_for,
     terminating_descriptor,
     type_1_map,
     type_2_map,
     udf_sectors,
     volume_descriptor_pointer,
-    with_bad_checksum,
     with_bad_crc,
     with_bytes,
 )
-
-# Where the anchor's copies are tried, in order, on a disc of UDF_SECTOR_COUNT:
-# sector 256, the last sector, 256 before the last, then 512. Restated here on
-# purpose, so a wrong one in the reader is caught.
-ANCHOR_ORDER = [256, 1023, 767, 512]
 
 MAIN_LOGICAL_LBA = MAIN_SEQUENCE_LBA + LOGICAL_OFFSET
 RESERVE_LOGICAL_LBA = RESERVE_SEQUENCE_LBA + LOGICAL_OFFSET
@@ -68,215 +52,10 @@ EXPECTED_VOLUME = UdfVolume(
 )
 
 
-def source_for(
-    sectors: dict[int, bytes],
-    unread: tuple[int, ...] = (),
-) -> SectorSourceFake:
-    """Return a source of UDF_SECTOR_COUNT sectors holding `sectors`."""
-    return SectorSourceFake(
-        sector_count=UDF_SECTOR_COUNT,
-        sectors=sectors,
-        unread=unread,
-    )
-
-
-################################################################################
-# Text
-################################################################################
-
-
-@pytest.mark.parametrize(
-    ("raw", "text"),
-    [
-        (dstring("MY_DISC", size_bytes=32), "MY_DISC"),
-        (
-            dstring(
-                "Ünïcode 映画",
-                size_bytes=32,
-                compression_id=COMPRESSION_ID_16_BITS,
-            ),
-            "Ünïcode 映画",
-        ),
-        (bytes(32), ""),
-        # An odd byte at the end of 16-bit text has no pair, so is left out.
-        (b"\x10\x00A\x00" + bytes(27) + b"\x04", "A"),
-        # A half of a UTF-16 pair can't be decoded.
-        (b"\x10\xd8\x00\x00A" + bytes(26) + b"\x05", "\ufffdA"),
-        # A Compression ID UDF doesn't define.
-        (b"\x07AB" + bytes(28) + b"\x03", ""),
-        # More bytes in use than the field holds: only the field is read.
-        (b"\x08" + b"A" * 30 + b"\xff", "A" * 30),
-    ],
-    ids=[
-        "8-bit",
-        "16-bit",
-        "empty",
-        "odd byte",
-        "half pair",
-        "unknown compression",
-        "length too large",
-    ],
-)
-def test_decode_dstring(
-    raw: bytes,
-    text: str,
-) -> None:
-    assert decode_dstring(raw) == text
-
-
-################################################################################
-# Descriptor tags
-################################################################################
-
-TERMINATING_LBA = 35
-TERMINATING = terminating_descriptor(TERMINATING_LBA)
-
-
-def test_parse_tag_reads_a_valid_tag() -> None:
-    assert parse_tag(TERMINATING, tag_location=TERMINATING_LBA) == Tag(
-        identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
-        bad_crc=False,
-    )
-
-
-def test_parse_tag_uses_ecma_167s_crc() -> None:
-    # ECMA-167's example (part 3 section 7.2.6): the CRC of the three bytes 70h
-    # 6Ah 77h is 3299h. Restated here on purpose.
-    body = bytes([0x70, 0x6A, 0x77])
-    tag = descriptor(TagIdentifier.TERMINATING_DESCRIPTOR, 0, body)[:16]
-    assert tag[8:10] == bytes([0x99, 0x32])
-    assert parse_tag(tag + body, tag_location=0) == Tag(
-        identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
-        bad_crc=False,
-    )
-
-
-@pytest.mark.parametrize(
-    ("sector", "lba"),
-    [
-        (with_bad_checksum(TERMINATING), TERMINATING_LBA),
-        (TERMINATING, TERMINATING_LBA + 1),
-        (TERMINATING[:100], TERMINATING_LBA),
-        (TERMINATING[:15], TERMINATING_LBA),
-    ],
-    ids=["bad checksum", "elsewhere", "CRC past the data", "short"],
-)
-def test_parse_tag_finds_no_tag_in_an_invalid_one(
-    sector: bytes,
-    lba: int,
-) -> None:
-    assert parse_tag(sector, tag_location=lba) is None
-
-
-def test_parse_tag_reports_a_bad_crc() -> None:
-    assert parse_tag(
-        with_bad_crc(TERMINATING),
-        tag_location=TERMINATING_LBA,
-    ) == Tag(
-        identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
-        bad_crc=True,
-    )
-
-
-################################################################################
-# The anchor
-################################################################################
-
-EXPECTED_EXTENTS = [
-    Extent(lba=MAIN_SEQUENCE_LBA, size_bytes=SEQUENCE_SECTOR_COUNT * 2048),
-    Extent(lba=RESERVE_SEQUENCE_LBA, size_bytes=SEQUENCE_SECTOR_COUNT * 2048),
-]
-
-
-def test_read_anchor_reads_sector_256_first() -> None:
-    source = source_for(udf_sectors())
-    assert read_anchor(source) == EXPECTED_EXTENTS
-    assert source.reads == [(256, 1)]
-
-
-@pytest.mark.parametrize(
-    "first_copy",
-    ["unread", "bad checksum"],
-)
-def test_read_anchor_falls_back_to_the_last_sector(
-    first_copy: str,
-) -> None:
-    sectors = udf_sectors()
-    if first_copy == "bad checksum":
-        sectors[256] = with_bad_checksum(sectors[256])
-    source = source_for(
-        sectors, unread=(256,) if first_copy == "unread" else ()
-    )
-    assert read_anchor(source) == EXPECTED_EXTENTS
-    assert source.reads == [(256, 1), (1023, 1)]
-
-
-def test_read_anchor_tries_every_copy_in_order() -> None:
-    sectors = {512: anchor(512)}
-    source = source_for(sectors)
-    assert read_anchor(source) == EXPECTED_EXTENTS
-    assert source.reads == [(lba, 1) for lba in ANCHOR_ORDER]
-
-
-def test_read_anchor_prefers_a_copy_without_a_bad_crc(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    sectors = udf_sectors()
-    sectors[256] = with_bad_crc(sectors[256])
-    sectors[1023] = anchor(1023, reserve_lba=None)
-    assert read_anchor(source_for(sectors)) == EXPECTED_EXTENTS[:1]
-    assert not caplog.records
-
-
-def test_read_anchor_uses_a_copy_with_a_bad_crc_rather_than_none(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    sectors = {lba: with_bad_crc(anchor(lba)) for lba in ANCHOR_LBAS}
-    with caplog.at_level(logging.WARNING):
-        assert read_anchor(source_for(sectors)) == EXPECTED_EXTENTS
-    assert caplog.messages == [
-        (
-            "UDF Anchor Volume Descriptor Pointer in sector 256 has a bad CRC; "
-            "used anyway"
-        ),
-    ]
-
-
-def test_read_anchor_raises_when_no_copy_is_valid() -> None:
-    sectors = {lba: with_bad_checksum(anchor(lba)) for lba in ANCHOR_LBAS}
-    with pytest.raises(
-        DiscFormatError,
-        match="no UDF anchor in sectors 256, 1023, 767, 512",
-    ):
-        # It raises, so there is no result to use.
-        _ = read_anchor(source_for(sectors))
-
-
-def test_read_anchor_raises_unread_when_no_copy_was_read() -> None:
-    source = source_for({}, unread=tuple(ANCHOR_ORDER))
-    with pytest.raises(UnreadError) as error_info:
-        # It raises, so there is no result to use.
-        _ = read_anchor(source)
-    assert error_info.value.lba == ANCHOR_ORDER[0]
-
-
-def test_read_anchor_on_a_disc_too_small_for_its_copies() -> None:
-    # Sector 256 is past the end, and the last sector is 99.
-    source = SectorSourceFake(sector_count=100)
-    with pytest.raises(DiscFormatError, match=r"in sectors 256, 99, 512$"):
-        # It raises, so there is no result to use.
-        _ = read_anchor(source)
-
-
-################################################################################
-# Volume descriptors
-################################################################################
-
-
 def test_read_volume_reads_the_main_sequence() -> None:
     source = source_for(udf_sectors())
     assert read_volume(source) == EXPECTED_VOLUME
-    sequence_reads = [lba for lba, _ in source.reads if lba < ANCHOR_ORDER[0]]
+    sequence_reads = [lba for lba, _ in source.reads if lba < ANCHOR_LBAS[0]]
     assert sequence_reads == list(
         range(MAIN_SEQUENCE_LBA, MAIN_SEQUENCE_LBA + TERMINATING_OFFSET + 1),
     )
