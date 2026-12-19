@@ -190,12 +190,14 @@ class Tag:
 
 def parse_tag(
     descriptor_bytes: bytes,
-    lba: int,
+    tag_location: int,
 ) -> Tag | None:
-    """Return the tag of a descriptor found at `lba`, or None if absent.
+    """Return the tag of the descriptor at `tag_location`, or None if absent.
 
-    A descriptor counts as absent when its tag's checksum is wrong, the tag
-    names another sector, or the CRC covers more bytes than `descriptor_bytes`.
+    `tag_location` is where the descriptor is, as its tag's Tag Location says:
+    its sector. A descriptor counts as absent when its tag's checksum is wrong,
+    the tag names another location, or the CRC covers more bytes than
+    `descriptor_bytes`.
     """
     # If the descriptor is long enough, take the tag from its start.
     if len(descriptor_bytes) < _TAG_SIZE_BYTES:
@@ -209,7 +211,7 @@ def parse_tag(
 
     # Check the descriptor is where the tag says, so a stray copy found
     # elsewhere isn't taken for it.
-    if _parse_uint(tag_bytes[_TAG_LOCATION_BYTES]) != lba:
+    if _parse_uint(tag_bytes[_TAG_LOCATION_BYTES]) != tag_location:
         return None
 
     # If the descriptor holds the bytes after the tag, compute their CRC.
@@ -228,13 +230,16 @@ def parse_tag(
 
 def _log_bad_crc(
     identifier: TagIdentifier,
-    lba: int,
+    descriptor_location: str,
 ) -> None:
-    """Log that a descriptor with a bad CRC is used, as no other could be."""
+    """Log that a descriptor with a bad CRC is used, as no other could be.
+
+    `descriptor_location` says where it is, such as "sector 256".
+    """
     _LOGGER.warning(
-        "UDF %s in sector %d has a bad CRC; used anyway",
+        "UDF %s in %s has a bad CRC; used anyway",
         identifier.descriptor_name,
-        lba,
+        descriptor_location,
     )
 
 
@@ -345,7 +350,7 @@ def read_anchor(source: SectorSource) -> list[Extent]:
 
         # Skip a sector that isn't an anchor: one with no valid tag, or a tag of
         # another kind.
-        anchor_tag = parse_tag(anchor_sector, lba=lba)
+        anchor_tag = parse_tag(anchor_sector, tag_location=lba)
         if anchor_tag is None or (
             anchor_tag.identifier
             != TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER
@@ -371,7 +376,10 @@ def read_anchor(source: SectorSource) -> list[Extent]:
     # Every copy read has a bad CRC: use the first, logging it, rather than lose
     # the volume.
     lba, anchor_sector = bad_crc_anchors[0]
-    _log_bad_crc(TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER, lba)
+    _log_bad_crc(
+        TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER,
+        f"sector {lba}",
+    )
     return _parse_anchor(anchor_sector)
 
 
@@ -686,7 +694,7 @@ def _read_volume_descriptors(
 
         # Skip a sector that isn't a descriptor this reader uses: one with no
         # valid tag, or a kind `TagIdentifier` doesn't list.
-        tag = parse_tag(sector, lba=lba)
+        tag = parse_tag(sector, tag_location=lba)
         if tag is None or tag.identifier not in TagIdentifier:
             lba += 1
             continue
@@ -943,5 +951,5 @@ def read_volume(source: SectorSource) -> UdfVolume:
     # made wrongly, or is a crafted copy.
     volume_descriptors, volume = bad_crc_sequences[0]
     for descriptor in volume_descriptors.find_bad_crc_descriptors():
-        _log_bad_crc(descriptor.identifier, descriptor.lba)
+        _log_bad_crc(descriptor.identifier, f"sector {descriptor.lba}")
     return volume

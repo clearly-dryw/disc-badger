@@ -75,16 +75,19 @@ def entity_id(identifier: str) -> bytes:
 
 def descriptor(
     identifier: int,
-    lba: int,
+    tag_location: int,
     body: bytes,
 ) -> bytes:
-    """Return a descriptor: a valid tag, then `body`, the bytes after it."""
+    """Return a descriptor: a valid tag, then `body`, the bytes after it.
+
+    `tag_location` is its sector.
+    """
     tag = bytearray(_TAG_SIZE_BYTES)
     tag[0:2] = _u16(identifier)
     tag[2:4] = _u16(_DESCRIPTOR_VERSION)
     tag[8:10] = _u16(crc_hqx(body, 0))
     tag[10:12] = _u16(len(body))
-    tag[12:16] = _u32(lba)
+    tag[12:16] = _u32(tag_location)
     tag[4] = sum(tag) % 256  # the checksum, of every byte but itself (still 0)
     return bytes(tag) + body
 
@@ -250,11 +253,11 @@ def logical_volume_descriptor(
     )
 
 
-def terminating_descriptor(lba: int) -> bytes:
-    """Return a Terminating Descriptor, ending a sequence."""
+def terminating_descriptor(tag_location: int) -> bytes:
+    """Return a Terminating Descriptor, ending a sequence, at `tag_location`."""
     return descriptor(
         TagIdentifier.TERMINATING_DESCRIPTOR,
-        lba,
+        tag_location,
         bytes(_DESCRIPTOR_SIZE_BYTES - _TAG_SIZE_BYTES),
     )
 

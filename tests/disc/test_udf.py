@@ -133,7 +133,7 @@ TERMINATING = terminating_descriptor(TERMINATING_LBA)
 
 
 def test_parse_tag_reads_a_valid_tag() -> None:
-    assert parse_tag(TERMINATING, lba=TERMINATING_LBA) == Tag(
+    assert parse_tag(TERMINATING, tag_location=TERMINATING_LBA) == Tag(
         identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
         bad_crc=False,
     )
@@ -145,7 +145,7 @@ def test_parse_tag_uses_ecma_167s_crc() -> None:
     body = bytes([0x70, 0x6A, 0x77])
     tag = descriptor(TagIdentifier.TERMINATING_DESCRIPTOR, 0, body)[:16]
     assert tag[8:10] == bytes([0x99, 0x32])
-    assert parse_tag(tag + body, lba=0) == Tag(
+    assert parse_tag(tag + body, tag_location=0) == Tag(
         identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
         bad_crc=False,
     )
@@ -165,11 +165,14 @@ def test_parse_tag_finds_no_tag_in_an_invalid_one(
     sector: bytes,
     lba: int,
 ) -> None:
-    assert parse_tag(sector, lba=lba) is None
+    assert parse_tag(sector, tag_location=lba) is None
 
 
 def test_parse_tag_reports_a_bad_crc() -> None:
-    assert parse_tag(with_bad_crc(TERMINATING), lba=TERMINATING_LBA) == Tag(
+    assert parse_tag(
+        with_bad_crc(TERMINATING),
+        tag_location=TERMINATING_LBA,
+    ) == Tag(
         identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
         bad_crc=True,
     )
@@ -315,7 +318,7 @@ def test_read_volume_skips_a_descriptor_it_doesnt_use(identifier: int) -> None:
     terminating_lba = MAIN_SEQUENCE_LBA + TERMINATING_OFFSET
     sectors[terminating_lba] = descriptor(
         identifier,
-        lba=terminating_lba,
+        tag_location=terminating_lba,
         body=b"",
     )
     sectors[terminating_lba + 1] = terminating_descriptor(terminating_lba + 1)
