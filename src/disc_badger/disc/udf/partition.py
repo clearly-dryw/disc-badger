@@ -4,6 +4,7 @@
 from dataclasses import dataclass
 
 from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES
 from disc_badger.disc.udf.basic_types import (
     parse_entity_identifier,
     parse_uint,
@@ -84,6 +85,10 @@ _DUPLICATE_METADATA_FLAG = 0x01
 _METADATA_PARTITION_IDENTIFIER = "*UDF Metadata Partition"
 _SPARABLE_PARTITION_IDENTIFIER = "*UDF Sparable Partition"
 
+# A block is a sector: `_parse_volume` refuses a volume whose blocks are any
+# other size.
+BLOCK_SIZE_BYTES = SECTOR_SIZE_BYTES
+
 
 @dataclass(frozen=True)
 class UdfPartitionPhysical:
@@ -126,6 +131,16 @@ class UdfPartitionMetadata:
 type UdfPartition = UdfPartitionPhysical | UdfPartitionMetadata
 """A partition of either kind; `UdfVolume.partitions` says how each finds a
 block."""
+
+
+@dataclass(frozen=True)
+class UdfBlockAddress:
+    """Where a block is: which partition, and how far into it."""
+
+    partition: UdfPartition
+    """The partition holding the block."""
+    block: int
+    """The block's number in the partition, from 0."""
 
 
 def _parse_partition(
@@ -215,3 +230,42 @@ def parse_partition_map(
         ),
         mirror_has_own_copy=bool(flags & _DUPLICATE_METADATA_FLAG),
     )
+
+
+def describe_block(address: UdfBlockAddress) -> str:
+    """Return where a block is, in words, for a message."""
+    partition = address.partition
+    if isinstance(partition, UdfPartitionMetadata):
+        return f"block {address.block} of the metadata partition"
+    return f"block {address.block} of partition {partition.number}"
+
+
+def find_partition(
+    partitions: tuple[UdfPartition, ...],
+    reference: int,
+) -> UdfPartition:
+    """Return the partition a partition reference names.
+
+    Raise DiscFormatError if the volume has no partition map at that index.
+    """
+    if reference >= len(partitions):
+        message = f"partition reference {reference} has no partition map"
+        raise DiscFormatError(message)
+    return partitions[reference]
+
+
+def find_physical_lba(
+    partition: UdfPartitionPhysical,
+    block: int,
+    block_count: int,
+) -> int:
+    """Return the sector holding block `block` of a physical partition.
+
+    Raise DiscFormatError if the partition doesn't hold all `block_count` blocks
+    from there.
+    """
+    last_block = block + block_count - 1
+    if last_block >= partition.sector_count:
+        message = f"block {last_block} is outside partition {partition.number}"
+        raise DiscFormatError(message)
+    return partition.first_lba + block

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic UDF volume structures, as sectors for `SectorSourceFake`.
 
-`udf_sectors` builds a small, valid volume; the other functions build its
-descriptors one at a time, so a test can replace or alter any of them.
+`udf_sectors` builds a small, valid volume, and `metadata_udf_sectors` one with
+a metadata partition; the other functions build their descriptors one at a time,
+so a test can replace or alter any of them.
 """
 
 # The layouts are in `disc_badger.disc.udf`. Offsets and values are restated
@@ -12,8 +13,9 @@ from binascii import crc_hqx
 from collections.abc import Sequence
 
 from disc_badger.disc import SECTOR_SIZE_BYTES
+from disc_badger.disc.udf.allocation_descriptor import UdfExtentRecorded
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
-from disc_badger.disc.udf.partition import UdfPartitionPhysical
+from disc_badger.disc.udf.partition import UdfBlockAddress, UdfPartitionPhysical
 from disc_badger.disc.udf.volume import UdfVolume
 from tests.fakes.sector_source import SectorSourceFake
 
@@ -29,6 +31,26 @@ ANCHOR_LBAS = (256, UDF_SECTOR_COUNT - 1)
 # The volume's one partition, between the anchors.
 PARTITION_FIRST_LBA = 272
 PARTITION_SECTOR_COUNT = 512
+
+# The blocks of the partition holding the File Set Descriptor and the root
+# directory's File Entry.
+FILE_SET_BLOCK = 0
+ROOT_BLOCK = 1
+
+# A volume with a metadata partition, as UDF 2.50 and later record, has
+# partition reference 1 too: the blocks of the metadata file, whose File Entry
+# is in the physical partition, as is its mirror's. The metadata file's 4 blocks
+# are in two extents, so they aren't consecutive sectors; the mirror's own copy
+# is in one. Each extent is (first block, block count).
+METADATA_FILE_BLOCK = 8
+MIRROR_FILE_BLOCK = 200
+METADATA_FILE_EXTENTS = ((16, 2), (40, 2))
+MIRROR_FILE_EXTENTS = ((300, 4),)
+
+# File types, from ECMA-167 part 4 section 14.6.6 and UDF 2.60 section 2.2.13.1.
+DIRECTORY_FILE_TYPE = 4
+METADATA_FILE_TYPE = 250
+METADATA_MIRROR_FILE_TYPE = 251
 
 # Where each descriptor is in a sequence this module builds.
 PRIMARY_OFFSET = 0
@@ -53,6 +75,10 @@ EXPECTED_VOLUME = UdfVolume(
     logical_volume_identifier=LOGICAL_VOLUME_IDENTIFIER,
     volume_identifier=VOLUME_IDENTIFIER,
     partitions=(PARTITION,),
+    file_set_extent=UdfExtentRecorded(
+        address=UdfBlockAddress(partition=PARTITION, block=FILE_SET_BLOCK),
+        size_bytes=2048,
+    ),
 )
 
 COMPRESSION_ID_8_BITS = 8
@@ -99,7 +125,7 @@ def descriptor(
 ) -> bytes:
     """Return a descriptor: a valid tag, then `body`, the bytes after it.
 
-    `tag_location` is its sector.
+    `tag_location` is its sector, or in a partition, its block.
     """
     tag = bytearray(_TAG_SIZE_BYTES)
     tag[0:2] = _u16(identifier)
@@ -144,6 +170,36 @@ def extent_ad(
 ) -> bytes:
     """Return an extent_ad: its length in bytes, then its first sector."""
     return _u32(sector_count * SECTOR_SIZE_BYTES) + _u32(lba)
+
+
+def short_ad(
+    block: int,
+    size_bytes: int,
+    extent_type: int = 0,
+) -> bytes:
+    """Return a short_ad: an extent in the partition of what records it.
+
+    `extent_type` 0 is recorded, 1 and 2 not recorded, and 3 the next extent of
+    allocation descriptors.
+    """
+    return _u32(extent_type << 30 | size_bytes) + _u32(block)
+
+
+def long_ad(
+    block: int,
+    size_bytes: int,
+    partition_reference: int = 0,
+    extent_type: int = 0,
+) -> bytes:
+    """Return a long_ad: an extent in the partition `partition_reference` names.
+
+    `extent_type` is as for `short_ad`.
+    """
+    return (
+        short_ad(block, size_bytes, extent_type)
+        + _u16(partition_reference)
+        + bytes(6)  # Implementation Use
+    )
 
 
 def anchor(
@@ -256,12 +312,16 @@ def logical_volume_descriptor(
     block_size_bytes: int = SECTOR_SIZE_BYTES,
     partition_maps: Sequence[bytes] = (type_1_map(),),
 ) -> bytes:
-    """Return a Logical Volume Descriptor."""
+    """Return a Logical Volume Descriptor.
+
+    It says the File Set Descriptor is at FILE_SET_BLOCK of the first partition.
+    """
     maps = b"".join(partition_maps)
     raw = bytearray(440 + len(maps))
     raw[16:20] = _u32(sequence_number)
     raw[84:212] = dstring(logical_volume_identifier, size_bytes=128)
     raw[212:216] = _u32(block_size_bytes)
+    raw[248:264] = long_ad(FILE_SET_BLOCK, SECTOR_SIZE_BYTES)
     raw[264:268] = _u32(len(maps))
     raw[268:272] = _u32(len(partition_maps))
     raw[440:] = maps
@@ -281,16 +341,116 @@ def terminating_descriptor(tag_location: int) -> bytes:
     )
 
 
+def file_set_descriptor(
+    block: int,
+    root_location: bytes = long_ad(ROOT_BLOCK, SECTOR_SIZE_BYTES),
+) -> bytes:
+    """Return a File Set Descriptor, at `block` of its partition.
+
+    `root_location` is a long_ad: where the root directory's File Entry is.
+    """
+    raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
+    raw[400:416] = root_location
+    return descriptor(
+        TagIdentifier.FILE_SET_DESCRIPTOR,
+        block,
+        bytes(raw[_TAG_SIZE_BYTES:]),
+    )
+
+
+def _file_entry_fields(
+    lengths_offset: int,
+    allocation_descriptors: bytes,
+    size_bytes: int,
+    file_type: int,
+    allocation_type: int,
+) -> bytes:
+    """Return the bytes of a File Entry of either kind after its tag.
+
+    Its Length of Extended Attributes is at `lengths_offset`, and is 0.
+    """
+    raw = bytearray(lengths_offset + 8)
+    raw[20:22] = _u16(4)  # Strategy Type
+    raw[27] = file_type
+    raw[34:36] = _u16(allocation_type)  # Flags
+    raw[56:64] = size_bytes.to_bytes(length=8, byteorder="little")
+    raw[lengths_offset + 4 : lengths_offset + 8] = _u32(
+        len(allocation_descriptors),
+    )
+    return bytes(raw[_TAG_SIZE_BYTES:]) + allocation_descriptors
+
+
+def file_entry(
+    block: int,
+    allocation_descriptors: bytes = b"",
+    size_bytes: int = 0,
+    file_type: int = DIRECTORY_FILE_TYPE,
+    allocation_type: int = 0,
+) -> bytes:
+    """Return a File Entry, at `block` of its partition.
+
+    `allocation_type` says what `allocation_descriptors` are: 0 short_ads, 1
+    long_ads, or 3 the data itself.
+    """
+    return descriptor(
+        TagIdentifier.FILE_ENTRY,
+        block,
+        _file_entry_fields(
+            lengths_offset=168,
+            allocation_descriptors=allocation_descriptors,
+            size_bytes=size_bytes,
+            file_type=file_type,
+            allocation_type=allocation_type,
+        ),
+    )
+
+
+def extended_file_entry(
+    block: int,
+    allocation_descriptors: bytes = b"",
+    size_bytes: int = 0,
+    file_type: int = DIRECTORY_FILE_TYPE,
+    allocation_type: int = 0,
+) -> bytes:
+    """Return an Extended File Entry, as `file_entry` returns a File Entry."""
+    return descriptor(
+        TagIdentifier.EXTENDED_FILE_ENTRY,
+        block,
+        _file_entry_fields(
+            lengths_offset=208,
+            allocation_descriptors=allocation_descriptors,
+            size_bytes=size_bytes,
+            file_type=file_type,
+            allocation_type=allocation_type,
+        ),
+    )
+
+
+def allocation_extent_descriptor(
+    block: int,
+    allocation_descriptors: bytes,
+) -> bytes:
+    """Return an Allocation Extent Descriptor, at `block`, with its list."""
+    raw = bytearray(24)
+    raw[20:24] = _u32(len(allocation_descriptors))
+    raw += allocation_descriptors
+    return descriptor(
+        TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,
+        block,
+        bytes(raw[_TAG_SIZE_BYTES:]),
+    )
+
+
 def volume_sequence(
     first_lba: int,
     logical_volume_identifier: str = LOGICAL_VOLUME_IDENTIFIER,
     volume_identifier: str = VOLUME_IDENTIFIER,
+    partition_maps: Sequence[bytes] = (type_1_map(),),
 ) -> dict[int, bytes]:
     """Return a Volume Descriptor Sequence starting at `first_lba`, by sector.
 
     It holds a Primary Volume Descriptor, a Partition Descriptor, a Logical
-    Volume Descriptor with one Type 1 Partition Map, and a Terminating
-    Descriptor.
+    Volume Descriptor, and a Terminating Descriptor.
     """
     return {
         first_lba + PRIMARY_OFFSET: primary_volume_descriptor(
@@ -303,6 +463,7 @@ def volume_sequence(
         first_lba + LOGICAL_OFFSET: logical_volume_descriptor(
             first_lba + LOGICAL_OFFSET,
             logical_volume_identifier,
+            partition_maps=partition_maps,
         ),
         first_lba + TERMINATING_OFFSET: terminating_descriptor(
             first_lba + TERMINATING_OFFSET,
@@ -316,7 +477,9 @@ def udf_sectors(
 ) -> dict[int, bytes]:
     """Return the sectors of a valid UDF volume on a disc of UDF_SECTOR_COUNT.
 
-    Both copies of the sequence are the same, and so are both anchors.
+    Both copies of the sequence are the same, and so are both anchors. Its one
+    partition holds the File Set Descriptor at FILE_SET_BLOCK, and the root
+    directory's File Entry at ROOT_BLOCK.
     """
     sectors = {lba: anchor(lba) for lba in ANCHOR_LBAS}
     for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
@@ -325,6 +488,90 @@ def udf_sectors(
             logical_volume_identifier,
             volume_identifier,
         )
+    sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK] = file_set_descriptor(
+        FILE_SET_BLOCK,
+    )
+    sectors[PARTITION_FIRST_LBA + ROOT_BLOCK] = file_entry(ROOT_BLOCK)
+    return sectors
+
+
+def metadata_block_lbas(
+    extents: Sequence[tuple[int, int]] = METADATA_FILE_EXTENTS,
+) -> list[int]:
+    """Return the sectors of a metadata file's blocks, in block order.
+
+    `extents` are the file's, each (first block, block count) in the physical
+    partition.
+    """
+    return [
+        PARTITION_FIRST_LBA + first_block + index
+        for first_block, block_count in extents
+        for index in range(block_count)
+    ]
+
+
+def metadata_udf_sectors(
+    *,
+    duplicate_metadata: bool = True,
+) -> dict[int, bytes]:
+    """Return the sectors of a valid UDF volume with a metadata partition.
+
+    The metadata partition holds the File Set Descriptor at its block
+    FILE_SET_BLOCK, and the root directory's File Entry at ROOT_BLOCK. Without
+    `duplicate_metadata`, the mirror file gives the metadata file's sectors.
+    """
+    # The volume, whose second partition map is the metadata partition's, and
+    # whose File Set Descriptor is there.
+    maps = (
+        type_1_map(),
+        metadata_partition_map(
+            METADATA_FILE_BLOCK,
+            MIRROR_FILE_BLOCK,
+            duplicate_metadata=duplicate_metadata,
+        ),
+    )
+    sectors = {lba: anchor(lba) for lba in ANCHOR_LBAS}
+    for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
+        sectors |= volume_sequence(first_lba, partition_maps=maps)
+        logical_lba = first_lba + LOGICAL_OFFSET
+        sectors[logical_lba] = with_bytes(
+            sectors[logical_lba],
+            offset=248,  # Logical Volume Contents Use
+            data=long_ad(
+                FILE_SET_BLOCK,
+                SECTOR_SIZE_BYTES,
+                partition_reference=1,
+            ),
+        )
+
+    # The metadata file and its mirror, each with the metadata partition's
+    # blocks in its own sectors, unless the mirror gives the metadata file's.
+    mirror_extents = (
+        MIRROR_FILE_EXTENTS if duplicate_metadata else METADATA_FILE_EXTENTS
+    )
+    for block, file_type, extents in (
+        (METADATA_FILE_BLOCK, METADATA_FILE_TYPE, METADATA_FILE_EXTENTS),
+        (MIRROR_FILE_BLOCK, METADATA_MIRROR_FILE_TYPE, mirror_extents),
+    ):
+        lbas = metadata_block_lbas(extents)
+        sectors[PARTITION_FIRST_LBA + block] = file_entry(
+            block,
+            allocation_descriptors=b"".join(
+                short_ad(first_block, block_count * SECTOR_SIZE_BYTES)
+                for first_block, block_count in extents
+            ),
+            size_bytes=len(lbas) * SECTOR_SIZE_BYTES,
+            file_type=file_type,
+        )
+        sectors[lbas[FILE_SET_BLOCK]] = file_set_descriptor(
+            FILE_SET_BLOCK,
+            root_location=long_ad(
+                ROOT_BLOCK,
+                SECTOR_SIZE_BYTES,
+                partition_reference=1,
+            ),
+        )
+        sectors[lbas[ROOT_BLOCK]] = file_entry(ROOT_BLOCK)
     return sectors
 
 

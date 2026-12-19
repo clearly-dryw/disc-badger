@@ -12,6 +12,7 @@ from disc_badger.disc.udf.volume import read_volume
 from tests.fakes import (
     ANCHOR_LBAS,
     EXPECTED_VOLUME,
+    FILE_SET_BLOCK,
     MAIN_LOGICAL_LBA,
     MAIN_SEQUENCE_LBA,
     PARTITION,
@@ -22,6 +23,7 @@ from tests.fakes import (
     TERMINATING_OFFSET,
     descriptor,
     logical_volume_descriptor,
+    long_ad,
     metadata_partition_map,
     partition_descriptor,
     source_for,
@@ -327,6 +329,26 @@ def test_read_volume_needs_a_partition_descriptor_for_a_metadata_map() -> None:
     with pytest.raises(
         DiscFormatError,
         match="no Partition Descriptor for partition 1",
+    ):
+        # It raises, so there is no result to use.
+        _ = read_volume(source_for(sectors))
+
+
+def test_read_volume_refuses_a_file_set_in_a_partition_it_lacks() -> None:
+    sectors = udf_sectors()
+    for lba in (MAIN_LOGICAL_LBA, RESERVE_LOGICAL_LBA):
+        sectors[lba] = with_bytes(
+            sectors[lba],
+            offset=248,  # Logical Volume Contents Use
+            data=long_ad(
+                FILE_SET_BLOCK,
+                size_bytes=2048,
+                partition_reference=3,
+            ),
+        )
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^partition reference 3 has no partition map$",
     ):
         # It raises, so there is no result to use.
         _ = read_volume(source_for(sectors))

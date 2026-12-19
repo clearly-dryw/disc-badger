@@ -21,7 +21,9 @@ _LOGGER = logging.getLogger(__name__)
 #     bytes 8-9    Descriptor CRC (of the bytes after the tag; CRC-ITU-T, also
 #                  called CRC-16-CCITT)
 #     bytes 10-11  Descriptor CRC Length (how many bytes the CRC covers)
-#     bytes 12-15  Tag Location (the sector the descriptor is in)
+#     bytes 12-15  Tag Location (where the descriptor is: its sector for a
+#                  volume descriptor, or its block in its partition for a
+#                  descriptor of a file, part 4 section 7.2.8)
 _TAG_SIZE_BYTES = 16
 _TAG_IDENTIFIER_BYTES = slice(0, 2)
 _TAG_CHECKSUM_BYTE = 4
@@ -31,7 +33,7 @@ _TAG_LOCATION_BYTES = slice(12, 16)
 _TAG_CHECKSUM_MODULUS = 256
 
 
-# The values are from ECMA-167 part 3, figure 3.
+# The values are from ECMA-167 part 3, figure 3, and part 4, figure 3.
 @unique
 class TagIdentifier(IntEnum):
     """What a descriptor is, from its tag."""
@@ -42,6 +44,10 @@ class TagIdentifier(IntEnum):
     PARTITION_DESCRIPTOR = 5
     LOGICAL_VOLUME_DESCRIPTOR = 6
     TERMINATING_DESCRIPTOR = 8
+    FILE_SET_DESCRIPTOR = 256
+    ALLOCATION_EXTENT_DESCRIPTOR = 258
+    FILE_ENTRY = 261
+    EXTENDED_FILE_ENTRY = 266
 
     @property
     def descriptor_name(self) -> str:
@@ -66,9 +72,9 @@ def parse_tag(
     """Return the tag of the descriptor at `tag_location`, or None if absent.
 
     `tag_location` is where the descriptor is, as its tag's Tag Location says:
-    its sector. A descriptor counts as absent when its tag's checksum is wrong,
-    the tag names another location, or the CRC covers more bytes than
-    `descriptor_bytes`.
+    its sector, or for a descriptor of a file, its block in its partition. A
+    descriptor counts as absent when its tag's checksum is wrong, the tag names
+    another location, or the CRC covers more bytes than `descriptor_bytes`.
     """
     # If the descriptor is long enough, take the tag from its start.
     if len(descriptor_bytes) < _TAG_SIZE_BYTES:
@@ -105,7 +111,8 @@ def log_bad_crc(
 ) -> None:
     """Log that a descriptor with a bad CRC is used, as no other could be.
 
-    `descriptor_location` says where it is, such as "sector 256".
+    `descriptor_location` says where it is, such as "sector 256" or "block 10 of
+    partition 0".
     """
     _LOGGER.warning(
         "UDF %s in %s has a bad CRC; used anyway",

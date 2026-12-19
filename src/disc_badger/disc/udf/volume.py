@@ -9,6 +9,10 @@ from disc_badger.disc.sector_source import (
     SectorSource,
     UnreadError,
 )
+from disc_badger.disc.udf.allocation_descriptor import (
+    UdfExtentRecorded,
+    parse_long_ad,
+)
 from disc_badger.disc.udf.anchor import read_anchor
 from disc_badger.disc.udf.basic_types import (
     decode_dstring,
@@ -64,7 +68,8 @@ _VOLUME_IDENTIFIER_BYTES = slice(24, 56)
 #     bytes 84-211   Logical Volume Identifier (a dstring)
 #     bytes 212-215  Logical Block Size (in bytes)
 #     bytes 216-247  Domain Identifier
-#     bytes 248-263  Logical Volume Contents Use
+#     bytes 248-263  Logical Volume Contents Use (a long_ad: the File Set
+#                    Descriptor's extent, UDF 2.60 section 2.2.4.4)
 #     bytes 264-267  Map Table Length (MT_L, in bytes)
 #     bytes 268-271  Number of Partition Maps
 #     bytes 272-303  Implementation Identifier
@@ -77,6 +82,7 @@ _VOLUME_IDENTIFIER_BYTES = slice(24, 56)
 # a map is found only by stepping over the ones before it.
 _LOGICAL_VOLUME_IDENTIFIER_BYTES = slice(84, 212)
 _LOGICAL_BLOCK_SIZE_BYTES = slice(212, 216)
+_LOGICAL_VOLUME_CONTENTS_USE_BYTES = slice(248, 264)
 _MAP_TABLE_LENGTH_BYTES = slice(264, 268)
 _NUMBER_OF_PARTITION_MAPS_BYTES = slice(268, 272)
 _PARTITION_MAPS_OFFSET = 440
@@ -105,6 +111,8 @@ class UdfVolume:
     - `UdfPartitionMetadata`: the blocks of a file held in a physical partition,
       found through that file's File Entry.
     """
+    file_set_extent: UdfExtentRecorded
+    """Where its File Set Descriptor is: the descriptor of its files."""
 
 
 def _parse_partition_maps(
@@ -174,6 +182,12 @@ def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
     # Descriptor.
     partitions = _parse_partition_maps(lvd, volume_descriptors.partitions)
 
+    # Find the File Set Descriptor, in one of those partitions.
+    file_set_extent = parse_long_ad(
+        lvd[_LOGICAL_VOLUME_CONTENTS_USE_BYTES],
+        partitions,
+    )
+
     primary = volume_descriptors.primary
     return UdfVolume(
         logical_volume_identifier=decode_dstring(
@@ -185,6 +199,7 @@ def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
             else ""
         ),
         partitions=partitions,
+        file_set_extent=file_set_extent,
     )
 
 
