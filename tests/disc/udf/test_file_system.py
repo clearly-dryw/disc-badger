@@ -1485,7 +1485,7 @@ def test_read_directory_reads_fids_up_to_its_limit(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(
-        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_FIDS",
+        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
         2,
     )
     with caplog.at_level(logging.WARNING):
@@ -1502,7 +1502,7 @@ def test_read_directory_ignores_the_fids_past_its_limit(
     # FID after the second isn't valid, but isn't read, so the list isn't partly
     # parsed.
     monkeypatch.setattr(
-        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_FIDS",
+        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
         2,
     )
     with caplog.at_level(logging.WARNING):
@@ -1520,7 +1520,7 @@ def test_read_directory_reads_data_up_to_its_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_SIZE_BYTES",
+        "disc_badger.disc.udf.file_system.DIRECTORY_MAX_SIZE_BYTES",
         80,
     )
     directory = read_directory(fid("A") + fid("B"))
@@ -1531,7 +1531,7 @@ def test_read_directory_refuses_too_much_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_SIZE_BYTES",
+        "disc_badger.disc.udf.file_system.DIRECTORY_MAX_SIZE_BYTES",
         79,
     )
     with pytest.raises(
