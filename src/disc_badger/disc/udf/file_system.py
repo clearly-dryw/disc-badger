@@ -3,7 +3,6 @@
 
 import logging
 import math
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from disc_badger.disc.disc_format_error import DiscFormatError
@@ -275,17 +274,16 @@ class UdfFileSystem:
         self._metadata_files[key] = metadata_file
         return metadata_file
 
-    def _read_metadata_block_copies(
+    def _read_metadata_block(
         self,
         partition: UdfPartitionMetadata,
         block: int,
-    ) -> Iterator[bytes]:
-        """Yield each copy of a block of a metadata partition that can be read.
+    ) -> bytes:
+        """Return a metadata block, from the first copy that can be read.
 
-        The metadata file's comes first, and the mirror is read only when
-        another copy is asked for. If no copy can be read, raise UnreadError if
-        a sector they need wasn't read, or DiscFormatError if neither file can
-        be used or has the block.
+        The metadata file's is tried first, then the mirror's. If neither can be
+        read, raise UnreadError if a sector one needs wasn't read, or
+        DiscFormatError if neither file can be used or has the block.
         """
         # Check no metadata file of the partition is being read, which would
         # mean its descriptors lead back into the partition it maps.
@@ -302,7 +300,6 @@ class UdfFileSystem:
         errors: list[UnreadError | DiscFormatError] = []
         usable_file_count = 0
         tried_lbas: set[int] = set()
-        copy_count = 0
         for file_type in (
             FileType.METADATA_FILE,
             FileType.METADATA_MIRROR_FILE,
@@ -322,15 +319,9 @@ class UdfFileSystem:
             except UnreadError as error:
                 errors.append(error)
                 continue
-            if not copy_count:
-                address = UdfBlockAddress(partition=partition, block=block)
-                self._metadata_block_lbas[address] = lba
-            copy_count += 1
-            yield copy
-
-        # If a copy was read, there are no more.
-        if copy_count:
-            return
+            address = UdfBlockAddress(partition=partition, block=block)
+            self._metadata_block_lbas[address] = lba
+            return copy
 
         # Nothing could be read. If a sector wasn't read, report it, as another
         # attempt might read it; or if neither file can be used, why the
@@ -358,11 +349,9 @@ class UdfFileSystem:
         partition = address.partition
         if isinstance(partition, UdfPartitionMetadata):
             return b"".join(
-                next(
-                    self._read_metadata_block_copies(
-                        partition,
-                        block=address.block + index,
-                    ),
+                self._read_metadata_block(
+                    partition,
+                    block=address.block + index,
                 )
                 for index in range(block_count)
             )
@@ -375,6 +364,41 @@ class UdfFileSystem:
         )
         return self._source.read(lba=lba, count=block_count)
 
+    def _read_mirror_block(self, address: UdfBlockAddress) -> bytes | None:
+        """Return the mirror's copy of a block, from a sector of its own.
+
+        None if there's none to read: the block isn't in a metadata partition,
+        the mirror can't be used or doesn't record the block, it gives the
+        sector the block was read from, or its sector wasn't read.
+        """
+        # A physical partition records each block once.
+        partition = address.partition
+        if not isinstance(partition, UdfPartitionMetadata):
+            return None
+
+        # Find the sector the mirror gives the block. If it's the one the block
+        # was read from, the mirror has no copy of its own.
+        try:
+            mirror_file = self._find_metadata_file(
+                partition,
+                FileType.METADATA_MIRROR_FILE,
+            )
+        except (UnreadError, DiscFormatError):
+            return None
+        mirror_lba = mirror_file.find_lba(address.block)
+        if (
+            mirror_lba is None
+            or mirror_lba == self._metadata_block_lbas[address]
+        ):
+            return None
+
+        # Read the mirror's copy. If it can't be read, there's none to use.
+        try:
+            block_copy = self._source.read(lba=mirror_lba, count=1)
+        except UnreadError:
+            return None
+        return block_copy
+
     def _read_descriptor_block(self, address: UdfBlockAddress) -> bytes:
         """Return the block at `address`, which holds a descriptor.
 
@@ -383,35 +407,26 @@ class UdfFileSystem:
         UnreadError if a sector it needs wasn't read, or DiscFormatError if the
         block can't be found.
         """
-        # A physical partition records each block once.
-        partition = address.partition
-        if not isinstance(partition, UdfPartitionMetadata):
-            return self._read_blocks(address, block_count=1)
-
         # Use the first copy that can be read, unless its CRC is bad.
-        copies = self._read_metadata_block_copies(
-            partition,
-            block=address.block,
-        )
-        first_copy = next(copies)
+        first_copy = self._read_blocks(address, block_count=1)
         tag = parse_tag(first_copy, tag_location=address.block)
         if tag is None or not tag.bad_crc:
             return first_copy
 
-        # Use the mirror's copy if it holds the same descriptor with a good CRC,
-        # as the first copy was recorded wrongly. Skip one that doesn't.
-        for copy in copies:
-            copy_tag = parse_tag(copy, tag_location=address.block)
-            if (
-                copy_tag is None
-                or copy_tag.identifier != tag.identifier
-                or copy_tag.bad_crc
-            ):
-                continue
-            return copy
-
-        # No copy has a good CRC: use the first.
-        return first_copy
+        # If the mirror's copy holds the same descriptor with a good CRC, use
+        # it, as the first copy was recorded wrongly; if it doesn't, or there's
+        # none, as in a physical partition, use the first.
+        mirror_copy = self._read_mirror_block(address)
+        if mirror_copy is None:
+            return first_copy
+        mirror_tag = parse_tag(mirror_copy, tag_location=address.block)
+        if (
+            mirror_tag is None
+            or mirror_tag.identifier != tag.identifier
+            or mirror_tag.bad_crc
+        ):
+            return first_copy
+        return mirror_copy
 
     def _read_allocation_extent(self, extent: UdfExtentRecorded) -> bytes:
         """Return the allocation descriptors in an Allocation Extent Descriptor.
@@ -531,41 +546,6 @@ class UdfFileSystem:
         blocks = self._read_blocks(address, block_count)
         skip_size_bytes = start - first_block * BLOCK_SIZE_BYTES
         return blocks[skip_size_bytes : skip_size_bytes + stop - start]
-
-    def _read_mirror_block(self, address: UdfBlockAddress) -> bytes | None:
-        """Return the mirror's copy of a block, from a sector of its own.
-
-        None if there's none to read: the block isn't in a metadata partition,
-        the mirror can't be used or doesn't record the block, it gives the
-        sector the block was read from, or its sector wasn't read.
-        """
-        # A physical partition records each block once.
-        partition = address.partition
-        if not isinstance(partition, UdfPartitionMetadata):
-            return None
-
-        # Find the sector the mirror gives the block. If it's the one the block
-        # was read from, the mirror has no copy of its own.
-        try:
-            mirror_file = self._find_metadata_file(
-                partition,
-                FileType.METADATA_MIRROR_FILE,
-            )
-        except (UnreadError, DiscFormatError):
-            return None
-        mirror_lba = mirror_file.find_lba(address.block)
-        if (
-            mirror_lba is None
-            or mirror_lba == self._metadata_block_lbas[address]
-        ):
-            return None
-
-        # Read the mirror's copy. If it can't be read, there's none to use.
-        try:
-            block_copy = self._source.read(lba=mirror_lba, count=1)
-        except UnreadError:
-            return None
-        return block_copy
 
     def _read_mirror_range(
         self,
