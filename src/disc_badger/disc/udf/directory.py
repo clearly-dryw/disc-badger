@@ -46,7 +46,7 @@ _FID_CHARACTERISTICS_BYTE = 18
 _FID_IDENTIFIER_LENGTH_BYTE = 19
 _FID_ICB_BYTES = slice(20, 36)
 _FID_IMPLEMENTATION_USE_LENGTH_BYTES = slice(36, 38)
-_FID_FIXED_SIZE_BYTES = 38
+FID_FIXED_SIZE_BYTES = 38
 _FID_ALIGNMENT_SIZE_BYTES = 4
 _CHARACTERISTIC_DELETED = 0x04
 _CHARACTERISTIC_PARENT = 0x08
@@ -174,6 +174,35 @@ def _log_skipped_fid(
     )
 
 
+def _parse_identifier_offset(fixed_fields: bytes) -> int:
+    """Return how many bytes into a FID its File Identifier starts.
+
+    `fixed_fields` holds the FID's first `FID_FIXED_SIZE_BYTES`.
+    """
+    # The File Identifier follows the Implementation Use.
+    return FID_FIXED_SIZE_BYTES + parse_uint(
+        fixed_fields[_FID_IMPLEMENTATION_USE_LENGTH_BYTES],
+    )
+
+
+def parse_fid_size(fixed_fields: bytes) -> int:
+    """Return how many bytes a FID takes, its padding included.
+
+    `fixed_fields` holds the FID's first `FID_FIXED_SIZE_BYTES`, which give its
+    size.
+    """
+    # The FID ends after its File Identifier, and the padding that takes it to a
+    # multiple of 4 bytes.
+    unpadded_size_bytes = (
+        _parse_identifier_offset(fixed_fields)
+        + fixed_fields[_FID_IDENTIFIER_LENGTH_BYTE]
+    )
+    return (
+        math.ceil(unpadded_size_bytes / _FID_ALIGNMENT_SIZE_BYTES)
+        * _FID_ALIGNMENT_SIZE_BYTES
+    )
+
+
 def parse_fid(
     directory_data: bytes,
     offset: int,
@@ -185,23 +214,15 @@ def parse_fid(
     there.
     """
     # Find the File Identifier, after the Implementation Use, and the end of the
-    # FID: its padding takes it to a multiple of 4 bytes. Check the data holds
-    # the whole FID, padding included, as its CRC covers that (UDF 2.60 section
-    # 2.2.1.2).
+    # FID. Check the data holds the whole FID, padding included, as its CRC
+    # covers that (UDF 2.60 section 2.2.1.2).
     descriptor_name = TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR.descriptor_name
-    fixed_fields = directory_data[offset : offset + _FID_FIXED_SIZE_BYTES]
-    identifier_start = (
-        offset
-        + _FID_FIXED_SIZE_BYTES
-        + parse_uint(fixed_fields[_FID_IMPLEMENTATION_USE_LENGTH_BYTES])
-    )
+    fixed_fields = directory_data[offset : offset + FID_FIXED_SIZE_BYTES]
+    identifier_start = offset + _parse_identifier_offset(fixed_fields)
     identifier_end = (
         identifier_start + fixed_fields[_FID_IDENTIFIER_LENGTH_BYTE]
     )
-    size_bytes = (
-        math.ceil((identifier_end - offset) / _FID_ALIGNMENT_SIZE_BYTES)
-        * _FID_ALIGNMENT_SIZE_BYTES
-    )
+    size_bytes = parse_fid_size(fixed_fields)
     if offset + size_bytes > len(directory_data):
         message = (
             f"the {descriptor_name} at byte {offset} runs past the directory's "
@@ -271,10 +292,10 @@ def parse_fid_list(directory_data: bytes) -> FidList:
     The list ends early at a FID that isn't valid, or at the limit on FIDs.
     """
     # Parse each FID in turn, while one could fit. Each takes at least
-    # `_FID_FIXED_SIZE_BYTES`, so the loop ends.
+    # `FID_FIXED_SIZE_BYTES`, so the loop ends.
     fids: list[FidFields] = []
     offset = 0
-    while len(directory_data) - offset >= _FID_FIXED_SIZE_BYTES:
+    while len(directory_data) - offset >= FID_FIXED_SIZE_BYTES:
         # If the directory holds too many FIDs, ignore the rest.
         if len(fids) == _DIRECTORY_MAX_FIDS:
             return FidList(fids=tuple(fids), end=FidListTooLong())
