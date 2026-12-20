@@ -654,6 +654,35 @@ class UdfFileSystem:
             return None
         return fields
 
+    def _use_mirror_if_bad_crc(
+        self,
+        directory: UdfFileEntry,
+        directory_data: bytes,
+        offset: int,
+        fields: FidFields,
+        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+    ) -> FidFields:
+        """Return the FID at `offset`, with the mirror's copy as a fallback.
+
+        `fields` is the FID's first copy. If its CRC is bad, the mirror's copy
+        is read, and if `_read_mirror_fid` finds that good, it's returned
+        instead. The other arguments are as for `_read_mirror_range`.
+        """
+        # Keep a FID with a good CRC.
+        if not fields.bad_crc:
+            return fields
+
+        # If the mirror's copy is good, use it, as the first copy was recorded
+        # wrongly; if it isn't, keep the first copy.
+        mirror_fields = self._read_mirror_fid(
+            directory,
+            directory_data=directory_data,
+            offset=offset,
+            size_bytes=fields.size_bytes,
+            mirror_blocks=mirror_blocks,
+        )
+        return fields if mirror_fields is None else mirror_fields
+
     def _read_root_address(self) -> UdfBlockAddress:
         """Return where the File Set Descriptor says the root directory is.
 
@@ -819,27 +848,20 @@ class UdfFileSystem:
         # the next.
         fids: list[FidFields] = []
         mirror_blocks: dict[UdfBlockAddress, bytes | None] = {}
-        next_offset = 0
+        offset = 0
         for fields in fid_list.fids:
-            # Find where the FID starts: right after the one before it.
-            offset = next_offset
-            next_offset += fields.size_bytes
-
-            # Keep a FID with a good CRC.
-            if not fields.bad_crc:
-                fids.append(fields)
-                continue
-
-            # If the mirror's copy is good, use it, as the first copy was
-            # recorded wrongly; if it isn't, keep the first copy.
-            mirror_fields = self._read_mirror_fid(
+            # If the FID's CRC is bad and the mirror's copy is good, use that.
+            used_fields = self._use_mirror_if_bad_crc(
                 directory,
                 directory_data=directory_data,
                 offset=offset,
-                size_bytes=fields.size_bytes,
+                fields=fields,
                 mirror_blocks=mirror_blocks,
             )
-            fids.append(fields if mirror_fields is None else mirror_fields)
+            fids.append(used_fields)
+
+            # Step to the next FID, which starts right after this one.
+            offset += fields.size_bytes
 
         # List the files the FIDs give.
         return parse_directory(
