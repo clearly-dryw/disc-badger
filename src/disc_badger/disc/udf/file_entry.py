@@ -134,6 +134,10 @@ _FILE_ENTRY_LAYOUTS = {
     ),
 }
 
+# The descriptors a File Entry's block may hold: a File Entry, or an Extended
+# File Entry.
+FILE_ENTRY_IDENTIFIERS = tuple(_FILE_ENTRY_LAYOUTS)
+
 
 @dataclass(frozen=True)
 class UdfFileEntry:

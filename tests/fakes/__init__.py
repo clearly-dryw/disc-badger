@@ -89,6 +89,8 @@ from tests.fakes.udf import (
     with_bad_checksum,
     with_bad_crc,
     with_bytes,
+    with_other_location,
+    zeroed,
 )
 
 __all__ = [
@@ -170,4 +172,6 @@ __all__ = [
     "with_bad_checksum",
     "with_bad_crc",
     "with_bytes",
+    "with_other_location",
+    "zeroed",
 ]

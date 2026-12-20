@@ -114,7 +114,7 @@ class FidList:
     """The FIDs in a directory's data, in order, and what ended the list."""
 
     fids: tuple[FidFields, ...]
-    """The FIDs, back to back from the start of the data."""
+    """The FIDs, back to back from where the list starts in the data."""
     end: FidListInvalid | FidListTooLong | None
     """What ended the list early, or None if it runs to the end of the data.
 
@@ -286,18 +286,22 @@ def parse_directory_entry(
     )
 
 
-def parse_fid_list(directory_data: bytes) -> FidList:
-    """Return the FIDs in a directory's data, and what ended the list early.
+def parse_fid_list(
+    directory_data: bytes,
+    offset: int,
+    preceding_fid_count: int,
+) -> FidList:
+    """Return the list of a directory's FIDs from `offset`, and what ended it.
 
-    The list ends early at a FID that isn't valid, or at the limit on FIDs.
+    `preceding_fid_count` FIDs come before `offset`, and count toward the limit
+    on FIDs. The list ends early at a FID that isn't valid, or at the limit.
     """
     # Parse each FID in turn, while one could fit. Each takes at least
     # `FID_FIXED_SIZE_BYTES`, so the loop ends.
     fids: list[FidFields] = []
-    offset = 0
     while len(directory_data) - offset >= FID_FIXED_SIZE_BYTES:
         # If the directory holds too many FIDs, ignore the rest.
-        if len(fids) == _DIRECTORY_MAX_FIDS:
+        if preceding_fid_count + len(fids) >= _DIRECTORY_MAX_FIDS:
             return FidList(fids=tuple(fids), end=FidListTooLong())
 
         # Parse the next FID. If it isn't valid, those after it can't be found.
@@ -321,10 +325,11 @@ def parse_directory(
 ) -> UdfDirectory:
     """Return the files a directory lists, from its FIDs.
 
-    `path` names the directory in messages. A FID with a bad CRC is used, and
-    logged, so the caller first replaces each with another copy that has a good
-    CRC, if there is one. An entry that can't be used is skipped, and logged.
-    What ended the list early is logged, as `FidList.end` says.
+    `path` names the directory in messages, and `fid_list` holds its FIDs from
+    the start of its data. Where a FID isn't valid or has a bad CRC, the caller
+    first puts any better copy of it in `fid_list`; one with a bad CRC is used
+    all the same, and logged. An entry that can't be used is skipped, and
+    logged. What ended the list early is logged, as `FidList.end` says.
     """
     # Find the entry each FID gives.
     entries: list[UdfDirectoryEntry] = []

@@ -3,7 +3,7 @@
 
 import logging
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.sector_source import (
@@ -22,19 +22,25 @@ from disc_badger.disc.udf.allocation_descriptor import (
 )
 from disc_badger.disc.udf.basic_types import parse_uint
 from disc_badger.disc.udf.descriptor_tag import (
+    Tag,
     TagIdentifier,
     log_bad_crc,
     parse_tag,
 )
 from disc_badger.disc.udf.directory import (
     DIRECTORY_MAX_SIZE_BYTES,
+    FID_FIXED_SIZE_BYTES,
     FidFields,
+    FidList,
+    FidListInvalid,
     UdfDirectory,
     parse_directory,
     parse_fid,
     parse_fid_list,
+    parse_fid_size,
 )
 from disc_badger.disc.udf.file_entry import (
+    FILE_ENTRY_IDENTIFIERS,
     FileType,
     UdfFileEntry,
     parse_file_entry,
@@ -368,22 +374,25 @@ class UdfFileSystem:
         """Return the mirror's copy of a block, from a sector of its own.
 
         None if there's none to read: the block isn't in a metadata partition,
-        the mirror can't be used or doesn't record the block, it gives the
-        sector the block was read from, or its sector wasn't read.
+        the mirror isn't valid or doesn't record the block, or it gives the
+        sector the block was read from. Raise UnreadError if the mirror's sector
+        for the block, or for its own File Entry, wasn't read.
         """
         # A physical partition records each block once.
         partition = address.partition
         if not isinstance(partition, UdfPartitionMetadata):
             return None
 
-        # Find the sector the mirror gives the block. If it's the one the block
-        # was read from, the mirror has no copy of its own.
+        # Find the sector the mirror gives the block. If the mirror isn't valid,
+        # it has no copy; if its File Entry wasn't read, raise, as another
+        # attempt may read it. If the sector is the one the block was read from,
+        # the mirror has no copy of its own.
         try:
             mirror_file = self._find_metadata_file(
                 partition,
                 FileType.METADATA_MIRROR_FILE,
             )
-        except (UnreadError, DiscFormatError):
+        except DiscFormatError:
             return None
         mirror_lba = mirror_file.find_lba(address.block)
         if (
@@ -392,52 +401,84 @@ class UdfFileSystem:
         ):
             return None
 
-        # Read the mirror's copy. If it can't be read, there's none to use.
-        try:
-            block_copy = self._source.read(lba=mirror_lba, count=1)
-        except UnreadError:
-            return None
-        return block_copy
+        return self._source.read(lba=mirror_lba, count=1)
 
-    def _read_descriptor_block(self, address: UdfBlockAddress) -> bytes:
-        """Return the block at `address`, which holds a descriptor.
+    def _read_descriptor_block(
+        self,
+        address: UdfBlockAddress,
+        identifiers: tuple[TagIdentifier, ...],
+    ) -> bytes:
+        """Return the block at `address`, which holds one of `identifiers`.
 
-        In a metadata partition, a descriptor with a bad CRC is read from the
-        mirror instead, if the mirror has its own copy with a good CRC. Raise
-        UnreadError if a sector it needs wasn't read, or DiscFormatError if the
-        block can't be found.
+        In a metadata partition, if the first copy's tag isn't valid, names a
+        descriptor not in `identifiers`, or has a bad CRC, the mirror's copy is
+        read. If the mirror's tag is valid and in `identifiers`, its copy is
+        returned where the first copy's tag can't be used, or where the mirror's
+        names the same descriptor with a good CRC. Raise UnreadError if a sector
+        it needs wasn't read, the mirror's included when the first copy's tag
+        can't be used, or DiscFormatError if the block can't be found.
         """
-        # Use the first copy that can be read, unless its CRC is bad.
+        # Read the block. In a metadata partition, `_read_blocks` reads the
+        # mirror's copy if the metadata file's sector can't be read. If the copy
+        # read has a tag expected and a good CRC, use it.
         first_copy = self._read_blocks(address, block_count=1)
-        tag = parse_tag(first_copy, tag_location=address.block)
-        if tag is None or not tag.bad_crc:
+        first_tag = _parse_expected_tag(
+            first_copy,
+            address=address,
+            identifiers=identifiers,
+        )
+        if first_tag is not None and not first_tag.bad_crc:
             return first_copy
 
-        # If the mirror's copy holds the same descriptor with a good CRC, use
-        # it, as the first copy was recorded wrongly; if it doesn't, or there's
-        # none, as in a physical partition, use the first.
-        mirror_copy = self._read_mirror_block(address)
+        # Read the mirror's copy. If its sector wasn't read: if the first copy's
+        # tag is one expected, use that copy with its bad CRC; if it isn't,
+        # raise, as another attempt may read the mirror's copy. If the mirror
+        # has no copy of its own, as in a physical partition, use the first.
+        try:
+            mirror_copy = self._read_mirror_block(address)
+        except UnreadError:
+            if first_tag is None:
+                raise
+            return first_copy
         if mirror_copy is None:
             return first_copy
-        mirror_tag = parse_tag(mirror_copy, tag_location=address.block)
-        if (
-            mirror_tag is None
-            or mirror_tag.identifier != tag.identifier
-            or mirror_tag.bad_crc
+
+        # If the mirror's tag isn't one expected, use the first copy.
+        mirror_tag = _parse_expected_tag(
+            mirror_copy,
+            address=address,
+            identifiers=identifiers,
+        )
+        if mirror_tag is None:
+            return first_copy
+
+        # If the first copy's tag is one expected, and the mirror's names
+        # another descriptor or has a bad CRC too, use the first copy: a
+        # descriptor with a bad CRC can still be used, and another kind of
+        # descriptor isn't a copy of it.
+        if first_tag is not None and (
+            mirror_tag.bad_crc or mirror_tag.identifier != first_tag.identifier
         ):
             return first_copy
+
+        # Use the mirror's copy, as the first was recorded wrongly.
         return mirror_copy
 
     def _read_allocation_extent(self, extent: UdfExtentRecorded) -> bytes:
         """Return the allocation descriptors in an Allocation Extent Descriptor.
 
-        Raise UnreadError if its sector wasn't read, or DiscFormatError if it
-        isn't valid, or its descriptors run past its extent.
+        Raise UnreadError if a sector it needs wasn't read, the mirror's
+        included when the first copy's tag isn't valid, or DiscFormatError if
+        the block can't be found, the descriptor isn't valid, or its descriptors
+        run past its extent.
         """
         # Read the descriptor, and check it is one.
         address = extent.address
         descriptor_location = describe_block(address)
-        aed = self._read_descriptor_block(address)
+        aed = self._read_descriptor_block(
+            address,
+            identifiers=(TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,),
+        )
         tag = parse_tag(aed, tag_location=address.block)
         if (
             tag is None
@@ -553,15 +594,16 @@ class UdfFileSystem:
         directory_data: bytes,
         offset: int,
         size_bytes: int,
-        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+        mirror_blocks: dict[UdfBlockAddress, bytes | UnreadError | None],
     ) -> bytes:
         """Return the mirror's copy of `size_bytes` of a directory's data.
 
         The range starts at `offset` in the data of the directory `directory`
         describes. A part of it the mirror doesn't record in a sector of its own
         keeps the bytes in `directory_data`, as first read. `mirror_blocks`
-        keeps each block's copy, or None, from `_read_mirror_block`, so each is
-        read once.
+        keeps what `_read_mirror_block` gave for each block, a copy or None, or
+        the UnreadError it raised, so each is read once. Raise UnreadError if a
+        sector of the mirror the range needs wasn't read.
         """
         # Go through the range one piece at a time: the part of it in one block
         # of one extent. Each piece moves at least a byte on, so the loop ends.
@@ -591,10 +633,18 @@ class UdfFileSystem:
                 block=extent.address.block + extent_offset // BLOCK_SIZE_BYTES,
             )
             if address not in mirror_blocks:
-                mirror_blocks[address] = self._read_mirror_block(address)
+                try:
+                    mirror_blocks[address] = self._read_mirror_block(address)
+                except UnreadError as error:
+                    mirror_blocks[address] = error
             block_copy = mirror_blocks[address]
             if block_copy is None:
                 continue
+
+            # If the block's sector wasn't read, raise, without the frames of an
+            # earlier raise of the same error.
+            if isinstance(block_copy, UnreadError):
+                raise block_copy.with_traceback(None)
 
             # Use the mirror's copy of the piece.
             copy[copy_offset : copy_offset + piece_size_bytes] = block_copy[
@@ -607,32 +657,48 @@ class UdfFileSystem:
         directory: UdfFileEntry,
         directory_data: bytes,
         offset: int,
-        size_bytes: int,
-        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+        expected_size_bytes: int | None,
+        mirror_blocks: dict[UdfBlockAddress, bytes | UnreadError | None],
     ) -> FidFields | None:
-        """Return the mirror's copy of the FID at `offset`, if it's a good one.
+        """Return the mirror's copy of the FID at `offset`, if it's a FID.
 
-        The arguments are as for `_read_mirror_range`. None if the copy isn't a
-        FID of `size_bytes` with a good CRC, which it isn't where the mirror
-        records none of the FID in sectors of its own.
+        The copy must be `expected_size_bytes` long, or with None, as long as
+        its own fields say. The other arguments are as for `_read_mirror_range`,
+        and the FID's fixed fields must all be in `directory_data`. None if the
+        copy isn't a valid FID of that size, which it isn't where the first copy
+        isn't and the mirror records none of the FID in sectors of its own.
+        Raise UnreadError if a sector of the mirror it needs wasn't read.
         """
-        # Read the mirror's copy of the FID's bytes, and check it's a good FID
-        # of the same size. One of another size would move the FIDs after it,
-        # which are read from the first copy.
+        # Find the copy's size from its own fixed fields, as the first copy's
+        # may be wrong. If it isn't the size asked for, or runs past the
+        # directory's data, the copy can't be used.
+        fixed_fields = self._read_mirror_range(
+            directory,
+            directory_data=directory_data,
+            offset=offset,
+            size_bytes=FID_FIXED_SIZE_BYTES,
+            mirror_blocks=mirror_blocks,
+        )
+        copy_size_bytes = parse_fid_size(fixed_fields)
+        if (
+            expected_size_bytes is not None
+            and copy_size_bytes != expected_size_bytes
+        ) or offset + copy_size_bytes > len(directory_data):
+            return None
+
+        # Read the whole copy, and check it's a FID.
         copy = self._read_mirror_range(
             directory,
             directory_data=directory_data,
             offset=offset,
-            size_bytes=size_bytes,
+            size_bytes=copy_size_bytes,
             mirror_blocks=mirror_blocks,
         )
         try:
-            fields = parse_fid(copy, offset=0)
+            mirror_fields = parse_fid(copy, offset=0)
         except DiscFormatError:
             return None
-        if fields.bad_crc or fields.size_bytes != size_bytes:
-            return None
-        return fields
+        return mirror_fields
 
     def _use_mirror_if_bad_crc(
         self,
@@ -640,35 +706,46 @@ class UdfFileSystem:
         directory_data: bytes,
         offset: int,
         fields: FidFields,
-        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+        mirror_blocks: dict[UdfBlockAddress, bytes | UnreadError | None],
     ) -> FidFields:
         """Return the FID at `offset`, with the mirror's copy as a fallback.
 
         `fields` is the FID's first copy. If its CRC is bad, the mirror's copy
-        is read, and if `_read_mirror_fid` finds that good, it's returned
-        instead. The other arguments are as for `_read_mirror_range`.
+        is read, and if it's a FID of the same size with a good CRC, it's
+        returned instead. The other arguments are as for `_read_mirror_range`.
         """
         # Keep a FID with a good CRC.
         if not fields.bad_crc:
             return fields
 
-        # If the mirror's copy is good, use it, as the first copy was recorded
-        # wrongly; if it isn't, keep the first copy.
-        mirror_fields = self._read_mirror_fid(
-            directory,
-            directory_data=directory_data,
-            offset=offset,
-            size_bytes=fields.size_bytes,
-            mirror_blocks=mirror_blocks,
-        )
-        return fields if mirror_fields is None else mirror_fields
+        # Read the mirror's copy, of the same size: one of another size would
+        # move the FIDs after it, which were found where the first copy's size
+        # puts them. If its sector wasn't read, keep the first copy, which can
+        # be used all the same.
+        try:
+            mirror_fields = self._read_mirror_fid(
+                directory,
+                directory_data=directory_data,
+                offset=offset,
+                expected_size_bytes=fields.size_bytes,
+                mirror_blocks=mirror_blocks,
+            )
+        except UnreadError:
+            return fields
+
+        # If the mirror's copy is a FID with a good CRC, use it, as the first
+        # copy was recorded wrongly; if it isn't, keep the first copy.
+        if mirror_fields is None or mirror_fields.bad_crc:
+            return fields
+        return mirror_fields
 
     def _read_root_address(self) -> UdfBlockAddress:
         """Return where the File Set Descriptor says the root directory is.
 
-        Raise UnreadError if a block searched wasn't read, or DiscFormatError if
-        there's no File Set Descriptor, or the one found gives no root
-        directory.
+        Raise UnreadError if a sector a block searched needs wasn't read, the
+        mirror's included where the first copy's tag isn't valid, or
+        DiscFormatError if there's no File Set Descriptor, or the one found
+        gives no root directory.
         """
         file_set_extent = self.volume.file_set_extent
         start = file_set_extent.address
@@ -679,7 +756,13 @@ class UdfFileSystem:
                 partition=start.partition,
                 block=start.block + index,
             )
-            descriptor_bytes = self._read_descriptor_block(address)
+            descriptor_bytes = self._read_descriptor_block(
+                address,
+                identifiers=(
+                    TagIdentifier.FILE_SET_DESCRIPTOR,
+                    TagIdentifier.TERMINATING_DESCRIPTOR,
+                ),
+            )
 
             # Skip a block that isn't a File Set Descriptor, and stop at the end
             # of the sequence.
@@ -720,7 +803,10 @@ class UdfFileSystem:
         # Read the entry's block, and parse the File Entry in it.
         descriptor_location = describe_block(address)
         fields = parse_file_entry(
-            self._read_descriptor_block(address),
+            self._read_descriptor_block(
+                address,
+                identifiers=FILE_ENTRY_IDENTIFIERS,
+            ),
             address=address,
             disc_size_bytes=self._source.sector_count * SECTOR_SIZE_BYTES,
         )
@@ -800,10 +886,11 @@ class UdfFileSystem:
         """Return the files a directory lists, from its File Entry.
 
         `path` names the directory in messages. An entry that can't be used is
-        skipped, and one that isn't valid ends the list; each is logged. Raise
-        UnreadError if a sector the directory's data needs wasn't read, or
-        DiscFormatError if the data is too large, or a block it needs can't be
-        found.
+        skipped, and one that isn't valid, with no valid copy in the mirror,
+        ends the list; each is logged. Raise UnreadError if a sector the
+        directory's data needs wasn't read, the mirror's included where a FID
+        isn't valid, or DiscFormatError if the data is too large, or a block it
+        needs can't be found.
         """
         # Check the directory's data isn't too large to hold, then read it.
         if directory.size_bytes > DIRECTORY_MAX_SIZE_BYTES:
@@ -820,32 +907,72 @@ class UdfFileSystem:
             size_bytes=directory.size_bytes,
         )
 
-        # Parse its FIDs.
-        fid_list = parse_fid_list(directory_data)
-
-        # If the mirror's copy of a FID with a bad CRC is good, use it instead.
-        # The mirror's copy of a block is read only for such a FID, and kept for
-        # the next.
+        # Parse its FIDs, using the mirror's copy of one that isn't valid or has
+        # a bad CRC, where that copy is better. The mirror's copy of a block is
+        # read only for such a FID, and kept for the next. Each pass after the
+        # first continues the list after a FID taken from the mirror, so each
+        # starts further on, and the loop ends.
         fids: list[FidFields] = []
-        mirror_blocks: dict[UdfBlockAddress, bytes | None] = {}
+        mirror_blocks: dict[UdfBlockAddress, bytes | UnreadError | None] = {}
         offset = 0
-        for fields in fid_list.fids:
-            # If the FID's CRC is bad and the mirror's copy is good, use that.
-            used_fields = self._use_mirror_if_bad_crc(
+        while True:
+            # Parse the FIDs from `offset`.
+            fid_list = parse_fid_list(
+                directory_data,
+                offset=offset,
+                preceding_fid_count=len(fids),
+            )
+            for fields in fid_list.fids:
+                # If the FID's CRC is bad and the mirror's copy is good, use
+                # that.
+                used_fields = self._use_mirror_if_bad_crc(
+                    directory,
+                    directory_data=directory_data,
+                    offset=offset,
+                    fields=fields,
+                    mirror_blocks=mirror_blocks,
+                )
+                fids.append(used_fields)
+
+                # Step to the next FID, which starts right after this one.
+                offset += fields.size_bytes
+
+            # If the list ended at a FID that isn't valid, and the mirror's copy
+            # is a FID, use that copy, and continue the list after it: its size
+            # is the one to trust, as the first copy's may be wrong.
+            end = fid_list.end
+            if not isinstance(end, FidListInvalid):
+                break
+            mirror_fields = self._read_mirror_fid(
                 directory,
                 directory_data=directory_data,
                 offset=offset,
-                fields=fields,
+                expected_size_bytes=None,
                 mirror_blocks=mirror_blocks,
             )
-            fids.append(used_fields)
-
-            # Step to the next FID, which starts right after this one.
-            offset += fields.size_bytes
+            if mirror_fields is None:
+                break
+            fids.append(mirror_fields)
+            offset += mirror_fields.size_bytes
 
         # List the files the FIDs give.
         return parse_directory(
-            replace(fid_list, fids=tuple(fids)),
+            FidList(fids=tuple(fids), end=end),
             path=path,
             partitions=self.volume.partitions,
         )
+
+
+def _parse_expected_tag(
+    descriptor_bytes: bytes,
+    address: UdfBlockAddress,
+    identifiers: tuple[TagIdentifier, ...],
+) -> Tag | None:
+    """Return the tag of the descriptor at `address`, if it's one expected.
+
+    None if the tag isn't valid, or names a descriptor not in `identifiers`.
+    """
+    tag = parse_tag(descriptor_bytes, tag_location=address.block)
+    if tag is None or tag.identifier not in identifiers:
+        return None
+    return tag

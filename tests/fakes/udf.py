@@ -185,6 +185,20 @@ def with_bad_checksum(sector: bytes) -> bytes:
     return sector[:4] + bytes([(sector[4] + 1) % 256]) + sector[5:]
 
 
+def with_other_location(sector: bytes) -> bytes:
+    """Return a descriptor whose tag gives the next block as its location."""
+    return descriptor(
+        int.from_bytes(sector[0:2], byteorder="little"),  # Tag Identifier
+        int.from_bytes(sector[12:16], byteorder="little") + 1,  # Tag Location
+        sector[_TAG_SIZE_BYTES:],
+    )
+
+
+def zeroed(sector: bytes) -> bytes:
+    """Return zeros in place of `sector`, as many bytes as it has."""
+    return bytes(len(sector))
+
+
 def extent_ad(
     lba: int,
     sector_count: int,
