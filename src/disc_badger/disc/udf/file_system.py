@@ -174,6 +174,14 @@ class UdfFileSystem:
         # The sector each block of a metadata partition was first read from, so
         # the mirror's copy in a sector of its own can be told from it.
         self._metadata_block_lbas: dict[UdfBlockAddress, int] = {}
+        # For each block of a metadata partition, why the metadata file's copy
+        # wasn't read, or None if it was, or there's none to read. If the copy
+        # read instead, the mirror's, can't be used, this is raised, as another
+        # attempt may read the metadata file's.
+        self._metadata_block_unread: dict[
+            UdfBlockAddress,
+            UnreadError | None,
+        ] = {}
         self.volume = read_volume(source)
         self.root_address = self._read_root_address()
 
@@ -325,8 +333,18 @@ class UdfFileSystem:
             except UnreadError as error:
                 errors.append(error)
                 continue
+
+            # Keep the sector the copy was read from, and if the metadata file's
+            # copy wasn't read, why. Only the metadata file is tried before the
+            # mirror, so `errors` holds at most one error, the metadata file's.
+            # Both are set on each read, so they agree with the latest.
             address = UdfBlockAddress(partition=partition, block=block)
             self._metadata_block_lbas[address] = lba
+            self._metadata_block_unread[address] = (
+                errors[0]
+                if errors and isinstance(errors[0], UnreadError)
+                else None
+            )
             return copy
 
         # Nothing could be read. If a sector wasn't read, report it, as another
@@ -376,12 +394,20 @@ class UdfFileSystem:
         None if there's none to read: the block isn't in a metadata partition,
         the mirror isn't valid or doesn't record the block, or it gives the
         sector the block was read from. Raise UnreadError if the mirror's sector
-        for the block, or for its own File Entry, wasn't read.
+        for the block, or for its own File Entry, wasn't read, or if the block
+        was read from the mirror as the metadata file's copy wasn't read.
         """
         # A physical partition records each block once.
         partition = address.partition
         if not isinstance(partition, UdfPartitionMetadata):
             return None
+
+        # If the block was read from the mirror as the metadata file's copy
+        # wasn't read, raise why, without the frames of its earlier raise: that
+        # copy is the only other, and another attempt may read it.
+        unread = self._metadata_block_unread.get(address)
+        if unread is not None:
+            raise unread.with_traceback(None)
 
         # Find the sector the mirror gives the block. If the mirror isn't valid,
         # it has no copy; if its File Entry wasn't read, raise, as another
@@ -415,8 +441,8 @@ class UdfFileSystem:
         read. If the mirror's tag is valid and in `identifiers`, its copy is
         returned where the first copy's tag can't be used, or where the mirror's
         names the same descriptor with a good CRC. Raise UnreadError if a sector
-        it needs wasn't read, the mirror's included when the first copy's tag
-        can't be used, or DiscFormatError if the block can't be found.
+        it needs wasn't read, the other copy's included when the first copy's
+        tag can't be used, or DiscFormatError if the block can't be found.
         """
         # Read the block. In a metadata partition, `_read_blocks` reads the
         # mirror's copy if the metadata file's sector can't be read. If the copy
@@ -430,10 +456,12 @@ class UdfFileSystem:
         if first_tag is not None and not first_tag.bad_crc:
             return first_copy
 
-        # Read the mirror's copy. If its sector wasn't read: if the first copy's
-        # tag is one expected, use that copy with its bad CRC; if it isn't,
-        # raise, as another attempt may read the mirror's copy. If the mirror
-        # has no copy of its own, as in a physical partition, use the first.
+        # Read the mirror's copy. If the other copy wasn't read (the mirror's,
+        # or the metadata file's where the first copy is the mirror's): if the
+        # first copy's tag is one expected, use that copy with its bad CRC; if
+        # it isn't, raise, as another attempt may read the other copy. If the
+        # mirror has no copy of its own, as in a physical partition, use the
+        # first.
         try:
             mirror_copy = self._read_mirror_block(address)
         except UnreadError:
@@ -467,7 +495,7 @@ class UdfFileSystem:
     def _read_allocation_extent(self, extent: UdfExtentRecorded) -> bytes:
         """Return the allocation descriptors in an Allocation Extent Descriptor.
 
-        Raise UnreadError if a sector it needs wasn't read, the mirror's
+        Raise UnreadError if a sector it needs wasn't read, the other copy's
         included when the first copy's tag isn't valid, or DiscFormatError if
         the block can't be found, the descriptor isn't valid, or its descriptors
         run past its extent.
@@ -603,7 +631,8 @@ class UdfFileSystem:
         keeps the bytes in `directory_data`, as first read. `mirror_blocks`
         keeps what `_read_mirror_block` gave for each block, a copy or None, or
         the UnreadError it raised, so each is read once. Raise UnreadError if a
-        sector of the mirror the range needs wasn't read.
+        sector the range needs wasn't read: the mirror's, or the metadata file's
+        for a block read from the mirror instead.
         """
         # Go through the range one piece at a time: the part of it in one block
         # of one extent. Each piece moves at least a byte on, so the loop ends.
@@ -641,8 +670,8 @@ class UdfFileSystem:
             if block_copy is None:
                 continue
 
-            # If the block's sector wasn't read, raise, without the frames of an
-            # earlier raise of the same error.
+            # If the block's other copy wasn't read, raise, without the frames
+            # of an earlier raise of the same error.
             if isinstance(block_copy, UnreadError):
                 raise block_copy.with_traceback(None)
 
@@ -667,7 +696,8 @@ class UdfFileSystem:
         and the FID's fixed fields must all be in `directory_data`. None if the
         copy isn't a valid FID of that size, which it isn't where the first copy
         isn't and the mirror records none of the FID in sectors of its own.
-        Raise UnreadError if a sector of the mirror it needs wasn't read.
+        Raise UnreadError if a sector it needs wasn't read, as for
+        `_read_mirror_range`.
         """
         # Find the copy's size from its own fixed fields, as the first copy's
         # may be wrong. If it isn't the size asked for, or runs past the
@@ -720,8 +750,8 @@ class UdfFileSystem:
 
         # Read the mirror's copy, of the same size: one of another size would
         # move the FIDs after it, which were found where the first copy's size
-        # puts them. If its sector wasn't read, keep the first copy, which can
-        # be used all the same.
+        # puts them. If the other copy wasn't read, keep the first copy, which
+        # can be used all the same.
         try:
             mirror_fields = self._read_mirror_fid(
                 directory,
@@ -743,7 +773,7 @@ class UdfFileSystem:
         """Return where the File Set Descriptor says the root directory is.
 
         Raise UnreadError if a sector a block searched needs wasn't read, the
-        mirror's included where the first copy's tag isn't valid, or
+        other copy's included where the first copy's tag isn't valid, or
         DiscFormatError if there's no File Set Descriptor, or the one found
         gives no root directory.
         """
@@ -888,9 +918,9 @@ class UdfFileSystem:
         `path` names the directory in messages. An entry that can't be used is
         skipped, and one that isn't valid, with no valid copy in the mirror,
         ends the list; each is logged. Raise UnreadError if a sector the
-        directory's data needs wasn't read, the mirror's included where a FID
-        isn't valid, or DiscFormatError if the data is too large, or a block it
-        needs can't be found.
+        directory's data needs wasn't read, the other copy's included where a
+        FID isn't valid, or DiscFormatError if the data is too large, or a block
+        it needs can't be found.
         """
         # Check the directory's data isn't too large to hold, then read it.
         if directory.size_bytes > DIRECTORY_MAX_SIZE_BYTES:
