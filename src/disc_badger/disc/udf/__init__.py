@@ -56,6 +56,8 @@ describe it, using another copy of each where one can't be used.
 #   Extent Descriptor. ECMA-167 calls its two forms short_ad and long_ad: a
 #   short_ad's extent is in the partition of the list holding it, and a long_ad
 #   names its partition.
+# - FID (File Identifier Descriptor): one entry of a directory: a file's name,
+#   and where its File Entry is. A directory's data is a list of them.
 #
 # How the volume is read: the anchor gives the extents of the main sequence and
 # of the reserve. Walking a sequence finds its descriptors, and the volume is
@@ -69,7 +71,8 @@ describe it, using another copy of each where one can't be used.
 # In a physical partition, block b is the sector b sectors into it. In a
 # metadata partition, block b is the b-th block of the metadata file, found
 # through that file's File Entry, or through its mirror's where the metadata
-# file can't be read.
+# file can't be read. A directory's FIDs give the files in it, each with the
+# block of its File Entry.
 #
 # A disc may have been made wrongly, or a copy of one crafted, so every
 # descriptor's tag is checked before the descriptor is used, every offset is

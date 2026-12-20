@@ -27,6 +27,14 @@ from disc_badger.disc.udf.descriptor_tag import (
     log_bad_crc,
     parse_tag,
 )
+from disc_badger.disc.udf.directory import (
+    FID_FIXED_SIZE_BYTES,
+    FidFields,
+    UdfDirectory,
+    UdfDirectoryEntry,
+    parse_directory_entry,
+    parse_fid,
+)
 from disc_badger.disc.udf.file_entry import (
     FileType,
     UdfFileEntry,
@@ -94,6 +102,16 @@ _ROOT_DIRECTORY_ICB_BYTES = slice(400, 416)
 # Descriptor.
 _FILE_SET_MAX_BLOCKS = 16
 
+# Bound a directory's data and the FIDs read from it, as the disc is untrusted
+# input. A real disc's directories typically list tens of files, in a few kB.
+# The standards allow far more: a Blu-ray's directory may list 100,000 clips,
+# numbered 00000 to 99999, each in a FID of 52 bytes, about 5 MiB in all. These
+# limits allow that with room to spare, and refuse a directory far beyond any
+# real disc's, which would take too long to read and too much memory to hold.
+# The FIDs skipped count too, as each is logged.
+_DIRECTORY_MAX_SIZE_BYTES = 16 * 2**20
+_DIRECTORY_MAX_FIDS = 131072
+
 
 @dataclass(frozen=True)
 class _MetadataFile:
@@ -158,6 +176,9 @@ class UdfFileSystem:
         # The metadata file being read for each metadata partition, if any, so
         # one whose descriptors lead back into the partition it maps is caught.
         self._metadata_files_reading: dict[UdfPartitionMetadata, FileType] = {}
+        # The sector each block of a metadata partition was first read from, so
+        # the mirror's copy in a sector of its own can be told from it.
+        self._metadata_block_lbas: dict[UdfBlockAddress, int] = {}
         self.volume = read_volume(source)
         self.root_address = self._read_root_address()
 
@@ -311,6 +332,9 @@ class UdfFileSystem:
             except UnreadError as error:
                 errors.append(error)
                 continue
+            if not copy_count:
+                address = UdfBlockAddress(partition=partition, block=block)
+                self._metadata_block_lbas[address] = lba
             copy_count += 1
             yield copy
 
@@ -518,6 +542,167 @@ class UdfFileSystem:
         skip_size_bytes = start - first_block * BLOCK_SIZE_BYTES
         return blocks[skip_size_bytes : skip_size_bytes + stop - start]
 
+    def _read_mirror_block(self, address: UdfBlockAddress) -> bytes | None:
+        """Return the mirror's copy of a block, from a sector of its own.
+
+        None if there's none to read: the block isn't in a metadata partition,
+        the mirror can't be used or doesn't record the block, it gives the
+        sector the block was read from, or its sector wasn't read.
+        """
+        # A physical partition records each block once.
+        partition = address.partition
+        if not isinstance(partition, UdfPartitionMetadata):
+            return None
+
+        # Find the sector the mirror gives the block. If it's the one the block
+        # was read from, the mirror has no copy of its own.
+        try:
+            mirror_file = self._find_metadata_file(
+                partition,
+                FileType.METADATA_MIRROR_FILE,
+            )
+        except (UnreadError, DiscFormatError):
+            return None
+        mirror_lba = mirror_file.find_lba(address.block)
+        if (
+            mirror_lba is None
+            or mirror_lba == self._metadata_block_lbas[address]
+        ):
+            return None
+
+        # Read the mirror's copy. If it can't be read, there's none to use.
+        try:
+            block_copy = self._source.read(lba=mirror_lba, count=1)
+        except UnreadError:
+            return None
+        return block_copy
+
+    def _read_mirror_range(
+        self,
+        directory: UdfFileEntry,
+        directory_data: bytes,
+        offset: int,
+        size_bytes: int,
+        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+    ) -> bytes:
+        """Return the mirror's copy of `size_bytes` of a directory's data.
+
+        The range starts at `offset` in the data of the directory `directory`
+        describes. A part of it the mirror doesn't record in a sector of its own
+        keeps the bytes in `directory_data`, as first read. `mirror_blocks`
+        keeps each block's copy, or None, from `_read_mirror_block`, so each is
+        read once.
+        """
+        # Go through the range one piece at a time: the part of it in one block
+        # of one extent. Each piece moves at least a byte on, so the loop ends.
+        end = offset + size_bytes
+        copy = bytearray(directory_data[offset:end])
+        position = offset
+        while position < end:
+            # Find the piece starting at `position`.
+            index = directory.find_extent(position)
+            extent = directory.extents[index]
+            extent_offset = position - directory.extent_starts[index]
+            block_offset = extent_offset % BLOCK_SIZE_BYTES
+            piece_size_bytes = min(
+                end - position,
+                extent.size_bytes - extent_offset,
+                BLOCK_SIZE_BYTES - block_offset,
+            )
+            copy_offset = position - offset
+            position += piece_size_bytes
+
+            # Skip a piece not recorded in blocks, or whose block the mirror
+            # doesn't record in a sector of its own.
+            if not isinstance(extent, UdfExtentRecorded):
+                continue
+            address = UdfBlockAddress(
+                partition=extent.address.partition,
+                block=extent.address.block + extent_offset // BLOCK_SIZE_BYTES,
+            )
+            if address not in mirror_blocks:
+                mirror_blocks[address] = self._read_mirror_block(address)
+            block_copy = mirror_blocks[address]
+            if block_copy is None:
+                continue
+
+            # Use the mirror's copy of the piece.
+            copy[copy_offset : copy_offset + piece_size_bytes] = block_copy[
+                block_offset : block_offset + piece_size_bytes
+            ]
+        return bytes(copy)
+
+    def _read_mirror_fid(
+        self,
+        directory: UdfFileEntry,
+        directory_data: bytes,
+        offset: int,
+        size_bytes: int,
+        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+    ) -> FidFields | None:
+        """Return the mirror's copy of the FID at `offset`, if it's a good one.
+
+        The arguments are as for `_read_mirror_range`. None if the copy isn't a
+        FID of `size_bytes` with a good CRC, which it isn't where the mirror
+        records none of the FID in sectors of its own.
+        """
+        # Read the mirror's copy of the FID's bytes, and check it's a good FID
+        # of the same size. One of another size would move the FIDs after it,
+        # which are read from the first copy.
+        copy = self._read_mirror_range(
+            directory,
+            directory_data=directory_data,
+            offset=offset,
+            size_bytes=size_bytes,
+            mirror_blocks=mirror_blocks,
+        )
+        try:
+            fields = parse_fid(copy, offset=0)
+        except DiscFormatError:
+            return None
+        if fields.bad_crc or fields.size_bytes != size_bytes:
+            return None
+        return fields
+
+    def _read_fid(
+        self,
+        directory: UdfFileEntry,
+        directory_data: bytes,
+        offset: int,
+        mirror_blocks: dict[UdfBlockAddress, bytes | None],
+        descriptor_location: str,
+    ) -> FidFields:
+        """Return the FID at `offset` in a directory's data.
+
+        The other arguments are as for `_read_mirror_range`, and
+        `descriptor_location` says where the FID is. One with a bad CRC is read
+        from the mirror instead, if the mirror has its own copy with a good CRC.
+        Raise DiscFormatError as `parse_fid` does.
+        """
+        # If the FID's CRC is good, use it.
+        fields = parse_fid(directory_data, offset=offset)
+        if not fields.bad_crc:
+            return fields
+
+        # If the mirror's copy is good, use it, as the first copy was recorded
+        # wrongly.
+        mirror_fields = self._read_mirror_fid(
+            directory,
+            directory_data=directory_data,
+            offset=offset,
+            size_bytes=fields.size_bytes,
+            mirror_blocks=mirror_blocks,
+        )
+        if mirror_fields is not None:
+            return mirror_fields
+
+        # No copy has a good CRC: use the first.
+        log_bad_crc(
+            TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
+            descriptor_location,
+        )
+        return fields
+
     def _read_root_address(self) -> UdfBlockAddress:
         """Return where the File Set Descriptor says the root directory is.
 
@@ -646,3 +831,118 @@ class UdfFileSystem:
                 stop=min(end, extent_start + extent.size_bytes) - extent_start,
             )
         return bytes(data)
+
+    def read_directory(
+        self,
+        directory: UdfFileEntry,
+        path: str,
+    ) -> UdfDirectory:
+        """Return the files a directory lists, from its File Entry.
+
+        `path` names the directory in messages. An entry that can't be used is
+        skipped, and one that isn't valid ends the list; each is logged. Raise
+        UnreadError if a sector the directory's data needs wasn't read, or
+        DiscFormatError if the data is too large, or a block it needs can't be
+        found.
+        """
+        # Check the directory's data isn't too large to hold, then read it.
+        if directory.size_bytes > _DIRECTORY_MAX_SIZE_BYTES:
+            # The path is from the disc, so `!a` escapes anything unsafe to
+            # show.
+            message = (
+                f"the directory {path!a} holds {directory.size_bytes} bytes, "
+                f"more than {_DIRECTORY_MAX_SIZE_BYTES}"
+            )
+            raise DiscFormatError(message)
+        directory_data = self.read_file_range(
+            directory,
+            offset=0,
+            size_bytes=directory.size_bytes,
+        )
+
+        # Read each FID in turn, while one could fit. Each takes at least
+        # FID_FIXED_SIZE_BYTES, so the loop ends. The mirror's copy of a block
+        # is read only for a FID with a bad CRC, and kept for the next.
+        entries: list[UdfDirectoryEntry] = []
+        folded_names: set[str] = set()
+        mirror_blocks: dict[UdfBlockAddress, bytes | None] = {}
+        offset = 0
+        fid_number = 0
+        while len(directory_data) - offset >= FID_FIXED_SIZE_BYTES:
+            # If the directory holds too many FIDs, ignore the rest.
+            if fid_number == _DIRECTORY_MAX_FIDS:
+                _LOGGER.warning(
+                    "UDF directory %a holds more than %d FIDs; the rest are "
+                    "ignored",
+                    path,
+                    _DIRECTORY_MAX_FIDS,
+                )
+                break
+
+            # Read the next FID. If it isn't valid, those after it can't be
+            # found: keep the entries found, and mark the list partly parsed.
+            fid_number += 1
+            try:
+                fields = self._read_fid(
+                    directory,
+                    directory_data=directory_data,
+                    offset=offset,
+                    mirror_blocks=mirror_blocks,
+                    descriptor_location=(
+                        f"directory {path!a} (FID {fid_number})"
+                    ),
+                )
+            except DiscFormatError as error:
+                _LOGGER.warning(
+                    "UDF directory %a is invalid from FID %d (%s)",
+                    path,
+                    fid_number,
+                    error,
+                )
+                return UdfDirectory(entries=tuple(entries), partly_parsed=True)
+            offset += fields.size_bytes
+
+            # Find the entry it gives. Skip a FID that can't be used, logging
+            # why, and one that gives none.
+            try:
+                entry = parse_directory_entry(
+                    fields,
+                    partitions=self.volume.partitions,
+                )
+            except DiscFormatError as error:
+                _log_skipped_fid(path, fid_number=fid_number, reason=str(error))
+                continue
+            if entry is None:
+                continue
+
+            # Skip a name already listed, ignoring case, as paths are looked up
+            # ignoring case: the first stays.
+            folded_name = entry.name.casefold()
+            if folded_name in folded_names:
+                _log_skipped_fid(
+                    path,
+                    fid_number=fid_number,
+                    reason=f"{entry.name!a} is listed already, ignoring case",
+                )
+                continue
+            folded_names.add(folded_name)
+            entries.append(entry)
+
+        return UdfDirectory(entries=tuple(entries), partly_parsed=False)
+
+
+def _log_skipped_fid(
+    path: str,
+    fid_number: int,
+    reason: str,
+) -> None:
+    """Log that a directory's FID gives no entry, and why.
+
+    `fid_number` counts the directory's FIDs from 1.
+    """
+    _LOGGER.warning(
+        "UDF directory %a: FID %d skipped (%s)",
+        path,
+        fid_number,
+        reason,
+    )

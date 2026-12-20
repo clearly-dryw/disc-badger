@@ -45,6 +45,7 @@ class TagIdentifier(IntEnum):
     LOGICAL_VOLUME_DESCRIPTOR = 6
     TERMINATING_DESCRIPTOR = 8
     FILE_SET_DESCRIPTOR = 256
+    FILE_IDENTIFIER_DESCRIPTOR = 257
     ALLOCATION_EXTENT_DESCRIPTOR = 258
     FILE_ENTRY = 261
     EXTENDED_FILE_ENTRY = 266
@@ -67,14 +68,15 @@ class Tag:
 
 def parse_tag(
     descriptor_bytes: bytes,
-    tag_location: int,
+    tag_location: int | None,
 ) -> Tag | None:
-    """Return the tag of the descriptor at `tag_location`, or None if absent.
+    """Return a descriptor's tag, or None if the descriptor is absent.
 
     `tag_location` is where the descriptor is, as its tag's Tag Location says:
-    its sector, or for a descriptor of a file, its block in its partition. A
-    descriptor counts as absent when its tag's checksum is wrong, the tag names
-    another location, or the CRC covers more bytes than `descriptor_bytes`.
+    its sector, or for a descriptor of a file, its block in its partition; None
+    if its location isn't checked. A descriptor counts as absent when its tag's
+    checksum is wrong, the tag names another location, or the CRC covers more
+    bytes than `descriptor_bytes`.
     """
     # If the descriptor is long enough, take the tag from its start.
     if len(descriptor_bytes) < _TAG_SIZE_BYTES:
@@ -86,9 +88,12 @@ def parse_tag(
     if checksum % _TAG_CHECKSUM_MODULUS != tag_bytes[_TAG_CHECKSUM_BYTE]:
         return None
 
-    # Check the descriptor is where the tag says, so a stray copy found
-    # elsewhere isn't taken for it.
-    if parse_uint(tag_bytes[_TAG_LOCATION_BYTES]) != tag_location:
+    # If the descriptor's location is checked, check it's where the tag says, so
+    # a stray copy found elsewhere isn't taken for it.
+    if (
+        tag_location is not None
+        and parse_uint(tag_bytes[_TAG_LOCATION_BYTES]) != tag_location
+    ):
         return None
 
     # If the descriptor holds the bytes after the tag, compute their CRC.

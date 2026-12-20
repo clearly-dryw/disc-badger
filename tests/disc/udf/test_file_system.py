@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The UDF file system: File Entries, file data, and metadata partitions."""
+"""The UDF file system: File Entries, file data, metadata, and directories."""
 
 import logging
 import traceback
@@ -7,12 +7,13 @@ from collections.abc import Callable
 
 import pytest
 
-from disc_badger.disc import DiscFormatError, UnreadError
+from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
 from disc_badger.disc.udf.allocation_descriptor import (
     UdfExtentEmbedded,
     UdfExtentRecorded,
     UdfExtentUnrecorded,
 )
+from disc_badger.disc.udf.directory import UdfDirectory, UdfDirectoryEntry
 from disc_badger.disc.udf.file_entry import UdfFileEntry
 from disc_badger.disc.udf.file_system import UdfFileSystem
 from disc_badger.disc.udf.partition import (
@@ -21,16 +22,20 @@ from disc_badger.disc.udf.partition import (
     UdfPartitionMetadata,
 )
 from tests.fakes import (
+    DELETED_CHARACTERISTIC,
+    DIRECTORY_CHARACTERISTIC,
     DIRECTORY_FILE_TYPE,
     EXPECTED_VOLUME,
     FILE_SET_BLOCK,
     MAIN_LOGICAL_LBA,
+    METADATA_CHARACTERISTIC,
     METADATA_FILE_BLOCK,
     METADATA_FILE_EXTENTS,
     METADATA_FILE_TYPE,
     METADATA_MIRROR_FILE_TYPE,
     MIRROR_FILE_BLOCK,
     MIRROR_FILE_EXTENTS,
+    PARENT_CHARACTERISTIC,
     PARTITION,
     PARTITION_FIRST_LBA,
     PARTITION_SECTOR_COUNT,
@@ -38,8 +43,10 @@ from tests.fakes import (
     ROOT_BLOCK,
     SectorSourceFake,
     allocation_extent_descriptor,
+    compressed_unicode,
     extended_file_entry,
     file_entry,
+    file_identifier_descriptor,
     file_set_descriptor,
     long_ad,
     metadata_block_lbas,
@@ -48,6 +55,7 @@ from tests.fakes import (
     source_for,
     terminating_descriptor,
     udf_sectors,
+    with_bad_checksum,
     with_bad_crc,
     with_bytes,
 )
@@ -1238,3 +1246,632 @@ def test_metadata_refuses_metadata_files_it_cant_use(
         # It raises, so there is no result to use.
         _ = read_file_system(sectors)
     assert str(error_info.value) == message
+
+
+################################################################################
+# Directories
+################################################################################
+
+DIRECTORY_PATH = "/DIR"
+
+# The FID for the parent directory, which has no name.
+PARENT_FID = file_identifier_descriptor(
+    b"",
+    long_ad(ROOT_BLOCK, size_bytes=2048),
+    characteristics=PARENT_CHARACTERISTIC | DIRECTORY_CHARACTERISTIC,
+)
+
+
+def fid(
+    name: str,
+    block: int = DATA_BLOCK,
+    characteristics: int = 0,
+    implementation_use: bytes = b"",
+) -> bytes:
+    """Return a FID naming `name`, in 8-bit characters.
+
+    Its file's File Entry is at `block` of the physical partition.
+    """
+    return file_identifier_descriptor(
+        compressed_unicode(name),
+        long_ad(block, size_bytes=2048),
+        characteristics=characteristics,
+        implementation_use=implementation_use,
+    )
+
+
+def listed(
+    name: str,
+    block: int,
+) -> UdfDirectoryEntry:
+    """Return the entry `fid(name, block)` gives."""
+    return UdfDirectoryEntry(
+        name=name,
+        address=UdfBlockAddress(partition=PARTITION, block=block),
+    )
+
+
+def read_entry_directory(source: SectorSourceFake) -> UdfDirectory:
+    """Return the directory whose File Entry is at ENTRY_BLOCK of `source`."""
+    file_system = UdfFileSystem(source)
+    directory = file_system.read_file_entry(ENTRY_ADDRESS)
+    return file_system.read_directory(directory, DIRECTORY_PATH)
+
+
+def read_directory(directory_data: bytes) -> UdfDirectory:
+    """Return a directory whose File Entry holds its data, `directory_data`."""
+    entry = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=directory_data,
+        size_bytes=len(directory_data),
+        allocation_type=3,
+    )
+    return read_entry_directory(source_for(with_entry(entry)))
+
+
+def test_read_directory_lists_its_entries_in_order() -> None:
+    directory = read_directory(
+        PARENT_FID
+        + fid("VIDEO_TS", block=11, characteristics=DIRECTORY_CHARACTERISTIC)
+        + fid("AUDIO_TS", block=12, characteristics=DIRECTORY_CHARACTERISTIC),
+    )
+    assert directory == UdfDirectory(
+        entries=(listed("VIDEO_TS", block=11), listed("AUDIO_TS", block=12)),
+        partly_parsed=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "directory_data",
+    [b"", PARENT_FID],
+    ids=["no data", "parent only"],
+)
+def test_read_directory_reads_an_empty_directory(
+    directory_data: bytes,
+) -> None:
+    assert read_directory(directory_data) == UdfDirectory(
+        entries=(),
+        partly_parsed=False,
+    )
+
+
+def test_read_directory_reads_its_data_from_blocks() -> None:
+    # 60 FIDs of 48 bytes each: the 43rd runs from the first block into the
+    # second.
+    names = [f"FILE{index:02}" for index in range(60)]
+    directory_data = b"".join(fid(name) for name in names)
+    entry = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=short_ad(DATA_BLOCK, len(directory_data)),
+        size_bytes=len(directory_data),
+    )
+    blocks = {
+        DATA_BLOCK: directory_data[:2048],
+        DATA_BLOCK + 1: directory_data[2048:],
+    }
+    directory = read_entry_directory(source_for(with_entry(entry, blocks)))
+    assert [file.name for file in directory.entries] == names
+
+
+def test_read_directory_ignores_too_few_bytes_for_a_fid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 37 bytes can't hold the fields every FID has.
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(fid("VIDEO_TS", block=11) + bytes(37))
+    assert directory == UdfDirectory(
+        entries=(listed("VIDEO_TS", block=11),),
+        partly_parsed=False,
+    )
+    assert not caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("invalid", "reason"),
+    [
+        (
+            with_bad_checksum(fid("D")),
+            "no File Identifier Descriptor at byte 120",
+        ),
+        (
+            # Its Implementation Use is longer than the rest of the data.
+            fid("D", implementation_use=bytes(1000))[:40],
+            (
+                "the File Identifier Descriptor at byte 120 runs past the "
+                "directory's data"
+            ),
+        ),
+    ],
+    ids=["bad tag", "past the data"],
+)
+def test_read_directory_ends_at_an_invalid_fid(
+    invalid: bytes,
+    reason: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Three FIDs of 40 bytes, then one that isn't valid: the rest can't be
+    # found, so the FID after it gives no entry.
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(
+            fid("A", block=11)
+            + fid("B", block=12)
+            + fid("C", block=13)
+            + invalid
+            + fid("E", block=14),
+        )
+    assert directory == UdfDirectory(
+        entries=(
+            listed("A", block=11),
+            listed("B", block=12),
+            listed("C", block=13),
+        ),
+        partly_parsed=True,
+    )
+    assert caplog.messages == [
+        f"UDF directory '/DIR' is invalid from FID 4 ({reason})",
+    ]
+
+
+def test_read_directory_skips_fids_it_cant_use(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The parent, deleted, and metadata FIDs give no file, so aren't logged.
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(
+            PARENT_FID
+            + fid("DELETED", characteristics=DELETED_CHARACTERISTIC)
+            + fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
+            + file_identifier_descriptor(
+                b"\x07AB",
+                long_ad(DATA_BLOCK, size_bytes=2048),
+            )
+            + fid("A/B")
+            + fid("KEPT", block=11),
+        )
+    assert directory == UdfDirectory(
+        entries=(listed("KEPT", block=11),),
+        partly_parsed=False,
+    )
+    assert caplog.messages == [
+        (
+            "UDF directory '/DIR': FID 4 skipped (Compression ID 7 is neither "
+            "8 nor 16)"
+        ),
+        "UDF directory '/DIR': FID 5 skipped (the name 'A/B' holds '/')",
+    ]
+
+
+def test_read_directory_keeps_the_first_of_names_alike_ignoring_case(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Case folding makes "STRASSE" and "straße" alike, as lower case wouldn't.
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(
+            fid("VIDEO_TS", block=11)
+            + fid("video_ts", block=12)
+            + fid("STRASSE", block=13)
+            + fid("straße", block=14),
+        )
+    assert directory.entries == (
+        listed("VIDEO_TS", block=11),
+        listed("STRASSE", block=13),
+    )
+    assert caplog.messages == [
+        (
+            "UDF directory '/DIR': FID 2 skipped ('video_ts' is listed "
+            "already, ignoring case)"
+        ),
+        (
+            "UDF directory '/DIR': FID 4 skipped ('stra\\xdfe' is listed "
+            "already, ignoring case)"
+        ),
+    ]
+
+
+def test_read_directory_lists_a_name_a_deleted_fid_had(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(
+            fid("VIDEO_TS", block=11, characteristics=DELETED_CHARACTERISTIC)
+            + fid("video_ts", block=12),
+        )
+    assert directory.entries == (listed("video_ts", block=12),)
+    assert not caplog.messages
+
+
+def test_read_directory_reads_fids_up_to_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_FIDS",
+        2,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(fid("A") + fid("B"))
+    assert [file.name for file in directory.entries] == ["A", "B"]
+    assert not caplog.messages
+
+
+def test_read_directory_ignores_the_fids_past_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The parent's FID counts toward the limit, though it gives no entry. The
+    # FID after the second isn't valid, but isn't read, so the list isn't partly
+    # parsed.
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_FIDS",
+        2,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = read_directory(PARENT_FID + fid("A") + bytes(40))
+    assert directory == UdfDirectory(
+        entries=(listed("A", block=DATA_BLOCK),),
+        partly_parsed=False,
+    )
+    assert caplog.messages == [
+        "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
+    ]
+
+
+def test_read_directory_reads_data_up_to_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_SIZE_BYTES",
+        80,
+    )
+    directory = read_directory(fid("A") + fid("B"))
+    assert [file.name for file in directory.entries] == ["A", "B"]
+
+
+def test_read_directory_refuses_too_much_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.file_system._DIRECTORY_MAX_SIZE_BYTES",
+        79,
+    )
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^the directory '/DIR' holds 80 bytes, more than 79$",
+    ):
+        # It raises, so there is no result to use.
+        _ = read_directory(fid("A") + fid("B"))
+
+
+def test_read_directory_raises_unread_for_unread_data() -> None:
+    entry = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=80),
+        size_bytes=80,
+    )
+    lba = PARTITION_FIRST_LBA + DATA_BLOCK
+    source = source_for(with_entry(entry), unread=(lba,))
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = read_entry_directory(source)
+    assert error_info.value.lba == lba
+
+
+BAD_CRC_MESSAGE = (
+    "UDF File Identifier Descriptor in directory '/DIR' (FID 2) has a bad "
+    "CRC; used anyway"
+)
+
+
+def test_read_directory_uses_a_fid_with_a_bad_crc(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A physical partition records each block once, so the block isn't read
+    # again.
+    directory_data = fid("A", block=11) + with_bad_crc(fid("B", block=12))
+    entry = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=short_ad(DATA_BLOCK, len(directory_data)),
+        size_bytes=len(directory_data),
+    )
+    source = source_for(with_entry(entry, {DATA_BLOCK: directory_data}))
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source)
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [BAD_CRC_MESSAGE]
+    assert source.reads.count((PARTITION_FIRST_LBA + DATA_BLOCK, 1)) == 1
+
+
+# The directory's data in the metadata partition starts at this block.
+DIRECTORY_METADATA_BLOCK = 2
+
+
+def metadata_directory_sectors(
+    metadata_copy: bytes,
+    mirror_copy: bytes | None,
+) -> dict[int, bytes]:
+    """Return a metadata volume with a directory in the metadata partition.
+
+    Its data, up to 2 blocks, starts at DIRECTORY_METADATA_BLOCK there:
+    `metadata_copy` in the metadata file, and `mirror_copy` in the mirror, or
+    with None, a mirror that gives the metadata file's sectors. Its File Entry
+    is at ENTRY_BLOCK of the physical partition.
+    """
+    sectors = metadata_udf_sectors(duplicate_metadata=mirror_copy is not None)
+    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=long_ad(
+            DIRECTORY_METADATA_BLOCK,
+            size_bytes=len(metadata_copy),
+            partition_reference=1,
+        ),
+        size_bytes=len(metadata_copy),
+        allocation_type=1,
+    )
+    for lbas, copy in (
+        (METADATA_LBAS, metadata_copy),
+        (MIRROR_LBAS, mirror_copy),
+    ):
+        if copy is None:
+            continue
+        for index in range(0, len(copy), 2048):
+            lba = lbas[DIRECTORY_METADATA_BLOCK + index // 2048]
+            sectors[lba] = copy[index : index + 2048]
+    return sectors
+
+
+def test_read_directory_reads_the_mirror_for_fids_with_a_bad_crc(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The mirror's copies give other blocks, so they show which copy was used.
+    # Its sector is read once for both, and the metadata file's isn't read
+    # again.
+    sectors = metadata_directory_sectors(
+        metadata_copy=(
+            with_bad_crc(fid("A", block=11)) + with_bad_crc(fid("B", block=12))
+        ),
+        mirror_copy=fid("A", block=13) + fid("B", block=14),
+    )
+    source = source_for(sectors)
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source)
+    assert directory.entries == (listed("A", block=13), listed("B", block=14))
+    assert not caplog.messages
+    for lbas in (METADATA_LBAS, MIRROR_LBAS):
+        assert source.reads.count((lbas[DIRECTORY_METADATA_BLOCK], 1)) == 1
+
+
+@pytest.mark.parametrize(
+    "unread",
+    [(), (MIRROR_LBAS[DIRECTORY_METADATA_BLOCK + 1],)],
+    ids=["both blocks", "second block unread"],
+)
+def test_read_directory_reads_the_mirror_for_a_fid_in_two_blocks(
+    unread: tuple[int, ...],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The first FID ends 20 bytes before the first block does, so the second
+    # runs into the next block. Only its tag differs between the copies, so
+    # where the mirror's second block wasn't read, the metadata file's is used
+    # with the mirror's first.
+    first = fid("A", block=11, implementation_use=bytes(1988))
+    second = fid("B", block=12)
+    sectors = metadata_directory_sectors(
+        metadata_copy=first + with_bad_crc(second),
+        mirror_copy=first + second,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source_for(sectors, unread=unread))
+    assert len(first) < SECTOR_SIZE_BYTES < len(first + second)
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert not caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("mirror_copy", "unread"),
+    [
+        (fid("A", block=11) + with_bad_crc(fid("B", block=13)), ()),
+        (fid("A", block=11) + fid("BB", block=13), ()),
+        (fid("A", block=11) + bytes(40), ()),
+        (
+            fid("A", block=11) + fid("B", block=13),
+            (MIRROR_LBAS[DIRECTORY_METADATA_BLOCK],),
+        ),
+    ],
+    ids=["bad crc too", "another size", "not valid", "unread"],
+)
+def test_read_directory_uses_a_bad_crc_if_the_mirror_has_no_good_copy(
+    mirror_copy: bytes,
+    unread: tuple[int, ...],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sectors = metadata_directory_sectors(
+        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+        mirror_copy=mirror_copy,
+    )
+    source = source_for(sectors, unread=unread)
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source)
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [BAD_CRC_MESSAGE]
+    assert source.reads.count((METADATA_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
+
+
+def test_read_directory_reads_the_mirror_for_a_fid_in_two_extents(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The directory's first extent ends 8 bytes before its block does, and the
+    # second starts at the next block. The second FID starts 12 bytes before the
+    # first extent ends, so runs into the second.
+    first = fid("A", block=11, implementation_use=bytes(1988))
+    second = fid("B", block=12)
+    first_extent_size_bytes = len(first) + 12
+    sectors = metadata_udf_sectors()
+    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(
+        ENTRY_BLOCK,
+        allocation_descriptors=(
+            long_ad(
+                DIRECTORY_METADATA_BLOCK,
+                size_bytes=first_extent_size_bytes,
+                partition_reference=1,
+            )
+            + long_ad(
+                DIRECTORY_METADATA_BLOCK + 1,
+                size_bytes=len(second) - 12,
+                partition_reference=1,
+            )
+        ),
+        size_bytes=len(first) + len(second),
+        allocation_type=1,
+    )
+    for lbas, copy in (
+        (METADATA_LBAS, first + with_bad_crc(second)),
+        (MIRROR_LBAS, first + second),
+    ):
+        sectors[lbas[DIRECTORY_METADATA_BLOCK]] = copy[:first_extent_size_bytes]
+        sectors[lbas[DIRECTORY_METADATA_BLOCK + 1]] = copy[
+            first_extent_size_bytes:
+        ]
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source_for(sectors))
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert not caplog.messages
+
+
+def test_read_directory_uses_a_bad_crc_if_the_mirror_cant_be_used(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sectors = metadata_directory_sectors(
+        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+        mirror_copy=fid("A", block=11) + fid("B", block=13),
+    )
+    sectors[MIRROR_FILE_LBA] = file_entry(
+        MIRROR_FILE_BLOCK,
+        file_type=PLAIN_FILE_TYPE,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source_for(sectors))
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [
+        (
+            "UDF Metadata Mirror File can't be used (the Metadata Mirror File "
+            "in block 200 of partition 0 has file type 5, not 251)"
+        ),
+        BAD_CRC_MESSAGE,
+    ]
+
+
+def test_read_directory_uses_a_bad_crc_if_the_mirror_doesnt_record_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The mirror records only the metadata partition's first two blocks.
+    sectors = metadata_directory_sectors(
+        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+        mirror_copy=fid("A", block=11) + fid("B", block=13),
+    )
+    sectors[MIRROR_FILE_LBA] = file_entry(
+        MIRROR_FILE_BLOCK,
+        allocation_descriptors=short_ad(
+            MIRROR_FILE_EXTENTS[0][0],
+            size_bytes=2 * 2048,
+        ),
+        size_bytes=2 * 2048,
+        file_type=METADATA_MIRROR_FILE_TYPE,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source_for(sectors))
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [BAD_CRC_MESSAGE]
+
+
+@pytest.mark.parametrize(
+    ("unread", "invalid_metadata_file", "messages"),
+    [
+        (
+            (METADATA_LBAS[DIRECTORY_METADATA_BLOCK],),
+            False,
+            [BAD_CRC_MESSAGE],
+        ),
+        (
+            (),
+            True,
+            [
+                (
+                    "UDF Metadata File can't be used (the Metadata File in "
+                    "block 8 of partition 0 has file type 5, not 250)"
+                ),
+                BAD_CRC_MESSAGE,
+            ],
+        ),
+    ],
+    ids=["metadata file's sector unread", "metadata file invalid"],
+)
+def test_read_directory_reads_a_mirror_sector_used_already_once(
+    unread: tuple[int, ...],
+    *,
+    invalid_metadata_file: bool,
+    messages: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The block was read from the mirror, whose copy has the bad CRC, so the
+    # mirror has no other copy to read.
+    sectors = metadata_directory_sectors(
+        metadata_copy=fid("A", block=11) + fid("B", block=13),
+        mirror_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    )
+    if invalid_metadata_file:
+        sectors[METADATA_FILE_LBA] = file_entry(
+            METADATA_FILE_BLOCK,
+            file_type=PLAIN_FILE_TYPE,
+        )
+    source = source_for(sectors, unread=unread)
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source)
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == messages
+    assert source.reads.count((MIRROR_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
+
+
+def test_read_directory_reads_a_shared_fid_with_a_bad_crc_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Without its own copy, the mirror gives the metadata file's sector: it
+    # isn't read again.
+    sectors = metadata_directory_sectors(
+        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+        mirror_copy=None,
+    )
+    source = source_for(sectors)
+    with caplog.at_level(logging.WARNING):
+        directory = read_entry_directory(source)
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [BAD_CRC_MESSAGE]
+    assert source.reads.count((METADATA_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
+
+
+def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The directory's data is in its File Entry, which was read already, so the
+    # mirror isn't needed.
+    directory_data = fid("A", block=11) + with_bad_crc(fid("B", block=12))
+    sectors = metadata_udf_sectors()
+    sectors[METADATA_LBAS[DIRECTORY_METADATA_BLOCK]] = file_entry(
+        DIRECTORY_METADATA_BLOCK,
+        allocation_descriptors=directory_data,
+        size_bytes=len(directory_data),
+        allocation_type=3,
+    )
+    source = source_for(sectors)
+    file_system = UdfFileSystem(source)
+    address = UdfBlockAddress(
+        partition=METADATA_PARTITION,
+        block=DIRECTORY_METADATA_BLOCK,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = file_system.read_directory(
+            file_system.read_file_entry(address),
+            DIRECTORY_PATH,
+        )
+    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert caplog.messages == [BAD_CRC_MESSAGE]
+    assert (MIRROR_FILE_LBA, 1) not in source.reads

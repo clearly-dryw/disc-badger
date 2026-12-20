@@ -1,13 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""UDF's basic types: dstrings."""
+"""UDF's basic types: OSTA Compressed Unicode, and dstrings."""
 
 import pytest
 
-from disc_badger.disc.udf.basic_types import decode_dstring
+from disc_badger.disc import DiscFormatError
+from disc_badger.disc.udf.basic_types import (
+    decode_compressed_unicode,
+    decode_dstring,
+)
 from tests.fakes import (
     COMPRESSION_ID_16_BITS,
     dstring,
 )
+
+
+def test_decode_compressed_unicode_reads_no_bytes_as_no_text() -> None:
+    assert decode_compressed_unicode(b"") == ""
+
+
+def test_decode_compressed_unicode_refuses_an_unknown_compression() -> None:
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^Compression ID 7 is neither 8 nor 16$",
+    ):
+        # It raises, so there is no result to use.
+        _ = decode_compressed_unicode(b"\x07AB")
 
 
 @pytest.mark.parametrize(

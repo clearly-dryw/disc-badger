@@ -22,6 +22,13 @@ def test_parse_tag_reads_a_valid_tag() -> None:
     )
 
 
+def test_parse_tag_reads_a_tag_whose_location_isnt_checked() -> None:
+    assert parse_tag(TERMINATING, tag_location=None) == Tag(
+        identifier=TagIdentifier.TERMINATING_DESCRIPTOR,
+        bad_crc=False,
+    )
+
+
 def test_parse_tag_uses_ecma_167s_crc() -> None:
     # ECMA-167's example (part 3 section 7.2.6): the CRC of the three bytes 70h
     # 6Ah 77h is 3299h. Restated here on purpose.

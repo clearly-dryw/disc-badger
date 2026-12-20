@@ -84,6 +84,13 @@ EXPECTED_VOLUME = UdfVolume(
 COMPRESSION_ID_8_BITS = 8
 COMPRESSION_ID_16_BITS = 16
 
+# A FID's File Characteristics, from ECMA-167 part 4 section 14.4.3.
+EXISTENCE_CHARACTERISTIC = 0x01
+DIRECTORY_CHARACTERISTIC = 0x02
+DELETED_CHARACTERISTIC = 0x04
+PARENT_CHARACTERISTIC = 0x08
+METADATA_CHARACTERISTIC = 0x10
+
 _DESCRIPTOR_SIZE_BYTES = 512
 _TAG_SIZE_BYTES = 16
 _DESCRIPTOR_VERSION = 3
@@ -95,6 +102,20 @@ def _u16(value: int) -> bytes:
 
 def _u32(value: int) -> bytes:
     return value.to_bytes(length=4, byteorder="little")
+
+
+def compressed_unicode(
+    text: str,
+    compression_id: int = COMPRESSION_ID_8_BITS,
+) -> bytes:
+    """Return `text` in OSTA Compressed Unicode, in 8-bit or 16-bit characters.
+
+    Any other Compression ID gets 8-bit characters.
+    """
+    encoding = (
+        "utf-16-be" if compression_id == COMPRESSION_ID_16_BITS else "latin-1"
+    )
+    return bytes([compression_id]) + text.encode(encoding)
 
 
 def dstring(
@@ -437,6 +458,34 @@ def allocation_extent_descriptor(
     return descriptor(
         TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,
         block,
+        bytes(raw[_TAG_SIZE_BYTES:]),
+    )
+
+
+def file_identifier_descriptor(
+    file_identifier: bytes,
+    icb: bytes,
+    characteristics: int = 0,
+    implementation_use: bytes = b"",
+    tag_location: int = 0,
+) -> bytes:
+    """Return a FID (File Identifier Descriptor), with its padding.
+
+    `file_identifier` is the file's name, in OSTA Compressed Unicode, and `icb`
+    a long_ad: where its File Entry is. `tag_location` may be anything, as the
+    reader doesn't check it.
+    """
+    raw = bytearray(38)
+    raw[16:18] = _u16(1)  # File Version Number
+    raw[18] = characteristics
+    raw[19] = len(file_identifier)
+    raw[20:36] = icb
+    raw[36:38] = _u16(len(implementation_use))
+    raw += implementation_use + file_identifier
+    raw += bytes(-len(raw) % 4)  # Padding
+    return descriptor(
+        TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
+        tag_location,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
