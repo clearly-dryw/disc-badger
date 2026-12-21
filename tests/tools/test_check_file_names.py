@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The file name check: the rule, and a run over names."""
-
 import pytest
 
 from exit_code import ExitCode

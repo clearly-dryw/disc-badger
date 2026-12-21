@@ -18,6 +18,10 @@ do.
 #   the lines continuing it are indented under its text.
 # - A line ending in `::` introduces text laid out on purpose: the indented
 #   lines after it are left as they are.
+# - A docstring section's heading, such as `Args:`, stands alone. In Args,
+#   Attributes, and Raises, each entry starts 4 columns in from the heading, and
+#   continues 4 columns further in, on the name's line or the next; Returns and
+#   Yields hold one line, 4 columns in.
 # - Comments at the end of a line of code aren't prose paragraphs.
 #
 # A prose line may end only where the next word wouldn't fit within
@@ -69,6 +73,48 @@ _EXCEPTION_COMMENT = re.compile(
     re.IGNORECASE,
 )
 
+# A docstring section's heading, from Google's style guide, which STYLE.md
+# follows. In the entry sections, each entry is a name, a colon, and its
+# description; in Raises, the name may hold dots, as `tokenize.TokenError` does.
+_SECTION_HEADING = re.compile(r"(Args|Attributes|Raises|Returns|Yields):")
+_ENTRY_SECTIONS = frozenset({"Args", "Attributes", "Raises"})
+_SECTION_INDENT_COLUMNS = 4
+_ENTRY_NAME = re.compile(r"(\*{0,2}[\w.]+):(\s|$)")
+
+# The sections that say what a function returns, and code in backticks, which
+# may hold a colon even there.
+_RETURNS_SECTIONS = frozenset({"Returns", "Yields"})
+_BACKTICKED_CODE = re.compile(r"`[^`]*`")
+
+# The first words that let a docstring leave out its Returns or Yields section,
+# as Google's style guide allows when its summary says enough.
+_RETURNING_WORDS = frozenset({"Return", "Returns", "Yield", "Yields"})
+
+# The decorators that make a method a property, or its setter or deleter, as in
+# `@name.setter`. A property's docstring describes it as an attribute, so it
+# needs no Returns section.
+_PROPERTY_DECORATORS = frozenset(
+    {"property", "cached_property", "setter", "deleter"},
+)
+
+# The return types that mean a function never returns a value, and those of a
+# generator, whose first type argument is what it yields.
+_NO_VALUE_TYPES = frozenset({"NoReturn", "Never"})
+_GENERATOR_TYPES = frozenset(
+    {
+        "Iterator",
+        "Iterable",
+        "Generator",
+        "AsyncIterator",
+        "AsyncIterable",
+        "AsyncGenerator",
+    },
+)
+
+# The parameters an Args section needn't list, as ruff's D417 skips them too:
+# the object a method is called on.
+_UNLISTED_PARAMETERS = frozenset({"self", "cls"})
+
 # Where a line's text starts: after its indentation, any comment marker, and any
 # list bullet or number.
 _TEXT_START = re.compile(r"\s*(#+\s*)?([-*+]\s+|\d+\.\s+)?")
@@ -89,6 +135,18 @@ _MESSAGE_LIST_AFTER_TEXT = "leave a blank line before a list in a docstring"
 _MESSAGE_BYTE_ORDER_MARK = (
     "this file starts with a byte-order mark; save it as UTF-8 without one"
 )
+_MESSAGE_NO_ARGS = "list every argument in an Args section"
+_MESSAGE_NO_RETURNS = (
+    'start the summary with "Return" or "Yield", or add a Returns or Yields '
+    "section"
+)
+_MESSAGE_LONG_RETURNS = (
+    "keep Returns and Yields to one line, without a colon; put more in the "
+    "description"
+)
+_MESSAGE_ATTRIBUTE_DOCSTRING = (
+    "describe this attribute in its class's Attributes section instead"
+)
 _MESSAGE_EXCEPTION_COMMENT = (
     "move this exception to pyproject.toml, for a whole file or folder, with a "
     "reason"
@@ -103,21 +161,45 @@ _UTF_16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 @dataclass(frozen=True)
 class Line:
-    """One physical line holding prose."""
+    """One physical line holding prose.
+
+    Attributes:
+        number: The line number, from 1.
+        length: The physical line's length, without trailing spaces.
+        column: Where its text starts; for a docstring's first line, the column
+            of the opening quotes, so it lines up with the lines after it.
+        text: The prose itself, without comment markers or quotes.
+        in_docstring: Whether it's in a docstring, rather than a comment.
+    """
 
     number: int
-    """The line number, from 1."""
     length: int
-    """The physical line's length, without trailing spaces."""
     column: int
-    """Where its text starts; for a docstring's first line, the column of the
-    opening quotes, so it lines up with the lines after it."""
     text: str
-    """The prose itself, without comment markers or quotes."""
+    in_docstring: bool = False
+
+
+@dataclass(frozen=True)
+class _Section:
+    """One section of a docstring, such as its Args.
+
+    Attributes:
+        heading: Its heading, without the colon.
+        index: Its heading's line in the docstring, from 0.
+        lines: The lines indented under its heading, but blank ones.
+    """
+
+    heading: str
+    index: int
+    lines: tuple[str, ...]
 
 
 def _is_pinned_action(line: str) -> bool:
-    """Return whether a line pins an action, and fits up to its comment."""
+    """Return whether a line pins an action, and fits up to its comment.
+
+    Args:
+        line: The line, without trailing spaces.
+    """
     return (
         _PINNED_ACTION.fullmatch(line) is not None
         and len(line.split(" #", 1)[0]) <= LINE_MAX_CHARS
@@ -125,7 +207,11 @@ def _is_pinned_action(line: str) -> bool:
 
 
 def _could_wrap(line: str) -> bool:
-    """Return whether a line runs past LINE_MAX_CHARS, though it could wrap."""
+    """Return whether a line runs past LINE_MAX_CHARS, though it could wrap.
+
+    Args:
+        line: The line, without trailing spaces.
+    """
     if len(line) <= LINE_MAX_CHARS or _is_pinned_action(line):
         return False
     # Find where the word holding the first column past the limit starts, and
@@ -136,7 +222,11 @@ def _could_wrap(line: str) -> bool:
 
 
 def _prose_lines(lines: list[Line]) -> Iterator[Line]:
-    """Yield a region's lines, blanking the text laid out after a "::" line."""
+    """Yield a region's lines, blanking the text laid out after a "::" line.
+
+    Args:
+        lines: The region's lines.
+    """
     laid_out_below = -1  # the column of a "::" line's text, while it applies
     for line in lines:
         if laid_out_below >= 0:
@@ -153,7 +243,12 @@ def _prose_lines_matching(
     regions: list[list[Line]],
     pattern: re.Pattern[str],
 ) -> list[int]:
-    """Return the numbers of the prose lines the pattern finds a match in."""
+    """Return the numbers of the prose lines the pattern finds a match in.
+
+    Args:
+        regions: The regions to search, each a list of lines.
+        pattern: What to search each line's prose for.
+    """
     return sorted(
         line.number
         for region in regions
@@ -168,8 +263,13 @@ def _close_items(
 ) -> bool:
     """Close the open items that a line starting at `column` isn't inside.
 
-    Return whether the line starts where one of them did: the next item of its
-    list.
+    Args:
+        items: The open list items, outermost first: where each one's bullet and
+            text start. The items closed are removed from it.
+        column: Where the line's text starts.
+
+    Returns:
+        Whether the line is the next item of a list, starting where one did.
     """
     next_item = False
     while items and column < items[-1][1]:
@@ -179,7 +279,11 @@ def _close_items(
 
 
 def _lists_after_text_in(region: list[Line]) -> Iterator[int]:
-    """Yield the lines of a docstring that start a list straight after text."""
+    """Yield the lines of a docstring that start a list straight after text.
+
+    Args:
+        region: The docstring's lines.
+    """
     # The open list items, outermost first: where each one's bullet and text
     # start. A line belongs to every item whose text it's indented under; blank
     # lines don't end an item, which may hold paragraphs.
@@ -199,7 +303,11 @@ def _lists_after_text_in(region: list[Line]) -> Iterator[int]:
 
 
 def _check_group(group: list[Line]) -> Iterator[int]:
-    """Yield the lines of one paragraph or list item that end early."""
+    """Yield the lines of one paragraph or list item that end early.
+
+    Args:
+        group: The paragraph's or list item's lines.
+    """
     for line, after in itertools.pairwise(group):
         next_word = after.text.split()[0]
         if line.length + 1 + len(next_word) <= LINE_MAX_CHARS:
@@ -207,25 +315,56 @@ def _check_group(group: list[Line]) -> Iterator[int]:
 
 
 def _check_region(lines: list[Line]) -> Iterator[int]:
-    """Yield the lines of one comment block or docstring that end early."""
+    """Yield the lines of one comment block or docstring that end early.
+
+    Args:
+        lines: The region's lines.
+    """
     group: list[Line] = []
     text_column = 0
+    entry_column = -1  # in an entry section: where its entries start
     for line in _prose_lines(lines):
+        # A section's heading stands alone. A heading, or a line left of a
+        # section's entries, ends the section.
+        heading = (
+            _SECTION_HEADING.fullmatch(line.text) if line.in_docstring else None
+        )
+        if heading or (line.text and line.column < entry_column):
+            entry_column = -1
+        if heading:
+            yield from _check_group(group)
+            group = []
+            if heading.group(1) in _ENTRY_SECTIONS:
+                entry_column = line.column + _SECTION_INDENT_COLUMNS
+            continue
+
+        # Each list item, and each entry, starts a group of its own, which the
+        # lines indented under its text continue.
         item = _LIST_ITEM.match(line.text)
+        entry = line.column == entry_column
         joins_group = (
             bool(group)
             and bool(line.text)
             and not item
+            and not entry
             and line.column == text_column
         )
         if not joins_group:
             yield from _check_group(group)
             group = []
-            text_column = line.column + (item.end() if item else 0)
+            text_column = (
+                line.column
+                + (item.end() if item else 0)
+                + (_SECTION_INDENT_COLUMNS if entry else 0)
+            )
         if line.text:
             group.append(line)
-        # A "::" line ends its paragraph, even if the next line isn't indented.
-        if line.text.endswith("::"):
+        # A "::" line ends its paragraph, even if the next line isn't indented,
+        # and an entry's name alone ends its line, as its description may start
+        # on the next.
+        if line.text.endswith("::") or (
+            entry and _ENTRY_NAME.fullmatch(line.text)
+        ):
             yield from _check_group(group)
             group = []
     yield from _check_group(group)
@@ -236,7 +375,13 @@ def _comment_line(
     number: int,
     column: int,
 ) -> Line:
-    """Return the prose of the comment that starts at `column` of a line."""
+    """Return the prose of the comment that starts at `column` of a line.
+
+    Args:
+        line: The line.
+        number: The line's number, from 1.
+        column: Where the comment's `#` is.
+    """
     text = line[column + 1 :]
     return Line(
         number=number,
@@ -250,7 +395,19 @@ def _blocks(
     lines: list[str],
     starts: list[tuple[int, int]],
 ) -> Iterator[list[Line]]:
-    """Group whole-line comments, by line number and column, into blocks."""
+    """Group whole-line comments, by line number and column, into blocks.
+
+    A block is comments on consecutive lines, starting in the same column.
+    Comments at the end of a line of code are left out.
+
+    Args:
+        lines: The file's lines.
+        starts: Where each comment starts, in order: its line number, from 1,
+            and the column of its `#`.
+
+    Yields:
+        Each block of comments.
+    """
     block: list[Line] = []
     block_column = -1
     last_number = 0
@@ -269,7 +426,15 @@ def _blocks(
 
 
 def _comment_regions(source: str) -> list[list[Line]]:
-    """Return a Python file's comments: each block, and each end-of-line one."""
+    """Return a Python file's comments: each block, and each end-of-line one.
+
+    Args:
+        source: The file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+        tokenize.TokenError: If the file isn't valid Python.
+    """
     lines = source.splitlines()
     tokens = tokenize.generate_tokens(io.StringIO(source).readline)
     starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
@@ -282,7 +447,11 @@ def _comment_regions(source: str) -> list[list[Line]]:
 
 
 def _is_string(statement: ast.stmt) -> bool:
-    """Return whether a statement is a string on its own, as a docstring."""
+    """Return whether a statement is a string on its own, as a docstring.
+
+    Args:
+        statement: The statement.
+    """
     return (
         isinstance(statement, ast.Expr)
         and isinstance(statement.value, ast.Constant)
@@ -294,7 +463,12 @@ def _docstring_lines(
     lines: list[str],
     statement: ast.stmt,
 ) -> list[Line]:
-    """Return a docstring's lines, without its quotes."""
+    """Return a docstring's lines, without its quotes.
+
+    Args:
+        lines: The file's lines.
+        statement: The docstring's statement.
+    """
     end = statement.end_lineno or statement.lineno
     found: list[Line] = []
     for number in range(statement.lineno, end + 1):
@@ -310,13 +484,21 @@ def _docstring_lines(
                 length=len(raw.rstrip()),
                 column=column,
                 text=text,
+                in_docstring=True,
             ),
         )
     return found
 
 
 def _docstrings(source: str) -> Iterator[list[Line]]:
-    """Yield each docstring's lines, one list per docstring."""
+    """Yield each docstring's lines, one list per docstring.
+
+    Args:
+        source: A Python file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
     lines = source.splitlines()
     for node in ast.walk(ast.parse(source)):
         if not isinstance(
@@ -333,8 +515,318 @@ def _docstrings(source: str) -> Iterator[list[Line]]:
                 yield _docstring_lines(lines=lines, statement=statement)
 
 
+def _sections(docstring: str) -> list[_Section]:
+    """Return a docstring's sections, in order.
+
+    Args:
+        docstring: The docstring, as `ast.get_docstring` cleans it.
+    """
+    found: list[tuple[str, int, list[str]]] = []
+    inside = False
+    for index, line in enumerate(docstring.splitlines()):
+        # A line with no indentation is a heading, or text outside every
+        # section.
+        if line and not line[0].isspace():
+            heading = _SECTION_HEADING.fullmatch(line)
+            inside = heading is not None
+            if heading:
+                found.append((heading.group(1), index, []))
+            continue
+
+        # Keep each line indented under a heading.
+        if inside and line.strip():
+            found[-1][2].append(line)
+    return [
+        _Section(heading=heading, index=index, lines=tuple(lines))
+        for heading, index, lines in found
+    ]
+
+
+def _section_names(
+    docstring: str,
+    heading: str,
+) -> list[str] | None:
+    """Return the names a section of a docstring lists.
+
+    Args:
+        docstring: The docstring, as `ast.get_docstring` cleans it.
+        heading: The section's heading, such as "Args".
+
+    Returns:
+        The names its entries give, or None if it has no such section.
+    """
+    sections = [
+        section
+        for section in _sections(docstring)
+        if section.heading == heading
+    ]
+    if not sections:
+        return None
+    # An entry starts at the section's indentation; the lines continuing it are
+    # indented further.
+    return [
+        entry.group(1)
+        for section in sections
+        for line in section.lines
+        if len(line) - len(line.lstrip()) == _SECTION_INDENT_COLUMNS
+        and (entry := _ENTRY_NAME.match(line.lstrip()))
+    ]
+
+
+def _parameters(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[str]:
+    """Return a function's parameters, as an Args section names them.
+
+    Args:
+        function: The function's definition.
+    """
+    arguments = function.args
+    names = [
+        argument.arg
+        for argument in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+        )
+    ]
+    if arguments.vararg:
+        names.append(f"*{arguments.vararg.arg}")
+    if arguments.kwarg:
+        names.append(f"**{arguments.kwarg.arg}")
+    return names
+
+
+def _listed_parameters(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[str]:
+    """Return the parameters an Args section must list.
+
+    These are its parameters, but those in `_UNLISTED_PARAMETERS` or starting
+    with `_`.
+
+    Args:
+        function: The function's definition.
+    """
+    return [
+        name
+        for name in _parameters(function)
+        if name not in _UNLISTED_PARAMETERS
+        and not name.lstrip("*").startswith("_")
+    ]
+
+
+def _target_attributes(target: ast.expr) -> Iterator[str]:
+    """Yield the attributes of `self` an assignment's target sets.
+
+    Args:
+        target: What the assignment assigns to, which may unpack into several.
+    """
+    if isinstance(target, ast.Tuple | ast.List):
+        for element in target.elts:
+            yield from _target_attributes(element)
+        return
+    if isinstance(target, ast.Starred):
+        yield from _target_attributes(target.value)
+        return
+    if not (
+        isinstance(target, ast.Attribute)
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "self"
+    ):
+        return
+    yield target.attr
+
+
+def _assigned_attributes(node: ast.AST) -> list[str]:
+    """Return the attributes of `self` a statement assigns.
+
+    Args:
+        node: The statement, or any other node, which assigns none.
+    """
+    targets: list[ast.expr] = []
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    if isinstance(node, ast.AnnAssign | ast.AugAssign | ast.For | ast.AsyncFor):
+        targets = [node.target]
+    if isinstance(node, ast.With | ast.AsyncWith):
+        targets = [
+            item.optional_vars
+            for item in node.items
+            if item.optional_vars is not None
+        ]
+    return [name for target in targets for name in _target_attributes(target)]
+
+
+def _method_nodes(
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> Iterator[ast.AST]:
+    """Yield the nodes in a method's body, but those of classes defined in it.
+
+    Args:
+        method: The method's definition.
+    """
+    # A class defined in a method has a `self` of its own.
+    pending: list[ast.AST] = list(method.body)
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, ast.ClassDef):
+            pending.extend(ast.iter_child_nodes(node))
+
+
+def _public_attributes(class_node: ast.ClassDef) -> list[str]:
+    """Return a class's public attributes, which its Attributes section lists.
+
+    These are the names its body declares with a type, then those its methods
+    assign to `self`, each once, but those starting with `_`.
+
+    Args:
+        class_node: The class's definition.
+    """
+    # A name the class body assigns without a type, such as an enum member, is a
+    # constant, with a docstring of its own.
+    declared = [
+        statement.target.id
+        for statement in class_node.body
+        if isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+    ]
+    assigned = [
+        name
+        for statement in class_node.body
+        if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)
+        for node in _method_nodes(statement)
+        for name in _assigned_attributes(node)
+    ]
+    return [
+        name
+        for name in dict.fromkeys([*declared, *assigned])
+        if not name.startswith("_")
+    ]
+
+
+def _statement_lists(
+    tree: ast.AST,
+) -> Iterator[tuple[ast.AST, str, list[ast.stmt]]]:
+    """Yield every list of statements in a tree, with what holds it.
+
+    Args:
+        tree: The tree, such as a parsed module.
+
+    Yields:
+        Each list's node, the node's field holding it, and the statements.
+    """
+    for node in ast.walk(tree):
+        # Only these hold statements: in an expression, such as a lambda, a
+        # field named `body` holds an expression.
+        if not isinstance(
+            node,
+            ast.mod | ast.stmt | ast.excepthandler | ast.match_case,
+        ):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            statements = [
+                statement
+                for statement in getattr(node, field, ())
+                if isinstance(statement, ast.stmt)
+            ]
+            if not statements:
+                continue
+            yield node, field, statements
+
+
+def _name(expression: ast.expr) -> str | None:
+    """Return the name an expression ends in, as a decorator or type gives it.
+
+    Args:
+        expression: The expression, such as `property` or `typing.Never`.
+
+    Returns:
+        The last name in it, or None if it isn't a name or an attribute.
+    """
+    if isinstance(expression, ast.Name):
+        return expression.id
+    if isinstance(expression, ast.Attribute):
+        return expression.attr
+    return None
+
+
+def _is_property(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return whether a method is a property, or its setter or deleter.
+
+    Args:
+        function: The method's definition.
+    """
+    return any(
+        _name(decorator) in _PROPERTY_DECORATORS
+        for decorator in function.decorator_list
+    )
+
+
+def _returns_value(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Return whether a function's return type says it returns a value.
+
+    A function without a return type is taken to return none, as it can't be
+    told, and so is a generator that yields only None, as a pytest fixture may.
+
+    Args:
+        function: The function's definition.
+
+    Raises:
+        SyntaxError: If the return type is a string that isn't valid Python.
+    """
+    # A return type written as a string holds the type's code.
+    returns = function.returns
+    if isinstance(returns, ast.Constant) and isinstance(returns.value, str):
+        returns = ast.parse(returns.value, mode="eval").body
+
+    if returns is None:
+        return False
+    if isinstance(returns, ast.Constant) and returns.value is None:
+        return False
+    if (
+        isinstance(returns, ast.Subscript)
+        and _name(returns.value) in _GENERATOR_TYPES
+    ):
+        yielded = returns.slice
+        if isinstance(yielded, ast.Tuple) and yielded.elts:
+            yielded = yielded.elts[0]
+        return not (isinstance(yielded, ast.Constant) and yielded.value is None)
+    return _name(returns) not in _NO_VALUE_TYPES
+
+
+def _documented_functions(
+    source: str,
+) -> Iterator[tuple[ast.FunctionDef | ast.AsyncFunctionDef, str]]:
+    """Yield each function in a file that has a docstring.
+
+    The docstring is cleaned, as `ast.get_docstring` cleans it.
+
+    Args:
+        source: A Python file's text.
+
+    Yields:
+        Each function's definition, and its docstring.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        docstring = ast.get_docstring(node)
+        if docstring is None:
+            continue
+        yield node, docstring
+
+
 def _files(paths: list[str]) -> Iterator[pathlib.Path]:
-    """Yield the files at or under the given paths."""
+    """Yield the files at or under the given paths.
+
+    Args:
+        paths: The paths, of files or folders.
+    """
     for path in map(pathlib.Path, paths):
         if path.is_dir():
             yield from sorted(
@@ -347,7 +839,12 @@ def _files(paths: list[str]) -> Iterator[pathlib.Path]:
 def _read_text(path: pathlib.Path) -> str | None:
     """Return a file's text, or None if it's binary.
 
-    Raise UnicodeDecodeError if it's text, but not UTF-8, as UTF-16 text is.
+    Args:
+        path: The file's path.
+
+    Raises:
+        UnicodeDecodeError: If it's text, but not UTF-8, as UTF-16 text is.
+        OSError: If it can't be read, as when it doesn't exist.
     """
     data = path.read_bytes()
     # UTF-16 text is full of null bytes, so look for its mark first, or it would
@@ -363,17 +860,33 @@ def _each(
     numbers: list[int],
     message: str,
 ) -> list[tuple[int, str]]:
-    """Pair each line number with the same message."""
+    """Return each line number, paired with the same message.
+
+    Args:
+        numbers: The line numbers.
+        message: The message for every one of them.
+    """
     return [(number, message) for number in numbers]
 
 
 def _is_config(path: pathlib.Path) -> bool:
-    """Return whether a file is a settings file with `#` comments."""
+    """Return whether a file is a settings file with `#` comments.
+
+    Args:
+        path: The file's path.
+    """
     return path.suffix in CONFIG_SUFFIXES or path.name in CONFIG_NAMES
 
 
 def _prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
-    """Return the problems any file's prose can have."""
+    """Return the problems any file's prose can have.
+
+    Args:
+        regions: The file's prose, as regions of lines.
+
+    Returns:
+        Each problem's line number and message.
+    """
     return [
         *_each(
             numbers=early_breaks(regions),
@@ -391,7 +904,16 @@ def _prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
 
 
 def _python_problems(source: str) -> list[tuple[int, str]]:
-    """Return the problems a Python file's text can have."""
+    """Return the problems a Python file's text can have.
+
+    Code that isn't valid Python is one problem, where it goes wrong.
+
+    Args:
+        source: The file's text.
+
+    Returns:
+        Each problem's line number and message.
+    """
     # Python's own tools read the file, so code they can't read is reported
     # where it goes wrong, and the other files are still checked. ruff and
     # pyright report it in more detail.
@@ -406,6 +928,20 @@ def _python_problems(source: str) -> list[tuple[int, str]]:
                 numbers=exception_comments(source),
                 message=_MESSAGE_EXCEPTION_COMMENT,
             ),
+            *args_problems(source),
+            *_each(
+                numbers=missing_returns(source),
+                message=_MESSAGE_NO_RETURNS,
+            ),
+            *attribute_problems(source),
+            *_each(
+                numbers=long_returns(source),
+                message=_MESSAGE_LONG_RETURNS,
+            ),
+            *_each(
+                numbers=attribute_docstrings(source),
+                message=_MESSAGE_ATTRIBUTE_DOCSTRING,
+            ),
         ]
     except SyntaxError as error:
         return [(error.lineno or 1, f"this isn't valid Python: {error.msg}")]
@@ -418,7 +954,12 @@ def _problems(
     path: pathlib.Path,
     source: str,
 ) -> list[tuple[int, str]]:
-    """Return each problem in a file's text: its line number and message."""
+    """Return each problem in a file's text: its line number and message.
+
+    Args:
+        path: The file's path, which says what kind of file it is.
+        source: The file's text.
+    """
     found: list[tuple[int, str]] = []
     if source.startswith(_BYTE_ORDER_MARK):
         found.append((1, _MESSAGE_BYTE_ORDER_MARK))
@@ -442,12 +983,23 @@ def regions_python(source: str) -> list[list[Line]]:
 
     A block of whole-line comments is one region, and so is each comment at the
     end of a line of code.
+
+    Args:
+        source: The file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+        tokenize.TokenError: If the file isn't valid Python.
     """
     return [*_comment_regions(source), *_docstrings(source)]
 
 
 def regions_config(source: str) -> list[list[Line]]:
-    """Return a settings file's prose: its blocks of whole-line comments."""
+    """Return a settings file's prose: its blocks of whole-line comments.
+
+    Args:
+        source: The file's text.
+    """
     # Take each line whose text starts with # as a comment. In a YAML block of
     # text, such as a step's shell commands, it's a shell comment: prose too.
     lines = source.splitlines()
@@ -460,24 +1012,44 @@ def regions_config(source: str) -> list[list[Line]]:
 
 
 def early_breaks(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the lines that end before they need to."""
+    """Return the numbers of the lines that end before they need to.
+
+    Args:
+        regions: The prose to check, as regions of lines.
+    """
     return sorted(
         number for region in regions for number in _check_region(region)
     )
 
 
 def other_bullets(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the list items whose bullet isn't `- `."""
+    """Return the numbers of the list items whose bullet isn't `- `.
+
+    Args:
+        regions: The prose to check, as regions of lines.
+    """
     return _prose_lines_matching(regions=regions, pattern=_OTHER_BULLET)
 
 
 def double_backticks(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the lines with needless double backticks."""
+    """Return the numbers of the lines with needless double backticks.
+
+    Args:
+        regions: The prose to check, as regions of lines.
+    """
     return _prose_lines_matching(regions=regions, pattern=_DOUBLE_BACKTICKS)
 
 
 def exception_comments(source: str) -> list[int]:
-    """Return the numbers of the lines whose comments switch a check off."""
+    """Return the numbers of the lines whose comments switch a check off.
+
+    Args:
+        source: A Python file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+        tokenize.TokenError: If the file isn't valid Python.
+    """
     # Read every comment line, examples too: the tools obey an exception
     # wherever it is.
     return sorted(
@@ -492,6 +1064,12 @@ def lists_after_text(source: str) -> list[int]:
     """Return the docstring lines that start a list straight after text.
 
     A nested list starts a list too, so it needs a blank line before it.
+
+    Args:
+        source: A Python file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
     """
     # Docstrings are reStructuredText, which Sphinx reads, and reST runs a list
     # into the paragraph before it unless a blank line separates them.
@@ -502,8 +1080,184 @@ def lists_after_text(source: str) -> list[int]:
     )
 
 
+def args_problems(source: str) -> list[tuple[int, str]]:
+    """Return the arguments functions' Args sections get wrong.
+
+    What's wrong is a documented function with arguments but no Args section, or
+    a name its Args section lists that isn't an argument.
+
+    Args:
+        source: A Python file's text.
+
+    Returns:
+        The line each function's docstring starts on, with what's wrong.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    # Google's style guide lists every argument. ruff's D417 checks that an Args
+    # section lists them all, but not that there is one, or that each name it
+    # lists is an argument.
+    found: list[tuple[int, str]] = []
+    for node, docstring in _documented_functions(source):
+        number = node.body[0].lineno
+        listed = _section_names(docstring, heading="Args")
+        if listed is None and _listed_parameters(node):
+            found.append((number, _MESSAGE_NO_ARGS))
+        parameters = _parameters(node)
+        found += [
+            (number, f"the Args section lists {name}, not an argument")
+            for name in listed or []
+            if name not in parameters
+        ]
+    return sorted(found)
+
+
+def attribute_problems(source: str) -> list[tuple[int, str]]:
+    """Return the public attributes classes' Attributes sections get wrong.
+
+    What's wrong is an attribute the section doesn't list, or a name it lists
+    that isn't an attribute.
+
+    Args:
+        source: A Python file's text.
+
+    Returns:
+        The line each class's docstring starts on, with what's wrong.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        docstring = ast.get_docstring(node)
+        if docstring is None:
+            continue
+        number = node.body[0].lineno
+        attributes = _public_attributes(node)
+        listed = _section_names(docstring, heading="Attributes") or []
+        found += [
+            (number, f"list the attribute {name} in an Attributes section")
+            for name in attributes
+            if name not in listed
+        ]
+        found += [
+            (number, f"the Attributes section lists {name}, not an attribute")
+            for name in listed
+            if name not in attributes
+        ]
+    return sorted(found)
+
+
+def attribute_docstrings(source: str) -> list[int]:
+    """Return the docstrings of a class's attributes.
+
+    Such a docstring is a string after an attribute declared with a type in a
+    class body, or after an assignment to an attribute of `self`.
+
+    Args:
+        source: A Python file's text.
+
+    Returns:
+        The line each such docstring starts on.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    # Google's style guide describes a class's attributes in its docstring. A
+    # string after a constant, assigned without a type, is its docstring.
+    found: list[int] = []
+    for node, field, statements in _statement_lists(ast.parse(source)):
+        for before, statement in itertools.pairwise(statements):
+            if not _is_string(statement):
+                continue
+            declared = (
+                isinstance(node, ast.ClassDef)
+                and field == "body"
+                and isinstance(before, ast.AnnAssign)
+            )
+            assigned = isinstance(
+                before,
+                ast.Assign | ast.AnnAssign | ast.AugAssign,
+            ) and bool(_assigned_attributes(before))
+            if not (declared or assigned):
+                continue
+            found.append(statement.lineno)
+    return sorted(found)
+
+
+def long_returns(source: str) -> list[int]:
+    """Return the docstrings whose Returns or Yields runs long, or has a colon.
+
+    Args:
+        source: A Python file's text.
+
+    Returns:
+        The line each such docstring starts on.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    # Returns and Yields hold one line, without a colon: Sphinx's napoleon
+    # extension takes the text before a colon as the value's type, and VS Code
+    # shows each line as a value of its own.
+    return sorted(
+        node.body[0].lineno
+        for node, docstring in _documented_functions(source)
+        if any(
+            section.heading in _RETURNS_SECTIONS
+            and (
+                len(section.lines) > 1
+                or ":" in _BACKTICKED_CODE.sub("", "".join(section.lines))
+            )
+            for section in _sections(docstring)
+        )
+    )
+
+
+def missing_returns(source: str) -> list[int]:
+    """Return the docstrings of functions that don't say what they return.
+
+    Such a function returns a value, by its return type, and isn't a property;
+    its docstring has no Returns or Yields section, and its summary doesn't
+    start with "Return" or "Yield".
+
+    Args:
+        source: A Python file's text.
+
+    Returns:
+        The line each such docstring starts on.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    # Google's style guide leaves out Returns only for a function that returns
+    # None, or one whose summary starts with "Return" or "Yield" and says
+    # enough. A property's docstring describes it as an attribute instead.
+    found: list[int] = []
+    for node, docstring in _documented_functions(source):
+        if not _returns_value(node) or _is_property(node):
+            continue
+        words = docstring.split(maxsplit=1)
+        if words and words[0] in _RETURNING_WORDS:
+            continue
+        if any(
+            section.heading in _RETURNS_SECTIONS
+            for section in _sections(docstring)
+        ):
+            continue
+        found.append(node.body[0].lineno)
+    return sorted(found)
+
+
 def long_lines(source: str) -> list[int]:
-    """Return the lines that run past LINE_MAX_CHARS, though they could wrap."""
+    """Return the lines that run past LINE_MAX_CHARS, though they could wrap.
+
+    Args:
+        source: The file's text.
+    """
     # A line may run over only when the word that crosses the limit is the first
     # word of its text, as a long link on a line of its own is: moving it to the
     # next line wouldn't help.
@@ -515,7 +1269,17 @@ def long_lines(source: str) -> list[int]:
 
 
 def main(argv: list[str]) -> ExitCode:
-    """Check the files under the given paths; return the exit code."""
+    """Check the files under the given paths.
+
+    Args:
+        argv: The paths to check, from the command line.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        OSError: If a file can't be read, as when it doesn't exist.
+    """
     if not argv:
         print("usage: python tools/check_text.py PATH ...")
         return ExitCode.USAGE

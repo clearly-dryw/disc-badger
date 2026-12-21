@@ -84,13 +84,19 @@ class CommandError(Exception):
     """A command that failed; the message is why, from `failure_reason`.
 
     For example "sense 5/53/02: the drive rejected the request".
+
+    Attributes:
+        result: What came back: the drive's answer, or why there was none.
     """
 
     result: CommandResult
-    """What came back: the drive's answer, or why there was none."""
 
     def __init__(self, result: CommandResult) -> None:
-        """Keep the failed command's result."""
+        """Keep the failed command's result.
+
+        Args:
+            result: What came back from a command that failed.
+        """
         super().__init__(result.failure_reason())
         self.result = result
 
@@ -100,17 +106,26 @@ class Drive:
 
     Use a `Drive` in a `with` block, so it's disconnected even when something
     fails.
+
+    Attributes:
+        inquiry_data: What the drive said it is when connected, such as its
+            maker and model.
     """
 
     inquiry_data: InquiryData
-    """What the drive said it is when connected, such as its maker and model."""
 
     def __init__(self, transport: Transport) -> None:
         """Take a connected transport, and check it reaches an optical drive.
 
-        `connect` makes the transport for a real drive. Raise DriveConnectError,
-        after disconnecting the transport, if the device isn't an optical drive,
-        has none connected, or doesn't say what it is.
+        `connect` makes the transport for a real drive.
+
+        Args:
+            transport: A connected transport.
+
+        Raises:
+            DriveConnectError: If the device isn't an optical drive, has none
+                connected, or doesn't say what it is. The transport is
+                disconnected before the error is raised.
         """
         self._transport = transport
 
@@ -130,28 +145,55 @@ class Drive:
     def connect(cls, name: str) -> Self:
         """Connect to a drive by name, in any form `normalize_name` accepts.
 
-        Raise ValueError if the name can't be a drive, or DriveConnectError if
-        the drive can't be reached.
+        Args:
+            name: The drive's name, such as `D:`.
+
+        Returns:
+            The connected drive.
+
+        Raises:
+            ValueError: If the name can't be a drive.
+            DriveConnectError: If the drive can't be used or reached.
+            NotImplementedError: If Disc Badger doesn't support this operating
+                system.
         """
         return cls(system.connect(cls.normalize_name(name)))
 
     def disconnect(self) -> None:
-        """Disconnect from the drive."""
+        """Disconnect from the drive.
+
+        Don't use the drive after this.
+        """
         self._transport.disconnect()
 
     def __enter__(self) -> Self:
-        """Start `with Drive.connect(...) as drive:`."""
+        """Start `with Drive.connect(...) as drive:`.
+
+        Returns:
+            The drive itself.
+        """
         return self
 
     def __exit__(self, *exc_info: object) -> None:
-        """Disconnect at the end of `with`, even after an exception."""
+        """Disconnect at the end of `with`, even after an exception.
+
+        Args:
+            *exc_info: The exception that ended the `with` block, if any, as its
+                type, value, and traceback; it isn't suppressed.
+        """
         self.disconnect()
 
     def _send(self, command: DriveCommand) -> CommandResult:
-        """Send one allowed command, or raise CommandNotAllowedError.
+        """Check a command against the allowlist, then send it.
 
         This is the only way a command reaches the drive. The allowlist is in
         `commands`.
+
+        Args:
+            command: The command to send.
+
+        Returns:
+            The drive's answer, or why there was none.
         """
         # Private, so callers outside Drive can only use its named operations,
         # such as eject: every command goes through a method this layer
@@ -160,7 +202,17 @@ class Drive:
         return self._transport.send(command)
 
     def _send_or_raise(self, command: DriveCommand) -> bytes:
-        """Send one allowed command; return its data, or raise CommandError."""
+        """Send one allowed command, and return its data.
+
+        Args:
+            command: The command to send.
+
+        Returns:
+            The data the drive sent back.
+
+        Raises:
+            CommandError: If the command fails.
+        """
         # Operations use this when a failed command means they can't carry on,
         # so their callers get an exception rather than a result whose two types
         # they would have to sort.
@@ -170,7 +222,11 @@ class Drive:
         raise CommandError(result)
 
     def _request_inquiry_data(self) -> InquiryData:
-        """Return the device's INQUIRY data, or raise DriveConnectError."""
+        """Return the device's INQUIRY data.
+
+        Raises:
+            DriveConnectError: If INQUIRY fails, or its data can't be read.
+        """
         # Attempt to read the INQUIRY data.
         try:
             data = self._send_or_raise(commands.INQUIRY)
@@ -194,7 +250,15 @@ class Drive:
             ) from error
 
     def _check_optical_drive(self, inquiry_data: InquiryData) -> None:
-        """Raise DriveConnectError unless it's a connected optical drive."""
+        """Check the device is a connected optical drive.
+
+        Args:
+            inquiry_data: What the device said it is.
+
+        Raises:
+            DriveConnectError: If it's another kind of device, or none is
+                connected.
+        """
         # The type comes first, as a device of another kind is the bigger
         # problem, even when none is connected either.
         if inquiry_data.peripheral_device_type != PeripheralDeviceType.CD_DVD:
@@ -218,9 +282,20 @@ class Drive:
     def normalize_name(name: str) -> str:
         r"""Turn a drive name as typed into this operating system's form.
 
-        Raise ValueError if it can't be a drive. On each operating system:
+        On each operating system:
 
         - Windows: `D`, `D:`, `D:\`, `d:`, and `\\.\D:` all become `D:`.
+
+        Args:
+            name: The drive's name, as a user typed it.
+
+        Returns:
+            The name in this operating system's form, such as `D:`.
+
+        Raises:
+            ValueError: If it can't be a drive.
+            NotImplementedError: If Disc Badger doesn't support this operating
+                system.
         """
         return system.normalize_name(name)
 
@@ -228,8 +303,14 @@ class Drive:
     def describe(name: str) -> DriveDescription:
         """Return what the system knows about a drive, sending it nothing.
 
-        Raise ValueError for a name that can't be a drive, or DriveConnectError
-        if the drive can't be described.
+        Args:
+            name: The drive's name, in any form `normalize_name` accepts.
+
+        Raises:
+            ValueError: If the name can't be a drive.
+            DriveConnectError: If the drive can't be described.
+            NotImplementedError: If Disc Badger doesn't support this operating
+                system.
         """
         return system.describe_drive(system.normalize_name(name))
 
@@ -237,16 +318,22 @@ class Drive:
     def optical_drive_names() -> list[str]:
         """Return the names of the optical drives, sending them nothing.
 
-        Raise DriveListError if the system can't list them.
+        Raises:
+            DriveListError: If the system can't list them.
+            NotImplementedError: If Disc Badger doesn't support this operating
+                system.
         """
         return system.optical_drive_names()
 
     # Tray ---------------------------------------------------------------------
 
     def eject(self) -> None:
-        """Unlock the tray, then eject; raise CommandError if the eject fails.
+        """Unlock the tray, then eject.
 
         The eject is tried even if the unlock fails.
+
+        Raises:
+            CommandError: If the eject fails.
         """
         # Unlock first: a lock another program left behind is the usual reason a
         # drive's eject button stops working. The unlock's result isn't needed,
@@ -260,8 +347,9 @@ class Drive:
     def sector_count(self) -> int:
         """Return how many sectors the disc has.
 
-        Raise CommandError if the drive doesn't say, as when it has no disc, or
-        CapacityDataError if its answer can't be used.
+        Raises:
+            CommandError: If the drive doesn't say, as when it has no disc.
+            CapacityDataError: If its answer can't be used.
         """
         return parse_sector_count(self._send_or_raise(commands.READ_CAPACITY))
 
@@ -272,10 +360,16 @@ class Drive:
     ) -> CommandResult:
         """Read `sector_count` sectors, up to 32, from address `lba`.
 
-        Return what came back: the sectors' data, or why there's none.
+        A failed read is returned, not raised, as sorting the results of reads,
+        failed ones included, is the reader's job.
+
+        Args:
+            lba: The first sector's address, from 0 to `2**32 - 1`.
+            sector_count: How many sectors to read, 1 to 32.
+
+        Returns:
+            The sectors' data, or why there's none.
         """
-        # Return the outcome rather than raise, since sorting the outcomes of
-        # reads, failed ones included, is the reader's job.
         return self._send(
             commands.read_sectors(lba=lba, sector_count=sector_count),
         )

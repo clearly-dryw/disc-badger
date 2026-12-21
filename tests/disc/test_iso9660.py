@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The volume name in an ISO 9660 file system."""
 
 import pytest
 

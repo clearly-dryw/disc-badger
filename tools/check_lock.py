@@ -39,7 +39,11 @@ _PROJECT_SOURCE = {"editable": "."}
 
 
 def _matches_pyproject() -> bool:
-    """Return whether uv finds the lock file up to date; uv says why not."""
+    """Return whether uv finds the lock file up to date; uv says why not.
+
+    Raises:
+        FileNotFoundError: If uv isn't installed.
+    """
     uv = shutil.which("uv")
     if uv is None:
         raise FileNotFoundError("uv isn't installed, or isn't on the PATH.")
@@ -59,7 +63,11 @@ def _project_name() -> str:
 
 
 def _files(package: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return the files the lock file records for a package."""
+    """Return the files the lock file records for a package.
+
+    Args:
+        package: The package's table in the lock file.
+    """
     sdist = package.get("sdist")
     return [*([sdist] if sdist else []), *package.get("wheels", [])]
 
@@ -70,7 +78,12 @@ def outside_pypi(
 ) -> list[str]:
     """Return a problem for each package or file not from PyPI, or unhashed.
 
-    `project` is the name of the project itself, installed from the repository.
+    Args:
+        lock_text: The lock file's text.
+        project: The name of the project itself, installed from the repository.
+
+    Raises:
+        tomllib.TOMLDecodeError: If `lock_text` isn't valid TOML.
     """
     problems: list[str] = []
     for package in tomllib.loads(lock_text).get("package", []):
@@ -91,7 +104,18 @@ def outside_pypi(
 
 
 def main(argv: list[str]) -> ExitCode:
-    """Check the lock file; return the exit code."""
+    """Check the lock file.
+
+    Args:
+        argv: The command line's arguments, without the program's name.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        FileNotFoundError: If uv isn't installed.
+        SystemExit: For `--help` or a usage error, as argparse does.
+    """
     # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_lock.py",

@@ -32,33 +32,50 @@ class FileSource(Protocol):
     ignoring case, so a path finds its file whatever case it's written in.
     """
 
+    # Every implementation raises ValueError for a path holding `.` or `..`, a
+    # caller's bug, as `split_path` does.
+
     def list_directory(self, path: str) -> tuple[str, ...]:
         """Return the names in the directory at `path`, in its order.
 
-        Raise FileNotFoundError if nothing is at `path`, NotADirectoryError if
-        it isn't a directory, ValueError if `path` holds `.` or `..`,
-        UnreadError if a sector it needs wasn't read, or DiscFormatError if the
-        structures it needs aren't valid.
+        Args:
+            path: The directory's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            NotADirectoryError: If the file at `path` isn't a directory.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid.
         """
         ...
 
     def is_directory(self, path: str) -> bool:
         """Return whether there's a directory at `path`.
 
-        False if nothing is at `path`, or it isn't a directory. Raise ValueError
-        if `path` holds `.` or `..`, UnreadError if a sector it needs wasn't
-        read, or DiscFormatError if the structures it needs aren't valid, as
-        either may hide a directory.
+        Nothing at `path`, or a file there that isn't a directory, gives False.
+
+        Args:
+            path: The path to check. It may not hold the names `.` or `..`.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as that may hide a
+                directory.
+            DiscFormatError: If the structures it needs aren't valid, as that
+                may hide a directory.
         """
         ...
 
     def read_file(self, path: str) -> bytes:
         """Return the whole of the file at `path`.
 
-        Raise FileNotFoundError if nothing is at `path`, IsADirectoryError if
-        it's a directory, ValueError if `path` holds `.` or `..`, UnreadError if
-        a sector it needs wasn't read, or DiscFormatError if the structures it
-        needs aren't valid, or the file holds more than
-        READ_FILE_MAX_SIZE_BYTES.
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, or the
+                file holds more than `READ_FILE_MAX_SIZE_BYTES`.
         """
         ...

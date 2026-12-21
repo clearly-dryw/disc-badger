@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The script that runs every check: its parts, and how it reports."""
-
 import pathlib
 import shutil
 import subprocess
@@ -13,7 +11,11 @@ from tools import check_all
 
 
 def _git_repository(path: pathlib.Path) -> None:
-    """Make an empty git repository at `path`."""
+    """Make an empty git repository at `path`.
+
+    Args:
+        path: The folder to make it in.
+    """
     git = shutil.which("git")
     assert git is not None
     # Only git, by full path, with fixed arguments, in a folder the test made.
@@ -28,7 +30,12 @@ def _fake_checks(
     results: dict[str, bool],
     ran: list[str],
 ) -> Callable[[], list[tuple[str, Callable[[], bool]]]]:
-    """Return a stand-in for `checks` that records which checks ran."""
+    """Return a stand-in for `checks` that records which checks ran.
+
+    Args:
+        results: Each check's name, and whether it passes.
+        ran: The list each check adds its name to as it runs.
+    """
 
     def check(name: str) -> Callable[[], bool]:
         def run() -> bool:

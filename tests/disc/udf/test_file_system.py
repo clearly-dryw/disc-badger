@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The UDF file system: File Entries, file data, metadata, and directories."""
 
 import logging
 import traceback
@@ -80,7 +79,12 @@ def read_file_system(
     sectors: dict[int, bytes],
     unread: tuple[int, ...] = (),
 ) -> UdfFileSystem:
-    """Return the file system in `sectors`, as `source_for` holds them."""
+    """Return the file system in `sectors`, as `source_for` holds them.
+
+    Args:
+        sectors: Each sector's data, by its address.
+        unread: The addresses of the sectors that weren't read.
+    """
     return UdfFileSystem(source_for(sectors, unread=unread))
 
 
@@ -90,7 +94,10 @@ def with_entry(
 ) -> dict[int, bytes]:
     """Return a valid volume, with `entry` at ENTRY_BLOCK and `blocks` too.
 
-    `blocks` are by block of the physical partition.
+    Args:
+        entry: The block to put at ENTRY_BLOCK of the physical partition.
+        blocks: Other blocks' data, by block of the physical partition, or None
+            for none.
     """
     sectors = udf_sectors()
     sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = entry
@@ -104,7 +111,13 @@ def recorded(
     size_bytes: int,
     partition: UdfPartition = PARTITION,
 ) -> UdfExtentRecorded:
-    """Return an extent recorded at `block` of `partition`."""
+    """Return an extent recorded at `block` of `partition`.
+
+    Args:
+        block: The extent's first block.
+        size_bytes: How many bytes it holds.
+        partition: The partition holding it.
+    """
     return UdfExtentRecorded(
         address=UdfBlockAddress(partition=partition, block=block),
         size_bytes=size_bytes,
@@ -129,7 +142,10 @@ def file_set_sectors(
 ) -> dict[int, bytes]:
     """Return a valid volume whose File Set Descriptor's extent is these blocks.
 
-    `blocks` are by block of the physical partition.
+    Args:
+        first_block: The extent's first block in the physical partition.
+        block_count: How many blocks the extent has.
+        blocks: The blocks' data, by block of the physical partition.
     """
     sectors = udf_sectors()
     del sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK]
@@ -376,7 +392,11 @@ def test_read_file_entry_uses_an_allocation_extent_descriptor_with_a_bad_crc(
 
 
 def continued_entry(aed: bytes) -> dict[int, bytes]:
-    """Return a volume whose entry's list continues in `aed`, at AED_BLOCK."""
+    """Return a volume whose entry's list continues in `aed`, at AED_BLOCK.
+
+    Args:
+        aed: The Allocation Extent Descriptor's block.
+    """
     entry = file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=short_ad(
@@ -1215,7 +1235,11 @@ def test_metadata_refuses_a_descriptor_no_copy_has_a_valid_tag_for(
 
 
 def read_root_entry(source: SectorSourceFake) -> UdfFileEntry:
-    """Return the root directory's File Entry, from the sectors in `source`."""
+    """Return the root directory's File Entry, from the sectors in `source`.
+
+    Args:
+        source: The disc's sectors.
+    """
     file_system = UdfFileSystem(source)
     return file_system.read_file_entry(file_system.root_address)
 
@@ -1317,7 +1341,9 @@ def with_metadata_entries(
 ) -> dict[int, bytes]:
     """Return a metadata volume with the metadata file and mirror replaced.
 
-    `make_entry` returns each one's File Entry, given its block and file type.
+    Args:
+        make_entry: A function returning each one's File Entry, given its block
+            and file type.
     """
     sectors = metadata_udf_sectors()
     sectors[METADATA_FILE_LBA] = make_entry(
@@ -1458,7 +1484,11 @@ def fid(
 ) -> bytes:
     """Return a FID naming `name`, in 8-bit characters.
 
-    Its file's File Entry is at `block` of the physical partition.
+    Args:
+        name: The file's name.
+        block: The block of the physical partition holding its File Entry.
+        characteristics: Its File Characteristics.
+        implementation_use: Its Implementation Use field.
     """
     return file_identifier_descriptor(
         compressed_unicode(name),
@@ -1472,7 +1502,12 @@ def listed(
     name: str,
     block: int,
 ) -> UdfDirectoryEntry:
-    """Return the entry `fid(name, block)` gives."""
+    """Return the entry `fid(name, block)` gives.
+
+    Args:
+        name: The file's name.
+        block: The block of the physical partition holding its File Entry.
+    """
     return UdfDirectoryEntry(
         name=name,
         address=UdfBlockAddress(partition=PARTITION, block=block),
@@ -1480,14 +1515,22 @@ def listed(
 
 
 def read_entry_directory(source: SectorSourceFake) -> UdfDirectory:
-    """Return the directory whose File Entry is at ENTRY_BLOCK of `source`."""
+    """Return the directory whose File Entry is at ENTRY_BLOCK of `source`.
+
+    Args:
+        source: The disc's sectors.
+    """
     file_system = UdfFileSystem(source)
     directory = file_system.read_file_entry(ENTRY_ADDRESS)
     return file_system.read_directory(directory, DIRECTORY_PATH)
 
 
 def read_directory(directory_data: bytes) -> UdfDirectory:
-    """Return a directory whose File Entry holds its data, `directory_data`."""
+    """Return a directory whose File Entry holds its data, `directory_data`.
+
+    Args:
+        directory_data: The directory's data.
+    """
     entry = file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=directory_data,
@@ -1779,10 +1822,13 @@ def metadata_directory_sectors(
 ) -> dict[int, bytes]:
     """Return a metadata volume with a directory in the metadata partition.
 
-    Its data, up to 2 blocks, starts at DIRECTORY_METADATA_BLOCK there:
-    `metadata_copy` in the metadata file, and `mirror_copy` in the mirror, or
-    with None, a mirror that gives the metadata file's sectors. Its File Entry
-    is at ENTRY_BLOCK of the physical partition.
+    Its data, up to 2 blocks in each copy, starts at DIRECTORY_METADATA_BLOCK
+    there. Its File Entry is at ENTRY_BLOCK of the physical partition.
+
+    Args:
+        metadata_copy: The directory's data in the metadata file.
+        mirror_copy: The directory's data in the mirror, or None for a mirror
+            that gives the metadata file's sectors.
     """
     sectors = metadata_udf_sectors(duplicate_metadata=mirror_copy is not None)
     sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(

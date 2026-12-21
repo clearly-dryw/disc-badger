@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sense data: trimmed to what the drive sent, and read in both formats."""
 
 import hashlib
 
@@ -31,7 +30,11 @@ SENSE_KEY_NOT_LISTED = 0xC
 
 
 def _padded(sense_sent: bytes) -> bytes:
-    """Return sense data as a transport reads it: at the start of a buffer."""
+    """Return sense data as a transport reads it: at the start of a buffer.
+
+    Args:
+        sense_sent: The sense data the drive sent.
+    """
     return sense_sent.ljust(SENSE_BUFFER_SIZE_BYTES, b"\0")
 
 
@@ -217,7 +220,11 @@ FUZZ_RESPONSE_CODES = (*ResponseCode, 0x7F, 0xF0, 0xF2, None)
 
 
 def _fuzz_buffer(case: int) -> bytes:
-    """Return the pseudo-random sense buffer for one fuzzing case."""
+    """Return the pseudo-random sense buffer for one fuzzing case.
+
+    Args:
+        case: The case's number, which picks its buffer.
+    """
     seed = case.to_bytes(length=4, byteorder="big")
     size_digest = hashlib.shake_256(b"size" + seed).digest(2)
     size_bytes = int.from_bytes(size_digest, byteorder="big")
@@ -231,7 +238,11 @@ def _fuzz_buffer(case: int) -> bytes:
 
 
 def _check_parse(sense_buffer: bytes) -> None:
-    """Parse one buffer and check that what came out is consistent."""
+    """Parse one buffer and check that what came out is consistent.
+
+    Args:
+        sense_buffer: The buffer to parse.
+    """
     sense_data = SenseData.parse(sense_buffer)
     if sense_data is None:
         assert not any(sense_buffer)

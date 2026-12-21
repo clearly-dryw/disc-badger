@@ -76,29 +76,34 @@ _DIRECTORY_MAX_FIDS = 128 * 2**10  # 131,072
 
 @dataclass(frozen=True)
 class FidFields:
-    """What a FID records: one entry of a directory."""
+    """What a FID records: one entry of a directory.
+
+    Attributes:
+        bad_crc: Whether the descriptor's CRC is wrong.
+        characteristics: Its File Characteristics.
+        icb: Its ICB: a long_ad, giving where the file's File Entry is.
+        file_identifier: Its File Identifier: the file's name, in OSTA
+            Compressed Unicode.
+        size_bytes: How many bytes the FID takes, its padding included. The next
+            FID starts that many bytes after this one's start.
+    """
 
     bad_crc: bool
-    """Whether the descriptor's CRC is wrong."""
     characteristics: int
-    """Its File Characteristics."""
     icb: bytes
-    """Its ICB: a long_ad, giving where the file's File Entry is."""
     file_identifier: bytes
-    """Its File Identifier: the file's name, in OSTA Compressed Unicode."""
     size_bytes: int
-    """How many bytes the FID takes, its padding included.
-
-    The next FID starts that many bytes after this one's start.
-    """
 
 
 @dataclass(frozen=True)
 class FidListInvalid:
-    """A FID that isn't valid, which ends a list: the rest can't be found."""
+    """A FID that isn't valid, which ends a list: the rest can't be found.
+
+    Attributes:
+        reason: Why it isn't valid.
+    """
 
     reason: str
-    """Why it isn't valid."""
 
 
 @dataclass(frozen=True)
@@ -108,50 +113,52 @@ class FidListTooLong:
 
 @dataclass(frozen=True)
 class FidList:
-    """The FIDs in a directory's data, in order, and what ended the list."""
+    """The FIDs in a directory's data, in order, and what ended the list.
+
+    Attributes:
+        fids: The FIDs, back to back from where the list starts in the data.
+        end: What ended the list early, or None if it runs to the end of the
+            data. Fewer bytes than a FID needs at the end of the data are
+            ignored, as padding. The list ends early for one of two reasons,
+            each logged when the directory is parsed from the list:
+
+            - `FidListInvalid`: a FID isn't valid, so the files recorded after
+              it are missing, and the directory is marked partly parsed.
+            - `FidListTooLong`: the directory holds more FIDs than the limit,
+              and the rest are ignored. The directory isn't marked.
+    """
 
     fids: tuple[FidFields, ...]
-    """The FIDs, back to back from where the list starts in the data."""
     end: FidListInvalid | FidListTooLong | None
-    """What ended the list early, or None if it runs to the end of the data.
-
-    The list ends early for one of two reasons, each logged when the list is
-    parsed:
-
-    - FidListInvalid: a FID isn't valid, so the files recorded after it are
-      missing, and the directory is marked partly parsed.
-    - FidListTooLong: the directory holds more FIDs than the limit, and the rest
-      are ignored. The directory isn't marked.
-
-    Fewer bytes than a FID needs at the end of the data are ignored, as padding.
-    """
 
 
 @dataclass(frozen=True)
 class UdfDirectoryEntry:
-    """One file a directory lists: its name, and where its File Entry is."""
+    """One file a directory lists: its name, and where its File Entry is.
+
+    Attributes:
+        name: The file's name, as the disc records it.
+        address: Where the file's File Entry is.
+    """
 
     name: str
-    """The file's name, as the disc records it."""
     address: UdfBlockAddress
-    """Where the file's File Entry is."""
 
 
 @dataclass(frozen=True)
 class UdfDirectory:
-    """The files a directory lists."""
+    """The files a directory lists.
+
+    Attributes:
+        entries: Its entries, in the order the directory records them. No two
+            have the same name, ignoring case.
+        partly_parsed: Whether a FID that isn't valid ended the list early. The
+            files recorded after it are missing. A list the limit on FIDs ends
+            early isn't marked: the limit is logged instead.
+    """
 
     entries: tuple[UdfDirectoryEntry, ...]
-    """Its entries, in the order the directory records them.
-
-    No two have the same name, ignoring case.
-    """
     partly_parsed: bool
-    """Whether a FID that isn't valid ended the list early.
-
-    The files recorded after it are missing. A list the limit on FIDs ends early
-    isn't marked: the limit is logged instead.
-    """
 
 
 def _log_skipped_fid(
@@ -161,7 +168,10 @@ def _log_skipped_fid(
 ) -> None:
     """Log that a directory's FID gives no entry, and why.
 
-    `fid_number` counts the directory's FIDs from 1.
+    Args:
+        path: The directory's path.
+        fid_number: Which FID it is, counting the directory's FIDs from 1.
+        reason: Why it gives no entry.
     """
     _LOGGER.warning(
         "UDF directory %a: FID %d skipped (%s)",
@@ -174,7 +184,8 @@ def _log_skipped_fid(
 def _parse_identifier_offset(fixed_fields: bytes) -> int:
     """Return how many bytes into a FID its File Identifier starts.
 
-    `fixed_fields` holds the FID's first `FID_FIXED_SIZE_BYTES`.
+    Args:
+        fixed_fields: The FID's first `FID_FIXED_SIZE_BYTES`.
     """
     # The File Identifier follows the Implementation Use.
     return FID_FIXED_SIZE_BYTES + parse_uint(
@@ -185,8 +196,9 @@ def _parse_identifier_offset(fixed_fields: bytes) -> int:
 def parse_fid_size(fixed_fields: bytes) -> int:
     """Return how many bytes a FID takes, its padding included.
 
-    `fixed_fields` holds the FID's first `FID_FIXED_SIZE_BYTES`, which give its
-    size.
+    Args:
+        fixed_fields: The FID's first `FID_FIXED_SIZE_BYTES`, which give its
+            size.
     """
     # The FID ends after its File Identifier, and the padding that takes it to a
     # multiple of 4 bytes.
@@ -206,9 +218,14 @@ def parse_fid(
 ) -> FidFields:
     """Return the FID at `offset` in a directory's data.
 
-    The FID's fixed fields must all be in `directory_data`. Raise
-    DiscFormatError if the FID runs past the data, or there's no valid FID
-    there.
+    Args:
+        directory_data: The directory's data.
+        offset: Where the FID starts in the data, in bytes. The FID's fixed
+            fields must all be in the data.
+
+    Raises:
+        DiscFormatError: If the FID runs past the data, or there's no valid FID
+            there.
     """
     # Find the File Identifier, after the Implementation Use, and the end of the
     # FID. Check the data holds the whole FID, padding included, as its CRC
@@ -255,9 +272,19 @@ def parse_directory_entry(
 ) -> UdfDirectoryEntry | None:
     """Return the entry a FID gives its directory.
 
-    None if it gives no file to list: a deleted file, the parent directory, or a
-    stream's implementation use data. Raise DiscFormatError if the file's name
-    can't be used, or the ICB names a partition the volume doesn't have.
+    A FID gives no file to list for a deleted file, the parent directory, or a
+    stream's implementation use data.
+
+    Args:
+        fields: The FID.
+        partitions: The volume's partitions, by partition reference number.
+
+    Returns:
+        The entry, or None if the FID gives no file to list.
+
+    Raises:
+        DiscFormatError: If the file's name can't be used, or the ICB names a
+            partition the volume doesn't have.
     """
     # Skip an entry that gives no file to list. A hidden file is listed all the
     # same: it's still one of the disc's files.
@@ -290,8 +317,13 @@ def parse_fid_list(
 ) -> FidList:
     """Return the list of a directory's FIDs from `offset`, and what ended it.
 
-    `preceding_fid_count` FIDs come before `offset`, and count toward the limit
-    on FIDs. The list ends early at a FID that isn't valid, or at the limit.
+    The list ends early at a FID that isn't valid, or at the limit.
+
+    Args:
+        directory_data: The directory's data.
+        offset: Where the list starts in the data, in bytes.
+        preceding_fid_count: How many FIDs come before `offset`, which count
+            toward the limit on FIDs.
     """
     # Parse each FID in turn, while one could fit. Each takes at least
     # `FID_FIXED_SIZE_BYTES`, so the loop ends.
@@ -322,11 +354,16 @@ def parse_directory(
 ) -> UdfDirectory:
     """Return the files a directory lists, from its FIDs.
 
-    `path` names the directory in messages, and `fid_list` holds its FIDs from
-    the start of its data. Where a FID isn't valid or has a bad CRC, the caller
-    first puts any better copy of it in `fid_list`; one with a bad CRC is used
-    all the same, and logged. An entry that can't be used is skipped, and
-    logged. What ended the list early is logged, as `FidList.end` says.
+    A FID with a bad CRC is used all the same, and logged. An entry that can't
+    be used is skipped, and logged. What ended the list early is logged, as
+    `FidList.end` says.
+
+    Args:
+        fid_list: The directory's FIDs, from the start of its data. Where a FID
+            isn't valid or has a bad CRC, the caller first puts any better copy
+            of it here.
+        path: The directory's path, for messages.
+        partitions: The volume's partitions, by partition reference number.
     """
     # Find the entry each FID gives.
     entries: list[UdfDirectoryEntry] = []

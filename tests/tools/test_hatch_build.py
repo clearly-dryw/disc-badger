@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The build hook: what it records about the commit being built."""
-
 import json
 import pathlib
 import subprocess
@@ -20,7 +18,12 @@ def _fake_git(
     status: str = "",
     tags: str = "",
 ) -> Callable[[list[str]], str]:
-    """Return a stand-in for git, printing what a checkout of COMMIT would."""
+    """Return a stand-in for git, printing what a checkout of COMMIT would.
+
+    Args:
+        status: What `git status --porcelain` prints.
+        tags: What `git tag --points-at HEAD` prints.
+    """
     outputs = {
         "rev-parse": f"{COMMIT}\n",
         "status": status,
@@ -34,7 +37,14 @@ def _fake_git(
 
 
 def _checkout(root: pathlib.Path) -> pathlib.Path:
-    """Make `root` look like a checkout of version 0.1.0; return its record."""
+    """Make `root` look like a checkout of version 0.1.0.
+
+    Args:
+        root: The folder to set up.
+
+    Returns:
+        The path of its build info record, which doesn't exist yet.
+    """
     (root / ".git").mkdir()
     # write_text returns how many characters it wrote, which isn't needed.
     _ = (root / "pyproject.toml").write_text(

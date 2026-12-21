@@ -33,8 +33,12 @@ class CapacityDataError(ValueError):
 def parse_sector_count(data: bytes) -> int:
     """Return how many sectors READ CAPACITY data says the disc has.
 
-    Raise CapacityDataError if the data is short, or its sectors aren't the
-    2,048 bytes of a DVD or Blu-ray.
+    Args:
+        data: The data the drive sent back.
+
+    Raises:
+        CapacityDataError: If the data is short, or its sectors aren't the 2,048
+            bytes of a DVD or Blu-ray.
     """
     # Check there's enough to read.
     if len(data) < READ_CAPACITY_SIZE_BYTES:

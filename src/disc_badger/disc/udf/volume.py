@@ -94,25 +94,30 @@ _LVD_MAX_PARTITION_MAPS = 16
 
 @dataclass(frozen=True)
 class UdfVolume:
-    """What a UDF volume's descriptors say about it."""
+    """What a UDF volume's descriptors say about it.
+
+    Attributes:
+        logical_volume_identifier: The name the Logical Volume Descriptor gives
+            it; empty if none.
+        volume_identifier: The name the Primary Volume Descriptor gives it;
+            empty if none.
+        partitions: Its partitions, in the order its partition maps list them. A
+            file's location names a partition by its index here, its partition
+            reference. A partition is one of two kinds, which find a block
+            differently:
+
+            - `UdfPartitionPhysical`: a run of sectors, holding the block at the
+              sector that far into it.
+            - `UdfPartitionMetadata`: the blocks of a file held in a physical
+              partition, found through that file's File Entry.
+        file_set_extent: Where its File Set Descriptor is: the descriptor of its
+            files.
+    """
 
     logical_volume_identifier: str
-    """The name the Logical Volume Descriptor gives it; empty if none."""
     volume_identifier: str  # As ECMA-167 calls it, without "Primary"
-    """The name the Primary Volume Descriptor gives it; empty if none."""
     partitions: tuple[UdfPartition, ...]
-    """Its partitions, in the order its partition maps list them.
-
-    A file's location names a partition by its index here, its partition
-    reference. A partition is one of two kinds, which find a block differently:
-
-    - `UdfPartitionPhysical`: a run of sectors, holding the block at the sector
-      that far into it.
-    - `UdfPartitionMetadata`: the blocks of a file held in a physical partition,
-      found through that file's File Entry.
-    """
     file_set_extent: UdfExtentRecorded
-    """Where its File Set Descriptor is: the descriptor of its files."""
 
 
 def _parse_partition_maps(
@@ -121,9 +126,16 @@ def _parse_partition_maps(
 ) -> tuple[UdfPartition, ...]:
     """Return the partitions the maps in `lvd` name, in the maps' order.
 
-    `lvd` is a Logical Volume Descriptor. Raise DiscFormatError if the maps run
-    past their table, or one is a kind this reader doesn't support, or names a
-    partition no Partition Descriptor describes.
+    Args:
+        lvd: A Logical Volume Descriptor's sector.
+        partition_descriptors: The volume's Partition Descriptors, by partition
+            number.
+
+    Raises:
+        DiscFormatError: If the map table holds too many maps or runs past its
+            sector, or a map runs past the table, is a kind this reader doesn't
+            support, is the wrong size for its type, or names a partition no
+            Partition Descriptor describes.
     """
     # Check the map table fits in the descriptor's sector.
     map_count = parse_uint(lvd[_NUMBER_OF_PARTITION_MAPS_BYTES])
@@ -162,8 +174,13 @@ def _parse_partition_maps(
 def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
     """Return the volume the descriptors describe.
 
-    Raise UnreadError if part of their sequence wasn't read, or DiscFormatError
-    if it lacks a descriptor the volume needs, or holds an invalid one.
+    Args:
+        volume_descriptors: The descriptors read from one sequence.
+
+    Raises:
+        UnreadError: If part of their sequence wasn't read.
+        DiscFormatError: If the sequence lacks a descriptor the volume needs, or
+            holds an invalid one.
     """
     # Check the sequence was read whole, and has a Logical Volume Descriptor.
     if volume_descriptors.unread_lba is not None:
@@ -207,9 +224,16 @@ def read_volume(source: SectorSource) -> UdfVolume:
     """Return what the disc's UDF volume descriptors say about it.
 
     Use the main Volume Descriptor Sequence if it can be used whole, or the
-    reserve if it can't; one with a bad CRC is used only if no other can be. If
-    no sequence can be used, raise UnreadError if part of one wasn't read, or
-    DiscFormatError if every part was.
+    reserve if it can't; one with a bad CRC is used only if no other can be.
+
+    Args:
+        source: The disc's sectors.
+
+    Raises:
+        UnreadError: If no copy of the anchor could be read, or no sequence can
+            be used and part of one wasn't read.
+        DiscFormatError: If no anchor is found where its copies may be, or no
+            sequence can be used and every part of them was read.
     """
     # Read the anchor, which says where the Volume Descriptor Sequences start:
     # the main one, and the reserve if recorded.

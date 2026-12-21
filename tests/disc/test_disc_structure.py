@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`DiscStructure`: how one disc is organized, and its label."""
 
 import logging
 
@@ -32,7 +31,12 @@ def structure_of(
     sectors: dict[int, bytes],
     unread: tuple[int, ...] = (),
 ) -> DiscStructure:
-    """Return the structure read from a source of UDF_SECTOR_COUNT sectors."""
+    """Return the structure read from a source of `UDF_SECTOR_COUNT` sectors.
+
+    Args:
+        sectors: Each sector's data, by its address.
+        unread: The addresses of the sectors that weren't read.
+    """
     return DiscStructure(
         SectorSourceFake(
             sector_count=UDF_SECTOR_COUNT,

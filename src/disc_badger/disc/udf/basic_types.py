@@ -30,15 +30,24 @@ _ENTITY_ID_IDENTIFIER_BYTES = slice(1, 24)
 
 
 def parse_uint(raw: bytes) -> int:
-    """Return the little-endian unsigned integer in `raw`."""
+    """Return the little-endian unsigned integer in `raw`.
+
+    Args:
+        raw: The integer's bytes, least significant first.
+    """
     return int.from_bytes(raw, byteorder="little")
 
 
 def decode_compressed_unicode(raw: bytes) -> str:
     """Return the text in OSTA Compressed Unicode bytes; "" if `raw` is empty.
 
-    A UTF-16 half pair becomes U+FFFD. Raise DiscFormatError if the Compression
-    ID is neither 8 nor 16.
+    A UTF-16 half pair becomes U+FFFD.
+
+    Args:
+        raw: The bytes, starting with their Compression ID.
+
+    Raises:
+        DiscFormatError: If the Compression ID is neither 8 nor 16.
     """
     # Read the Compression ID, if any, and check it's one this reader knows.
     if not raw:
@@ -68,6 +77,9 @@ def decode_dstring(raw: bytes) -> str:
 
     Characters in an unknown compression give "" too. A UTF-16 half pair becomes
     U+FFFD.
+
+    Args:
+        raw: The whole field, its length byte last.
     """
     # Decode the bytes in use, which can't be more than the field holds. Text in
     # an unknown compression can't be read, so it counts as none.
@@ -79,7 +91,11 @@ def decode_dstring(raw: bytes) -> str:
 
 
 def parse_entity_identifier(entity_id: bytes) -> str:
-    """Return the Identifier of an EntityID, without its zeros."""
+    """Return the Identifier of an EntityID, without its zeros.
+
+    Args:
+        entity_id: The EntityID's 32 bytes.
+    """
     identifier = entity_id[_ENTITY_ID_IDENTIFIER_BYTES].rstrip(b"\0")
     return identifier.decode("latin-1")
 
@@ -88,5 +104,8 @@ def format_standard_name(name: str) -> str:
     """Return an enum member's name as the standards write it.
 
     `PRIMARY_VOLUME_DESCRIPTOR` becomes "Primary Volume Descriptor".
+
+    Args:
+        name: The member's name.
     """
     return name.replace("_", " ").title()

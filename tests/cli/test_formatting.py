@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The help and error layout, on parsers built just for the test."""
 
 import argparse
 

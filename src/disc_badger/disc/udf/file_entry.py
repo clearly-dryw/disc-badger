@@ -105,23 +105,26 @@ class FileType(IntEnum):
 
     @property
     def file_type_name(self) -> str:
-        """Return the file type's name, as UDF writes it."""
+        """The file type's name, as UDF writes it."""
         return format_standard_name(self.name)
 
 
 @dataclass(frozen=True)
 class _FileEntryLayout:
-    """Where a kind of File Entry has the fields that differ between kinds."""
+    """Where a kind of File Entry has the fields that differ between kinds.
+
+    Attributes:
+        extended_attributes_length_bytes: Where its Length of Extended
+            Attributes is.
+        allocation_descriptors_length_bytes: Where its Length of Allocation
+            Descriptors is.
+        extended_attributes_offset: Where its Extended Attributes start. Its
+            allocation descriptors follow them.
+    """
 
     extended_attributes_length_bytes: slice
-    """Where its Length of Extended Attributes is."""
     allocation_descriptors_length_bytes: slice
-    """Where its Length of Allocation Descriptors is."""
     extended_attributes_offset: int
-    """Where its Extended Attributes start.
-
-    Its allocation descriptors follow them.
-    """
 
 
 _FILE_ENTRY_LAYOUTS = {
@@ -144,22 +147,24 @@ FILE_ENTRY_IDENTIFIERS = tuple(_FILE_ENTRY_LAYOUTS)
 
 @dataclass(frozen=True)
 class UdfFileEntry:
-    """What a File Entry says about its file: its type, size, and data."""
+    """What a File Entry says about its file: its type, size, and data.
+
+    Attributes:
+        file_type: What the file is: a `FileType`, or another number.
+        size_bytes: How many bytes the file holds: its Information Length.
+        extents: Where its data is, in order. Together they hold at least
+            `size_bytes`, and the data ends there. An extent is one of three
+            kinds, read differently:
+
+            - `UdfExtentRecorded`: blocks in a partition, read from the disc;
+            - `UdfExtentUnrecorded`: bytes the disc doesn't record, which read
+              as zeros;
+            - `UdfExtentEmbedded`: the data itself, recorded in the File Entry.
+    """
 
     file_type: int
-    """What the file is: a `FileType`, or another number."""
     size_bytes: int
-    """How many bytes the file holds: its Information Length."""
     extents: tuple[UdfExtent, ...]
-    """Where its data is, in order.
-
-    Together they hold at least `size_bytes`, and the data ends there. An extent
-    is one of three kinds, read differently:
-
-    - `UdfExtentRecorded`: blocks in a partition, read from the disc;
-    - `UdfExtentUnrecorded`: bytes the disc doesn't record, which read as zeros;
-    - `UdfExtentEmbedded`: the data itself, recorded in the File Entry.
-    """
 
     @cached_property
     def extent_starts(self) -> tuple[int, ...]:
@@ -170,7 +175,9 @@ class UdfFileEntry:
     def find_extent(self, offset: int) -> int:
         """Return the index of the extent holding byte `offset` of the file.
 
-        `offset` must be in the file.
+        Args:
+            offset: A byte of the file, from its start: 0 or more, and less than
+                `size_bytes`.
         """
         # Search by halves, as a crafted file may have a million extents.
         return bisect.bisect_right(self.extent_starts, offset) - 1
@@ -182,9 +189,13 @@ class UdfFileEntry:
     ) -> None:
         """Check the file is of `file_type`.
 
-        `description` names the File Entry in the message, such as "the Metadata
-        File in block 8 of partition 0". Raise DiscFormatError if the file is of
-        another type.
+        Args:
+            file_type: The type the file must be.
+            description: The File Entry as the message names it, such as "the
+                Metadata File in block 8 of partition 0".
+
+        Raises:
+            DiscFormatError: If the file is of another type.
         """
         if self.file_type != file_type:
             message = (
@@ -200,19 +211,21 @@ class FileEntryFields:
 
     Its allocation descriptors stay as bytes: following them may need other
     blocks, which the file system reads.
+
+    Attributes:
+        file_type: What the file is: a `FileType`, or another number.
+        size_bytes: How many bytes the file holds: its Information Length.
+        allocation_type: How the entry gives its data's extents, from its ICB
+            Tag's flags.
+        allocation_descriptors: The bytes of its Allocation Descriptors field.
+            They hold short_ads or long_ads, or, with embedded data, the data
+            itself.
     """
 
     file_type: int
-    """What the file is: a `FileType`, or another number."""
     size_bytes: int
-    """How many bytes the file holds: its Information Length."""
     allocation_type: int
-    """How the entry gives its data's extents, from its ICB Tag's flags."""
     allocation_descriptors: bytes
-    """The bytes of its Allocation Descriptors field.
-
-    They hold short_ads or long_ads, or, with embedded data, the data itself.
-    """
 
 
 def parse_file_entry(
@@ -222,9 +235,17 @@ def parse_file_entry(
 ) -> FileEntryFields:
     """Return the fields of the File Entry in `entry`, the block at `address`.
 
-    An Extended File Entry is parsed the same way. Raise DiscFormatError if
-    there's no valid File Entry there, if it's one this reader doesn't support,
-    or if it gives a size larger than `disc_size_bytes`.
+    An Extended File Entry is parsed the same way.
+
+    Args:
+        entry: The block's bytes.
+        address: Where the block is, which its tag must give.
+        disc_size_bytes: How many bytes the disc holds: no file can be larger.
+
+    Raises:
+        DiscFormatError: If there's no valid File Entry there, it's one this
+            reader doesn't support, it gives a size larger than
+            `disc_size_bytes`, or its allocation descriptors run past its block.
     """
     # Check it's a File Entry of either kind.
     descriptor_location = describe_block(address)

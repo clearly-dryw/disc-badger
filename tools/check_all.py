@@ -40,7 +40,14 @@ _IN_GITHUB_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
 def _passes(run: Callable[[], bool]) -> bool:
-    """Run a check; return whether it passed, failing it if it can't run."""
+    """Run a check, failing it if it can't run.
+
+    Args:
+        run: The check: it returns whether it passed.
+
+    Returns:
+        Whether it passed.
+    """
     # Whatever goes wrong, such as git missing or a bug in a check, report it in
     # full and fail this check, so the others still run. The traceback shows a
     # bug as clearly as a crash would.
@@ -54,14 +61,25 @@ def _passes(run: Callable[[], bool]) -> bool:
 
 
 def _run(*command: str) -> bool:
-    """Run a program from ROOT; return whether it succeeded."""
+    """Run a program from ROOT.
+
+    Args:
+        *command: The program's full path, then its arguments.
+
+    Returns:
+        Whether it succeeded.
+    """
     # Only Python itself, by full path, with fixed arguments and the names of
     # the repository's own files.
     return subprocess.run(command, cwd=ROOT, check=False).returncode == 0
 
 
 def _python(*arguments: str) -> Callable[[], bool]:
-    """Return a check that runs this Python with these arguments."""
+    """Return a check that runs this Python with these arguments.
+
+    Args:
+        *arguments: The arguments to give Python.
+    """
     return lambda: _run(sys.executable, *arguments)
 
 
@@ -71,13 +89,20 @@ def _python_on_files(
 ) -> Callable[[], bool]:
     """Return a check that runs this Python on some of the repository's files.
 
-    `files` lists them when the check runs; they're passed after `arguments`.
+    Args:
+        files: Lists the files. The check calls `files` each time it runs, and
+            passes on whatever `files` raises.
+        *arguments: The arguments to give Python, before the files.
     """
     return lambda: _run(sys.executable, *arguments, *files())
 
 
 def _start_group(name: str) -> None:
-    """Print a check's heading, as a folding group in GitHub Actions."""
+    """Print a check's heading, as a folding group in GitHub Actions.
+
+    Args:
+        name: The check's name.
+    """
     # Flush, so the heading comes before the output of the check's program.
     if _IN_GITHUB_ACTIONS:
         print(f"::group::{name}", flush=True)
@@ -96,6 +121,10 @@ def repository_files() -> list[str]:
 
     Ignored files are left out, and so are tracked files deleted from the
     working tree.
+
+    Raises:
+        FileNotFoundError: If git isn't installed.
+        subprocess.CalledProcessError: If git fails.
     """
     git = shutil.which("git")
     if git is None:
@@ -123,12 +152,22 @@ def repository_files() -> list[str]:
 
 
 def python_files() -> list[str]:
-    """Return the repository's Python files."""
+    """Return the repository's Python files.
+
+    Raises:
+        FileNotFoundError: If git isn't installed.
+        subprocess.CalledProcessError: If git fails.
+    """
     return [name for name in repository_files() if name.endswith(PYTHON_SUFFIX)]
 
 
 def text_files() -> list[str]:
-    """Return the files the text check reads: all but its exceptions."""
+    """Return the files the text check reads: all but its exceptions.
+
+    Raises:
+        FileNotFoundError: If git isn't installed.
+        subprocess.CalledProcessError: If git fails.
+    """
     with (ROOT / "pyproject.toml").open("rb") as settings:
         excluded = set(tomllib.load(settings)["tool"]["check-text"]["exclude"])
     return [name for name in repository_files() if name not in excluded]
@@ -176,7 +215,17 @@ def checks() -> list[tuple[str, Callable[[], bool]]]:
 
 
 def main(argv: list[str]) -> ExitCode:
-    """Run the checks; return the exit code."""
+    """Run the checks.
+
+    Args:
+        argv: The command line's arguments, without the program's name.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        SystemExit: For `--help` or a usage error, as argparse does.
+    """
     # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_all.py",

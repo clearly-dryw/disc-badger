@@ -2,7 +2,8 @@
 """Windows: the calls into Windows that the Windows transport makes.
 
 Each function wraps one Windows function, taking and returning plain Python
-values. `system` passes this module to `TransportWindows`; tests pass a fake.
+values, and reports failure as `TransportWindowsC` says. `system` passes this
+module to `TransportWindows`; tests pass a fake.
 """
 
 # ctypes calls Windows directly, so Python can't catch a mistake here: a wrong
@@ -89,14 +90,19 @@ _c_win32_close_handle.restype = wintypes.BOOL
 def get_logical_drives() -> int:
     """Return the drive letters in use, as bits: bit 0 is A, bit 1 is B, etc.
 
-    Return 0 if the call failed; `last_error` then says why.
+    Returns:
+        The letters in use, or 0 if the call failed; `last_error` then says why.
     """
     letters_in_use: int = _c_win32_get_logical_drives()
     return letters_in_use
 
 
 def get_drive_type(root_path_name: str) -> int:
-    r"""Return what kind of drive a root directory, such as `D:\`, is on."""
+    r"""Return what kind of drive a root directory, such as `D:\`, is on.
+
+    Args:
+        root_path_name: The root directory.
+    """
     drive_type: int = _c_win32_get_drive_type(
         root_path_name,  # lpRootPathName
     )
@@ -112,6 +118,13 @@ def create_file(
     """Return a handle to a file or device, or None if Windows refused.
 
     `last_error` then says why.
+
+    Args:
+        file_name: The path to the file or device.
+        desired_access: The access asked for, CreateFileW's dwDesiredAccess.
+        share_mode: What other handles may do, CreateFileW's dwShareMode.
+        creation_disposition: What to do if the file exists or doesn't,
+            CreateFileW's dwCreationDisposition.
     """
     handle: int | None = _c_win32_create_file(
         file_name,  # lpFileName
@@ -135,8 +148,16 @@ def device_io_control(
 ) -> int | None:
     """Send a request to a device, which answers in `out_buffer`.
 
-    `out_buffer` may be `in_buffer` itself. Return how many bytes Windows wrote
-    to it, or None if Windows refused; `last_error` then says why.
+    If Windows refuses, `last_error` then says why.
+
+    Args:
+        device_handle: A handle to the device.
+        io_control_code: The control code naming the request.
+        in_buffer: The request.
+        out_buffer: Room for the answer, which may be `in_buffer` itself.
+
+    Returns:
+        How many bytes Windows wrote to `out_buffer`, or None if it refused.
     """
     returned_size_bytes = wintypes.DWORD(0)
     delivered: int = _c_win32_device_io_control(
@@ -155,7 +176,14 @@ def device_io_control(
 
 
 def close_handle(device_handle: Handle) -> bool:
-    """Close a handle; return whether Windows closed it."""
+    """Close a handle.
+
+    Args:
+        device_handle: The handle to close.
+
+    Returns:
+        Whether Windows closed it.
+    """
     closed: int = _c_win32_close_handle(
         device_handle,  # hObject
     )

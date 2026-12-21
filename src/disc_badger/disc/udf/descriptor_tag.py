@@ -52,18 +52,22 @@ class TagIdentifier(IntEnum):
 
     @property
     def descriptor_name(self) -> str:
-        """Return the descriptor's name, as ECMA-167 writes it."""
+        """The descriptor's name, as ECMA-167 writes it."""
         return format_standard_name(self.name)
 
 
 @dataclass(frozen=True)
 class Tag:
-    """The tag of a descriptor that passed its checks."""
+    """The tag of a descriptor that passed its checks.
+
+    Attributes:
+        identifier: What the descriptor is: a `TagIdentifier`, or another
+            number.
+        bad_crc: Whether the descriptor's CRC is wrong.
+    """
 
     identifier: int
-    """What the descriptor is: a `TagIdentifier`, or another number."""
     bad_crc: bool
-    """Whether the descriptor's CRC is wrong."""
 
 
 def parse_tag(
@@ -72,11 +76,15 @@ def parse_tag(
 ) -> Tag | None:
     """Return a descriptor's tag, or None if the descriptor is absent.
 
-    `tag_location` is where the descriptor is, as its tag's Tag Location says:
-    its sector, or for a descriptor of a file, its block in its partition; None
-    if its location isn't checked. A descriptor counts as absent when its tag's
-    checksum is wrong, the tag names another location, or the CRC covers more
-    bytes than `descriptor_bytes`.
+    A descriptor counts as absent when `descriptor_bytes` is shorter than a tag,
+    the tag's checksum is wrong, the tag names another location, or the CRC
+    covers more bytes than `descriptor_bytes`.
+
+    Args:
+        descriptor_bytes: The descriptor, starting with its tag.
+        tag_location: Where the descriptor is, as its tag's Tag Location says:
+            its sector, or for a descriptor of a file, its block in its
+            partition; None if its location isn't checked.
     """
     # If the descriptor is long enough, take the tag from its start.
     if len(descriptor_bytes) < _TAG_SIZE_BYTES:
@@ -116,8 +124,10 @@ def log_bad_crc(
 ) -> None:
     """Log that a descriptor with a bad CRC is used, as no other could be.
 
-    `descriptor_location` says where it is, such as "sector 256" or "block 10 of
-    partition 0".
+    Args:
+        identifier: What the descriptor is.
+        descriptor_location: Where it is, such as "sector 256" or "block 10 of
+            partition 0".
     """
     _LOGGER.warning(
         "UDF %s in %s has a bad CRC; used anyway",

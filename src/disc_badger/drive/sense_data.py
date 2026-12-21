@@ -52,13 +52,19 @@ _SENSE_KEY_MASK = 0x0F
 
 @dataclass(frozen=True)
 class _Format:
-    """Where one standard format keeps the sense key, ASC, and ASCQ."""
+    """Where one standard format keeps the sense key, ASC, and ASCQ.
+
+    Attributes:
+        sense_key_byte: Which byte holds the sense key, in its low 4 bits.
+        asc_byte: Which byte holds the ASC.
+        ascq_byte: Which byte holds the ASCQ.
+        minimum_size_bytes: The fewest bytes that hold all three.
+    """
 
     sense_key_byte: int
     asc_byte: int
     ascq_byte: int
     minimum_size_bytes: int
-    """The fewest bytes that hold all three."""
 
 
 # Fixed format is in table 26, descriptor format in table 13. Each minimum size
@@ -150,21 +156,21 @@ _SENSE_KEY_MEANINGS: dict[int, str] = {
 
 @dataclass(frozen=True)
 class SenseCode:
-    """Which condition sense data reports: its sense key, ASC, and ASCQ."""
+    """Which condition sense data reports: its sense key, ASC, and ASCQ.
+
+    T10 lists what each sense key means, at
+    https://www.t10.org/lists/2sensekey.htm, and what each ASC and ASCQ pair
+    means, at https://www.t10.org/lists/asc-num.htm.
+
+    Attributes:
+        sense_key: What kind of condition it is.
+        asc: Which condition it is, within its sense key.
+        ascq: Detail on the ASC.
+    """
 
     sense_key: int
-    """What kind of condition it is.
-
-    T10 lists what each key means: https://www.t10.org/lists/2sensekey.htm
-    """
     asc: int
-    """Which condition it is, within its sense key.
-
-    T10 lists what each ASC and ASCQ pair means:
-    https://www.t10.org/lists/asc-num.htm
-    """
     ascq: int
-    """Detail on the ASC."""
 
 
 @dataclass(frozen=True)
@@ -172,24 +178,32 @@ class SenseData:
     """A drive's report of an error or other condition.
 
     Only `parse` builds one.
+
+    Attributes:
+        raw: The bytes the drive sent, trimmed to the length they give.
+        deferred: Whether it reports a deferred error: one from an earlier
+            command, found only after that command completed, as response codes
+            71h and 73h mark.
+        sense_code: Which condition it reports, or None if the format doesn't
+            say.
     """
 
     raw: bytes
-    """The bytes the drive sent, trimmed to the length they give."""
     deferred: bool
-    """Whether it reports an earlier command that failed later, not this one.
-
-    Response codes 71h and 73h mark such a deferred error.
-    """
     sense_code: SenseCode | None
-    """Which condition it reports, or None if the format doesn't say."""
 
     @classmethod
     def parse(cls, sense_buffer: bytes) -> Self | None:
         """Return the sense data in a buffer that may hold more.
 
-        Return None if the drive left the buffer as zeros. Sense data in a
-        format the standard doesn't define is kept whole, with no sense key.
+        Sense data in a format the standard doesn't define is kept whole, with
+        no sense key.
+
+        Args:
+            sense_buffer: The buffer the drive wrote its sense data into.
+
+        Returns:
+            The sense data, or None if the drive left the buffer as zeros.
         """
         # If the drive left the buffer as zeros, there's nothing to read.
         if not any(sense_buffer):
@@ -223,11 +237,13 @@ class SenseData:
         )
 
     def sense_report(self) -> str | None:
-        """Return the sense key, ASC, and ASCQ as people write them, or None.
+        """Return the sense key, ASC, and ASCQ as people write them.
 
         For example "sense 5/53/02": the key as one hex digit, the ASC and ASCQ
-        as two. A deferred error reads "deferred sense 5/53/02". None when the
-        format doesn't give them.
+        as two. A deferred error reads "deferred sense 5/53/02".
+
+        Returns:
+            The text, or None if the format doesn't give a sense key.
         """
         code = self.sense_code
         if code is None:
@@ -238,10 +254,12 @@ class SenseData:
         return f"sense {text}"
 
     def sense_key_meaning(self) -> str | None:
-        """Return what the sense key means, in plain words, or None.
+        """Return what the sense key means, in plain words.
 
-        For example "the drive rejected the request" for ILLEGAL REQUEST. None
-        when the format doesn't give a sense key.
+        For example "the drive rejected the request" for ILLEGAL REQUEST.
+
+        Returns:
+            The meaning, or None if the format doesn't give a sense key.
         """
         if self.sense_code is None:
             return None

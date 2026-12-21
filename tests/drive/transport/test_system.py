@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What `system` checks before any transport is used."""
 
 import sys
 

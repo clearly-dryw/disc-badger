@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The version line: the installed version, then the commit if not a release."""
 
 from importlib import metadata
 

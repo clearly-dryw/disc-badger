@@ -37,7 +37,11 @@ _ANCHOR_UNFINISHED_LBA = 512
 
 
 def _list_anchor_lbas(sector_count: int) -> list[int]:
-    """Return where the anchor's copies may be, once each, in order to try."""
+    """Return where the anchor's copies may be, once each, in order to try.
+
+    Args:
+        sector_count: How many sectors the disc has.
+    """
     last_lba = sector_count - 1
     lbas = [
         _ANCHOR_FIRST_LBA,
@@ -50,7 +54,11 @@ def _list_anchor_lbas(sector_count: int) -> list[int]:
 
 
 def _parse_anchor(anchor: bytes) -> list[Extent]:
-    """Return the first extent of each sequence an anchor gives."""
+    """Return the first extent of each sequence an anchor gives.
+
+    Args:
+        anchor: The anchor's sector.
+    """
     main = parse_extent(anchor, _MAIN_EXTENT_OFFSET)
     reserve = parse_extent(anchor, _RESERVE_EXTENT_OFFSET)
     return [main, reserve] if reserve.size_bytes else [main]
@@ -59,12 +67,19 @@ def _parse_anchor(anchor: bytes) -> list[Extent]:
 def read_anchor(source: SectorSource) -> list[Extent]:
     """Return where the anchor says the Volume Descriptor Sequences start.
 
-    The main sequence comes first, then the reserve if one is recorded. They
-    come from the first copy of the anchor with a good CRC, or from the first
-    with a bad one if none is good.
+    They come from the first copy of the anchor with a good CRC, or from the
+    first with a bad one if none is good.
 
-    Raise DiscFormatError if no copy is an anchor, or UnreadError naming the
-    first copy's sector if none could be read at all.
+    Args:
+        source: The disc's sectors.
+
+    Returns:
+        The main sequence's first extent, then the reserve's if one is recorded.
+
+    Raises:
+        DiscFormatError: If no copy is an anchor.
+        UnreadError: If no copy could be read at all. It names the first copy's
+            sector.
     """
     # Try each anchor copy in turn, remembering those with a bad CRC, and
     # whether any could be read.

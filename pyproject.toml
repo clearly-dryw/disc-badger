@@ -85,11 +85,14 @@ src = ["src", "tests", "tools"]
 
 [tool.ruff.lint]
 # Every rule, minus the ones below. Each ignore says why.
-select = ["ALL"]
+select = [
+    "ALL",
+    # The convention below would switch these off.
+    "D401",  # summaries are imperative: "Return", not "Returns"
+    "D404",  # a summary doesn't start with "This"
+]
 ignore = [
     "COM812",  # trailing commas: ruff format decides; the two would conflict
-    "D203",  # no blank line before a class docstring (D211 is used instead)
-    "D213",  # docstring summaries start on the first line (D212)
     "EM101",  # exception messages are written inline, where they're read
     "EM102",  # (same, for f-strings)
     "TC003",  # without lazy annotations, type-only imports are still needed
@@ -120,6 +123,13 @@ ignore = [
     "S101",  # pytest checks with assert
     "S603",  # a test may run git on a repository it makes for itself
 ]
+
+[tool.ruff.lint.pydocstyle]
+# Docstrings follow Google's style guide, as STYLE.md says. This switches off
+# the rules that conflict with it, and those for choices it leaves open, such as
+# the summary's mood: `select` turns D401 and D404 back on, for the imperative
+# summaries STYLE.md chooses.
+convention = "google"
 
 [tool.ruff.lint.flake8-copyright]
 # Every file starts with the license line instead of a copyright notice.

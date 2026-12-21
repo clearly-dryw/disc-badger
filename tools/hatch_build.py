@@ -32,21 +32,35 @@ BUILD_INFO_PATH = Path("src/disc_badger/_build_info.json")
 
 @dataclass(frozen=True)
 class BuildInfo:
-    """What git says about the checkout being built."""
+    """What git says about the checkout being built.
+
+    Attributes:
+        commit: The commit's short hash.
+        uncommitted_changes: Whether any file differs from the commit, new files
+            included.
+        release: Whether this is the release: the commit tagged with the
+            version.
+    """
 
     commit: str
-    """The commit's short hash."""
     uncommitted_changes: bool
-    """Whether any file differs from the commit, new files included."""
     release: bool
-    """Whether this is the release: the commit tagged with the version."""
 
 
 def _run_git(
     root: Path,
     args: list[str],
 ) -> str:
-    """Return what git prints for `args`, or raise if git fails."""
+    """Return what git prints for `args`.
+
+    Args:
+        root: The folder to run git in.
+        args: The arguments to give git.
+
+    Raises:
+        FileNotFoundError: If git isn't installed.
+        subprocess.CalledProcessError: If git fails.
+    """
     git = shutil.which("git")
     if git is None:
         raise FileNotFoundError("git isn't installed, or isn't on the PATH.")
@@ -66,7 +80,10 @@ def build_info(
 ) -> BuildInfo:
     """Return what git says about the checkout.
 
-    `run_git` runs git with the given arguments and returns what it prints.
+    Args:
+        version: The version in `pyproject.toml`, which a release's tag names.
+        run_git: Runs git with the given arguments and returns what it prints.
+            What it raises if git fails passes on to the caller.
     """
     # Ask for the commit, the changes, and the commit's tags.
     commit = run_git(["rev-parse", "--short", "HEAD"])
@@ -90,6 +107,14 @@ def record_build_info(
 
     Outside a git checkout, as when built from a source archive, leave the
     record alone: the archive holds the one made with it.
+
+    Args:
+        root: The repository's top folder.
+        run_git: Runs git with the given arguments and returns what it prints.
+            What it raises if git fails passes on to the caller.
+
+    Raises:
+        OSError: If the record can't be written.
     """
     # A checkout has `.git`, a folder, or a file in a linked worktree.
     if not (root / ".git").exists():
@@ -114,7 +139,7 @@ def record_build_info(
 
 
 class BuildInfoHook(BuildHookInterface[BuilderConfig]):
-    """Write BUILD_INFO_PATH before each build."""
+    """The build hook that writes BUILD_INFO_PATH before each build."""
 
     @override
     def initialize(

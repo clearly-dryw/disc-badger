@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""UDF directories: FIDs, and the entries they give."""
 
 import re
 
@@ -42,7 +41,14 @@ def make_fid_fields(
     icb: bytes = ENTRY_ICB,
     characteristics: int = 0,
 ) -> FidFields:
-    """Return the fields of a FID with a good CRC."""
+    """Return the fields of a FID with a good CRC.
+
+    Args:
+        file_identifier: Its File Identifier: the file's name, in OSTA
+            Compressed Unicode.
+        icb: Its ICB: a long_ad, giving where the file's File Entry is.
+        characteristics: Its File Characteristics.
+    """
     return FidFields(
         bad_crc=False,
         characteristics=characteristics,

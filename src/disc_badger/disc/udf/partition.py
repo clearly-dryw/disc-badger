@@ -95,14 +95,17 @@ class UdfPartitionPhysical:
     """A partition that is a run of the disc's sectors.
 
     Its block b is sector `first_lba + b`.
+
+    Attributes:
+        number: Its partition number, which its map and Partition Descriptor
+            share.
+        first_lba: The sector it starts at: its block 0.
+        sector_count: How many sectors it has.
     """
 
     number: int
-    """Its partition number, which its map and Partition Descriptor share."""
     first_lba: int
-    """The sector it starts at: its block 0."""
     sector_count: int
-    """How many sectors it has."""
 
 
 @dataclass(frozen=True)
@@ -112,20 +115,22 @@ class UdfPartitionMetadata:
     Its block m is the m-th block of the metadata file, whose File Entry is in
     `partition`. The mirror file maps the same blocks, so it can stand in where
     the metadata file can't be read.
+
+    Attributes:
+        partition: The partition holding the metadata file and its mirror.
+        metadata_file_block: The block of `partition` holding the metadata
+            file's File Entry.
+        mirror_file_block: The block of `partition` holding the mirror file's
+            File Entry.
+        mirror_has_own_copy: Whether the mirror file's data is a copy in other
+            sectors. If not, the mirror file lists the metadata file's own
+            sectors, and only its File Entry is a second copy.
     """
 
     partition: UdfPartitionPhysical
-    """The partition holding the metadata file and its mirror."""
     metadata_file_block: int
-    """The block of `partition` holding the metadata file's File Entry."""
     mirror_file_block: int
-    """The block of `partition` holding the mirror file's File Entry."""
     mirror_has_own_copy: bool
-    """Whether the mirror file's data is a copy in other sectors.
-
-    If not, the mirror file lists the metadata file's own sectors, and only its
-    File Entry is a second copy.
-    """
 
 
 type UdfPartition = UdfPartitionPhysical | UdfPartitionMetadata
@@ -135,12 +140,15 @@ block."""
 
 @dataclass(frozen=True)
 class UdfBlockAddress:
-    """Where a block is: which partition, and how far into it."""
+    """Where a block is: which partition, and how far into it.
+
+    Attributes:
+        partition: The partition holding the block.
+        block: The block's number in the partition, from 0.
+    """
 
     partition: UdfPartition
-    """The partition holding the block."""
     block: int
-    """The block's number in the partition, from 0."""
 
 
 def _parse_partition(
@@ -149,7 +157,13 @@ def _parse_partition(
 ) -> UdfPartitionPhysical:
     """Return the partition with this number, from its Partition Descriptor.
 
-    Raise DiscFormatError if no descriptor has the number.
+    Args:
+        number: The partition's number.
+        partition_descriptors: The volume's Partition Descriptors, by partition
+            number.
+
+    Raises:
+        DiscFormatError: If no descriptor has the number.
     """
     descriptor = partition_descriptors.get(number)
     if descriptor is None:
@@ -170,8 +184,15 @@ def parse_partition_map(
 ) -> UdfPartition:
     """Return the partition a partition map names.
 
-    Raise DiscFormatError if the map is a kind this reader doesn't support, or
-    names a partition no Partition Descriptor describes.
+    Args:
+        partition_map: The map, as long as its own Partition Map Length says.
+        partition_descriptors: The volume's Partition Descriptors, by partition
+            number.
+
+    Raises:
+        DiscFormatError: If the map is a kind this reader doesn't support, is
+            the wrong size for its type, or names a partition no Partition
+            Descriptor describes.
     """
     # A Type 1 map names a partition on the disc by its number.
     map_type = partition_map[_MAP_TYPE_BYTE]
@@ -233,7 +254,11 @@ def parse_partition_map(
 
 
 def describe_block(address: UdfBlockAddress) -> str:
-    """Return where a block is, in words, for a message."""
+    """Return where a block is, in words, for a message.
+
+    Args:
+        address: The block's address.
+    """
     partition = address.partition
     if isinstance(partition, UdfPartitionMetadata):
         return f"block {address.block} of the metadata partition"
@@ -246,7 +271,13 @@ def find_partition(
 ) -> UdfPartition:
     """Return the partition a partition reference names.
 
-    Raise DiscFormatError if the volume has no partition map at that index.
+    Args:
+        partitions: The volume's partitions, by partition reference number.
+        reference: The partition reference number, an index into the volume's
+            partition maps.
+
+    Raises:
+        DiscFormatError: If the volume has no partition map at that index.
     """
     if reference >= len(partitions):
         message = f"partition reference {reference} has no partition map"
@@ -261,8 +292,14 @@ def find_physical_lba(
 ) -> int:
     """Return the sector holding block `block` of a physical partition.
 
-    Raise DiscFormatError if the partition doesn't hold all `block_count` blocks
-    from there.
+    Args:
+        partition: The partition.
+        block: The block's number in the partition.
+        block_count: How many blocks from there the caller needs.
+
+    Raises:
+        DiscFormatError: If the partition doesn't hold all `block_count` blocks
+            from there.
     """
     last_block = block + block_count - 1
     if last_block >= partition.sector_count:

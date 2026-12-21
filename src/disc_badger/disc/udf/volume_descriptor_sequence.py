@@ -50,37 +50,44 @@ _PARTITION_NUMBER_BYTES = slice(22, 24)
 
 @dataclass(frozen=True)
 class VolumeDescriptor:
-    """One volume descriptor kept from a sequence."""
+    """One volume descriptor kept from a sequence.
+
+    Attributes:
+        identifier: What the descriptor is.
+        lba: The sector it was read from.
+        sequence_number: Its Volume Descriptor Sequence Number; the higher
+            version prevails.
+        data: The whole sector, tag included.
+        bad_crc: Whether its CRC is wrong.
+    """
 
     identifier: TagIdentifier
-    """What the descriptor is."""
     lba: int
-    """The sector it was read from."""
     sequence_number: int
-    """Its Volume Descriptor Sequence Number; the higher version prevails."""
     data: bytes
-    """The whole sector, tag included."""
     bad_crc: bool
-    """Whether its CRC is wrong."""
 
 
 @dataclass
 class VolumeDescriptors:
-    """The descriptors read from one Volume Descriptor Sequence."""
+    """The descriptors read from one Volume Descriptor Sequence.
+
+    Attributes:
+        primary: The prevailing Primary Volume Descriptor; None if there was
+            none.
+        logical: The prevailing Logical Volume Descriptor; None if there was
+            none.
+        partitions: The prevailing Partition Descriptors, by partition number.
+        unread_lba: The first sector that couldn't be read, which ended the
+            reading; None if every sector the reading came to was read.
+    """
 
     primary: VolumeDescriptor | None = None
-    """The prevailing Primary Volume Descriptor; None if there was none."""
     logical: VolumeDescriptor | None = None
-    """The prevailing Logical Volume Descriptor; None if there was none."""
     partitions: dict[int, VolumeDescriptor] = field(
         default_factory=dict[int, VolumeDescriptor],
     )
-    """The prevailing Partition Descriptors, by partition number."""
     unread_lba: int | None = None
-    """The first sector that couldn't be read, which ended the reading.
-
-    None if every sector the reading came to was read.
-    """
 
     def find_bad_crc_descriptors(self) -> list[VolumeDescriptor]:
         """Return which of the prevailing descriptors have a wrong CRC."""
@@ -96,7 +103,12 @@ def _prevails(
     descriptor: VolumeDescriptor,
     kept: VolumeDescriptor | None,
 ) -> bool:
-    """Return whether a descriptor replaces the copy kept so far."""
+    """Return whether a descriptor replaces the copy kept so far.
+
+    Args:
+        descriptor: The descriptor just read.
+        kept: The copy kept so far; None if there is none.
+    """
     return kept is None or descriptor.sequence_number > kept.sequence_number
 
 
@@ -104,7 +116,12 @@ def _keep(
     volume_descriptors: VolumeDescriptors,
     descriptor: VolumeDescriptor,
 ) -> None:
-    """Keep a descriptor among those found, if it prevails over the one kept."""
+    """Keep a descriptor among those found, if it prevails over the one kept.
+
+    Args:
+        volume_descriptors: The descriptors found so far, changed in place.
+        descriptor: The descriptor just read.
+    """
     if descriptor.identifier == TagIdentifier.PRIMARY_VOLUME_DESCRIPTOR:
         if _prevails(descriptor, volume_descriptors.primary):
             volume_descriptors.primary = descriptor
@@ -125,6 +142,10 @@ def read_volume_descriptors(
 
     Reading ends at a Terminating Descriptor, at the end of the extents, at a
     pointer back to an extent already read, or at a sector that can't be read.
+
+    Args:
+        source: The disc's sectors.
+        first_extent: The sequence's first extent, as the anchor gives it.
     """
     volume_descriptors = VolumeDescriptors()
     followed_extent_lbas = {first_extent.lba}

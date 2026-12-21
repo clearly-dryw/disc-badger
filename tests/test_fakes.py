@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The test stand-ins themselves behave as the tests rely on."""
-
 import pytest
 
 from disc_badger.disc import SECTOR_SIZE_BYTES, UnreadError

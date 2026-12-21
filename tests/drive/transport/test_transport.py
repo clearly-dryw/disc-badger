@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What a transport reports and raises, in plain words."""
 
 import pytest
 

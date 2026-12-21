@@ -110,20 +110,29 @@ _FILE_SET_MAX_BLOCKS = 16
 
 @dataclass(frozen=True)
 class _MetadataFile:
-    """Where the blocks of the metadata file, or of its mirror, are."""
+    """Where the blocks of the metadata file, or of its mirror, are.
+
+    Attributes:
+        file_entry: Its File Entry: its size, and its extents. Its block b is b
+            blocks into them.
+        first_lbas: The first sector of each of its extents; None for one that
+            isn't recorded, which has no sectors.
+    """
 
     file_entry: UdfFileEntry
-    """Its File Entry: its size, and its extents. Its block b is b blocks into
-    them."""
     first_lbas: tuple[int | None, ...]
-    """The first sector of each of its extents; None for one that isn't
-    recorded, which has no sectors."""
 
     def find_lba(self, block: int) -> int | None:
         """Return the sector holding the file's block `block`.
 
-        None if the file has none: the block is past its end, or in an extent
-        that isn't recorded.
+        The file has no sector for a block past its end, or in an extent that
+        isn't recorded.
+
+        Args:
+            block: The block's number in the file, from 0.
+
+        Returns:
+            The sector, or None if the file has none.
         """
         # Check the block is in the file. Its extents hold the whole file, so
         # one of them holds the block.
@@ -147,18 +156,26 @@ class UdfFileSystem:
 
     Reading it finds the root directory; each File Entry, and each file's data,
     is read when asked for.
+
+    Attributes:
+        volume: What the volume's descriptors say about it.
+        root_address: Where the root directory's File Entry is.
     """
 
     volume: UdfVolume
-    """What the volume's descriptors say about it."""
     root_address: UdfBlockAddress
-    """Where the root directory's File Entry is."""
 
     def __init__(self, source: SectorSource) -> None:
         """Read the file system's volume, and find its root directory.
 
-        Raise UnreadError if a sector they need wasn't read, or DiscFormatError
-        if they aren't valid.
+        Args:
+            source: The disc's sectors.
+
+        Raises:
+            UnreadError: If a sector the volume's descriptors or the File Set
+                Descriptor need wasn't read.
+            DiscFormatError: If the volume's descriptors or the File Set
+                Descriptor aren't valid.
         """
         self._source = source
         # Each metadata partition's metadata file and mirror, each read when a
@@ -193,10 +210,15 @@ class UdfFileSystem:
     ) -> _MetadataFile:
         """Return where a metadata file's blocks are, from its File Entry.
 
-        Its File Entry is at `block` of `partition`. Raise UnreadError if a
-        sector it needs wasn't read, or DiscFormatError if there's no valid File
-        Entry of `file_type` there, or the file's data isn't all in blocks of
-        `partition`.
+        Args:
+            partition: The partition holding its File Entry, and its data.
+            block: The block of `partition` holding its File Entry.
+            file_type: Which file it must be: the metadata file or its mirror.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If there's no valid File Entry of `file_type`
+                there, or the file's data isn't all in blocks of `partition`.
         """
         # Read the File Entry, and check it's of the file expected.
         address = UdfBlockAddress(partition=partition, block=block)
@@ -241,9 +263,17 @@ class UdfFileSystem:
     ) -> _MetadataFile:
         """Return a metadata partition's metadata file or mirror.
 
-        It's read the first time it's needed. Raise UnreadError or
-        DiscFormatError, as `_read_metadata_file` does, each time it's asked for
-        if it can't be used.
+        It's read the first time it's needed. If it can't be used, each later
+        request raises the same error again.
+
+        Args:
+            partition: The metadata partition.
+            file_type: Which file to return: the metadata file or its mirror.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as for
+                `_read_metadata_file`.
+            DiscFormatError: If it isn't valid, as for `_read_metadata_file`.
         """
         # If the file was read already, use it, or raise again why it couldn't
         # be used.
@@ -294,9 +324,18 @@ class UdfFileSystem:
     ) -> bytes:
         """Return a metadata block, from the first copy that can be read.
 
-        The metadata file's is tried first, then the mirror's. If neither can be
-        read, raise UnreadError if a sector one needs wasn't read, or
-        DiscFormatError if neither file can be used or has the block.
+        The metadata file's is tried first, then the mirror's.
+
+        Args:
+            partition: The metadata partition.
+            block: The block's number in the partition.
+
+        Raises:
+            UnreadError: If neither copy can be read, and a sector one needs
+                wasn't read.
+            DiscFormatError: If neither file can be used or has the block, or
+                the partition's metadata file is being read, as its descriptors
+                lead back into the partition it maps.
         """
         # Check no metadata file of the partition is being read, which would
         # mean its descriptors lead back into the partition it maps.
@@ -364,8 +403,13 @@ class UdfFileSystem:
     ) -> bytes:
         """Return `block_count` blocks of a partition, starting at `address`.
 
-        Raise UnreadError if a sector they need wasn't read, or DiscFormatError
-        if a block is outside its partition.
+        Args:
+            address: The first block's address.
+            block_count: How many blocks to read, 1 or more.
+
+        Raises:
+            UnreadError: If a sector they need wasn't read.
+            DiscFormatError: If a block can't be found.
         """
         # A metadata partition's blocks may be anywhere on the disc, so read
         # them one at a time, each from the first copy that can be read.
@@ -390,11 +434,20 @@ class UdfFileSystem:
     def _read_mirror_block(self, address: UdfBlockAddress) -> bytes | None:
         """Return the mirror's copy of a block, from a sector of its own.
 
-        None if there's none to read: the block isn't in a metadata partition,
-        the mirror isn't valid or doesn't record the block, or it gives the
-        sector the block was read from. Raise UnreadError if the mirror's sector
-        for the block, or for its own File Entry, wasn't read, or if the block
-        was read from the mirror as the metadata file's copy wasn't read.
+        There's none to read if the block isn't in a metadata partition, the
+        mirror isn't valid or doesn't record the block, or the mirror gives the
+        sector the block was read from.
+
+        Args:
+            address: The block's address. The block must have been read already.
+
+        Returns:
+            The copy, or None if there's none to read.
+
+        Raises:
+            UnreadError: If the mirror's sector for the block, or for its own
+                File Entry, wasn't read, or if the block was read from the
+                mirror as the metadata file's copy wasn't read.
         """
         # A physical partition records each block once.
         partition = address.partition
@@ -433,15 +486,24 @@ class UdfFileSystem:
         address: UdfBlockAddress,
         identifiers: tuple[TagIdentifier, ...],
     ) -> bytes:
-        """Return the block at `address`, which holds one of `identifiers`.
+        """Return the block at `address`, preferring a copy of a kind expected.
 
         In a metadata partition, if the first copy's tag isn't valid, names a
         descriptor not in `identifiers`, or has a bad CRC, the mirror's copy is
         read. If the mirror's tag is valid and in `identifiers`, its copy is
         returned where the first copy's tag can't be used, or where the mirror's
-        names the same descriptor with a good CRC. Raise UnreadError if a sector
-        it needs wasn't read, the other copy's included when the first copy's
-        tag can't be used, or DiscFormatError if the block can't be found.
+        names the same descriptor with a good CRC. In every other case the first
+        copy is returned, which may hold none of `identifiers`, so the caller
+        checks the tag.
+
+        Args:
+            address: The block's address.
+            identifiers: The kinds of descriptor expected in the block.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, the other copy's
+                included when the first copy's tag can't be used.
+            DiscFormatError: If the block can't be found.
         """
         # Read the block. In a metadata partition, `_read_blocks` reads the
         # mirror's copy if the metadata file's sector can't be read. If the copy
@@ -494,10 +556,14 @@ class UdfFileSystem:
     def _read_allocation_extent(self, extent: UdfExtentRecorded) -> bytes:
         """Return the allocation descriptors in an Allocation Extent Descriptor.
 
-        Raise UnreadError if a sector it needs wasn't read, the other copy's
-        included when the first copy's tag isn't valid, or DiscFormatError if
-        the block can't be found, the descriptor isn't valid, or its descriptors
-        run past its extent.
+        Args:
+            extent: The extent the Allocation Extent Descriptor is in.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, the other copy's
+                included when the first copy's tag isn't valid.
+            DiscFormatError: If the block can't be found, the descriptor isn't
+                valid, or its descriptors run past its extent.
         """
         # Read the descriptor, and check it is one.
         address = extent.address
@@ -542,11 +608,20 @@ class UdfFileSystem:
     ) -> tuple[UdfExtentRecorded | UdfExtentUnrecorded, ...]:
         """Return the extents a File Entry's allocation descriptors give.
 
-        `partition` is the File Entry's, and `descriptor_location` says where
-        the File Entry is. Where the list continues in Allocation Extent
-        Descriptors, they're read too. Raise UnreadError if a sector they need
-        wasn't read, or DiscFormatError if they're invalid, lead back to one
-        already read, or are too many.
+        Where the list continues in Allocation Extent Descriptors, they're read
+        too.
+
+        Args:
+            descriptors: The File Entry's allocation descriptors.
+            allocation_type: How they're recorded, as the File Entry's ICB Tag
+                says: short_ads or long_ads.
+            partition: The File Entry's partition.
+            descriptor_location: Where the File Entry is, for messages.
+
+        Raises:
+            UnreadError: If a sector they need wasn't read.
+            DiscFormatError: If they're invalid, lead back to one already read,
+                or are too many.
         """
         # Read each list in turn. Each one it continues in is checked against
         # the limit before it's read, so the loop ends.
@@ -596,7 +671,18 @@ class UdfFileSystem:
         start: int,
         stop: int,
     ) -> bytes:
-        """Return the bytes of an extent from `start` up to `stop`."""
+        """Return the bytes of an extent from `start` up to `stop`.
+
+        Args:
+            extent: The extent.
+            start: Where the bytes start, in bytes from the extent's start.
+            stop: Where they stop, in bytes from the extent's start: more than
+                `start`, and at most the extent's size.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If a block it needs can't be found.
+        """
         # An extent that isn't recorded reads as zeros, and embedded data is
         # already at hand.
         if isinstance(extent, UdfExtentUnrecorded):
@@ -625,13 +711,22 @@ class UdfFileSystem:
     ) -> bytes:
         """Return the mirror's copy of `size_bytes` of a directory's data.
 
-        The range starts at `offset` in the data of the directory `directory`
-        describes. A part of it the mirror doesn't record in a sector of its own
-        keeps the bytes in `directory_data`, as first read. `mirror_blocks`
-        keeps what `_read_mirror_block` gave for each block, a copy or None, or
-        the UnreadError it raised, so each is read once. Raise UnreadError if a
-        sector the range needs wasn't read: the mirror's, or the metadata file's
-        for a block read from the mirror instead.
+        A part of the range the mirror doesn't record in a sector of its own
+        keeps the bytes in `directory_data`, as first read.
+
+        Args:
+            directory: The directory's File Entry.
+            directory_data: The directory's data, as first read.
+            offset: Where the range starts in the data, in bytes.
+            size_bytes: How many bytes the range holds. It must all be in
+                `directory_data`.
+            mirror_blocks: What `_read_mirror_block` gave for each block, a copy
+                or None, or the UnreadError it raised, so each is read once.
+                Blocks read are added to it.
+
+        Raises:
+            UnreadError: If a sector the range needs wasn't read: the mirror's,
+                or the metadata file's for a block read from the mirror instead.
         """
         # Go through the range one piece at a time: the part of it in one block
         # of one extent. Each piece moves at least a byte on, so the loop ends.
@@ -690,13 +785,25 @@ class UdfFileSystem:
     ) -> FidFields | None:
         """Return the mirror's copy of the FID at `offset`, if it's a FID.
 
-        The copy must be `expected_size_bytes` long, or with None, as long as
-        its own fields say. The other arguments are as for `_read_mirror_range`,
-        and the FID's fixed fields must all be in `directory_data`. None if the
-        copy isn't a valid FID of that size, which it isn't where the first copy
-        isn't and the mirror records none of the FID in sectors of its own.
-        Raise UnreadError if a sector it needs wasn't read, as for
-        `_read_mirror_range`.
+        The copy isn't a valid FID where the first copy isn't one and the mirror
+        records none of the FID in sectors of its own.
+
+        Args:
+            directory: The directory's File Entry.
+            directory_data: The directory's data, as first read.
+            offset: Where the FID starts in the data, in bytes. The FID's fixed
+                fields must all be in `directory_data`.
+            expected_size_bytes: How long the copy must be, or None for as long
+                as its own fields say.
+            mirror_blocks: What `_read_mirror_block` gave for each block, as for
+                `_read_mirror_range`.
+
+        Returns:
+            The copy, or None if it isn't a valid FID of that size.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as for
+                `_read_mirror_range`.
         """
         # Find the copy's size from its own fixed fields, as the first copy's
         # may be wrong. If it isn't the size asked for, or runs past the
@@ -739,9 +846,16 @@ class UdfFileSystem:
     ) -> FidFields:
         """Return the FID at `offset`, with the mirror's copy as a fallback.
 
-        `fields` is the FID's first copy. If its CRC is bad, the mirror's copy
-        is read, and if it's a FID of the same size with a good CRC, it's
-        returned instead. The other arguments are as for `_read_mirror_range`.
+        If the first copy's CRC is bad, the mirror's copy is read, and if it's a
+        FID of the same size with a good CRC, it's returned instead.
+
+        Args:
+            directory: The directory's File Entry.
+            directory_data: The directory's data, as first read.
+            offset: Where the FID starts in the data, in bytes.
+            fields: The FID's first copy.
+            mirror_blocks: What `_read_mirror_block` gave for each block, as for
+                `_read_mirror_range`.
         """
         # Keep a FID with a good CRC.
         if not fields.bad_crc:
@@ -771,10 +885,13 @@ class UdfFileSystem:
     def _read_root_address(self) -> UdfBlockAddress:
         """Return where the File Set Descriptor says the root directory is.
 
-        Raise UnreadError if a sector a block searched needs wasn't read, the
-        other copy's included where the first copy's tag isn't valid, or
-        DiscFormatError if there's no File Set Descriptor, or the one found
-        gives no root directory.
+        Raises:
+            UnreadError: If a sector a block searched needs wasn't read, the
+                other copy's included where the first copy's tag isn't valid.
+            DiscFormatError: If a block of the File Set Descriptor's extent
+                can't be found, there's no File Set Descriptor, or the one found
+                gives no root directory or names a partition the volume doesn't
+                have.
         """
         file_set_extent = self.volume.file_set_extent
         start = file_set_extent.address
@@ -825,9 +942,17 @@ class UdfFileSystem:
     def read_file_entry(self, address: UdfBlockAddress) -> UdfFileEntry:
         """Return what the File Entry at `address` says about its file.
 
-        An Extended File Entry is read the same way. Raise UnreadError if a
-        sector it needs wasn't read, or DiscFormatError if there's no valid File
-        Entry there, or a block it needs can't be found.
+        An Extended File Entry is read the same way.
+
+        Args:
+            address: Where the File Entry is.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If there's no valid File Entry there, a block it
+                needs can't be found, its extents don't hold the whole file, or
+                its allocation descriptors aren't valid, lead back to one
+                already read, or are too many.
         """
         # Read the entry's block, and parse the File Entry in it.
         descriptor_location = describe_block(address)
@@ -876,9 +1001,16 @@ class UdfFileSystem:
     ) -> bytes:
         """Return `size_bytes` of a file's data, from `offset` bytes into it.
 
-        Raise ValueError if the range isn't all in the file, UnreadError if a
-        sector it needs wasn't read, or DiscFormatError if a block it needs
-        can't be found.
+        Args:
+            file_entry: The file's File Entry.
+            offset: Where the range starts, in bytes from the start of the file:
+                0 or more.
+            size_bytes: How many bytes to read: 0 or more, with the range all in
+                the file.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If a block it needs can't be found.
         """
         # Check the range is in the file. An empty one needs no extent.
         end = offset + size_bytes
@@ -914,12 +1046,18 @@ class UdfFileSystem:
     ) -> UdfDirectory:
         """Return the files a directory lists, from its File Entry.
 
-        `path` names the directory in messages. An entry that can't be used is
-        skipped, and one that isn't valid, with no valid copy in the mirror,
-        ends the list; each is logged. Raise UnreadError if a sector the
-        directory's data needs wasn't read, the other copy's included where a
-        FID isn't valid, or DiscFormatError if the data is too large, or a block
-        it needs can't be found.
+        An entry that can't be used is skipped, and one that isn't valid, with
+        no valid copy in the mirror, ends the list; each is logged.
+
+        Args:
+            directory: The directory's File Entry.
+            path: The directory's path, for messages.
+
+        Raises:
+            UnreadError: If a sector the directory's data needs wasn't read, the
+                other copy's included where a FID isn't valid.
+            DiscFormatError: If the data is too large, or a block it needs can't
+                be found.
         """
         # Check the directory's data isn't too large to hold, then read it.
         if directory.size_bytes > DIRECTORY_MAX_SIZE_BYTES:
@@ -999,7 +1137,13 @@ def _parse_expected_tag(
 ) -> Tag | None:
     """Return the tag of the descriptor at `address`, if it's one expected.
 
-    None if the tag isn't valid, or names a descriptor not in `identifiers`.
+    Args:
+        descriptor_bytes: The descriptor.
+        address: Where the descriptor is, which its tag must give.
+        identifiers: The descriptors expected.
+
+    Returns:
+        The tag, or None if it isn't valid or names a descriptor not expected.
     """
     tag = parse_tag(descriptor_bytes, tag_location=address.block)
     if tag is None or tag.identifier not in identifiers:

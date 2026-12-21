@@ -28,9 +28,16 @@ _VOLUME_IDENTIFIER_BYTES = slice(40, 72)
 
 
 def read_volume_identifier(source: SectorSource) -> str | None:
-    """Return the volume's name; None if it has no ISO 9660 file system or name.
+    """Return the volume's name, from its ISO 9660 file system.
 
-    Raise UnreadError if the sector it would be in can't be read.
+    Args:
+        source: Where to read the disc's sectors from.
+
+    Returns:
+        The name, or None if the disc has no ISO 9660 file system or name.
+
+    Raises:
+        UnreadError: If the sector the name would be in can't be read.
     """
     # Check the sector holds a Primary Volume Descriptor.
     sector = source.read(lba=_PRIMARY_VOLUME_DESCRIPTOR_LBA, count=1)

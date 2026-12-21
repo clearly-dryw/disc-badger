@@ -53,7 +53,17 @@ _DRIVE_NAME = re.compile(r"^(?:\\\\\.\\)?([A-Za-z]):?\\?$")
 
 
 def normalize_name(name: str) -> str:
-    r"""Turn `D`, `D:`, `D:\`, `d:`, or `\\.\D:` into `D:`."""
+    r"""Turn `D`, `D:`, `D:\`, `d:`, or `\\.\D:` into `D:`.
+
+    Args:
+        name: The drive's name, as a user typed it.
+
+    Returns:
+        The name as a capital letter and a colon, such as `D:`.
+
+    Raises:
+        ValueError: If it isn't a drive letter.
+    """
     stripped = name.strip()
     match = _DRIVE_NAME.match(stripped)
     if match is None:
@@ -63,12 +73,20 @@ def normalize_name(name: str) -> str:
 
 
 def root_path(drive_name: str) -> str:
-    r"""Return the drive's root directory, `D:\`, as GetDriveTypeW takes it."""
+    r"""Return the drive's root directory, `D:\`, as GetDriveTypeW takes it.
+
+    Args:
+        drive_name: The drive's normalized name, such as `D:`.
+    """
     return f"{drive_name}\\"
 
 
 def device_path(drive_name: str) -> str:
-    r"""Return the path to the drive itself, `\\.\D:`, not a file on it."""
+    r"""Return the path to the drive itself, `\\.\D:`, not a file on it.
+
+    Args:
+        drive_name: The drive's normalized name, such as `D:`.
+    """
     return f"\\\\.\\{drive_name}"
 
 
@@ -106,7 +124,11 @@ _DRIVE_TYPE_MEANINGS: dict[int, str] = {
 
 
 def drive_type_reason(drive_type: int) -> DriveConnectReason:
-    """Return why a drive of this type, which isn't optical, can't be used."""
+    """Return why a drive of this type, which isn't optical, can't be used.
+
+    Args:
+        drive_type: The drive's type, as GetDriveTypeW reports it.
+    """
     if drive_type == DriveType.NO_ROOT_DIR:
         return DriveConnectReason.NO_SUCH_DRIVE
     return DriveConnectReason.NOT_OPTICAL
@@ -116,6 +138,9 @@ def drive_type_report(drive_type: int) -> str:
     """Return a drive type and its meaning, as `DriveConnectError` shows it.
 
     For example "Windows drive type 3: fixed drive, such as a hard disk".
+
+    Args:
+        drive_type: The drive's type, as GetDriveTypeW reports it.
     """
     meaning = _DRIVE_TYPE_MEANINGS.get(drive_type, "unrecognized")
     return f"Windows drive type {drive_type}: {meaning}"
@@ -165,17 +190,32 @@ _OS_FAILURE_KINDS: dict[int, OsFailureKind] = {
 
 
 def os_error_report(os_error: int) -> str:
-    """Return what a Windows error code is, such as "Windows error 121"."""
+    """Return what a Windows error code is, such as "Windows error 121".
+
+    Args:
+        os_error: A Windows error code, as `last_error` returns it.
+    """
     return f"Windows error {os_error}"
 
 
 def os_failure_kind(os_error: int) -> OsFailureKind:
-    """Return what a Windows error code from sending a command means."""
+    """Return what a Windows error code from sending a command means.
+
+    Args:
+        os_error: A Windows error code, as `last_error` returns it.
+    """
     return _OS_FAILURE_KINDS.get(os_error, OsFailureKind.UNRECOGNIZED)
 
 
 def connect_reason(os_error: int) -> DriveConnectReason:
-    """Translate a Windows error code from connecting to a drive."""
+    """Translate a Windows error code from connecting to a drive.
+
+    Args:
+        os_error: A Windows error code, as `last_error` returns it.
+
+    Returns:
+        Why the drive couldn't be connected to, the same on every system.
+    """
     if os_error in (ErrorCode.FILE_NOT_FOUND, ErrorCode.PATH_NOT_FOUND):
         return DriveConnectReason.NO_SUCH_DRIVE
     if os_error == ErrorCode.INVALID_FUNCTION:
@@ -275,7 +315,11 @@ type DataBuffer = ctypes.Array[ctypes.c_char]
 def data_buffer_for(command: DriveCommand) -> DataBuffer | None:
     """Return a page-aligned buffer for the data `command` receives.
 
-    None when it receives none.
+    Args:
+        command: The command to make the buffer for.
+
+    Returns:
+        The buffer, or None when the command receives no data.
     """
     size_bytes = command.data_in_size_bytes
     if size_bytes == 0:
@@ -293,7 +337,10 @@ def pass_through_buffer_for(
 ) -> ScsiPassThroughBuffer:
     """Return the buffer that sends `command`, receiving into `data_buffer`.
 
-    `data_buffer` is None for a command that receives no data.
+    Args:
+        command: The command to send.
+        data_buffer: The buffer for the data the command receives, or None for a
+            command that receives none.
     """
     # Describe the command: its CDB, the room for sense data, and the timeout.
     cdb = command.cdb
@@ -323,8 +370,12 @@ def command_result(
 ) -> CommandResult:
     """Return what came back from sending `pass_through_buffer`.
 
-    `os_error` is Windows' error code when it couldn't deliver the command,
-    otherwise None.
+    Args:
+        pass_through_buffer: The buffer that was sent, which Windows filled in.
+        data_buffer: The buffer the drive wrote its data into, or None for a
+            command that receives none.
+        os_error: Windows' error code when it couldn't deliver the command, or
+            None if it did.
     """
     # Report a failed call as an OS error. A command the drive rejected is still
     # delivered, with a bad status.
@@ -498,7 +549,12 @@ def _descriptor_text(
     raw: bytes,
     offset: int,
 ) -> str | None:
-    """Return the text a descriptor's offset points to, or None if none."""
+    """Return the text a descriptor's offset points to, or None if none.
+
+    Args:
+        raw: The descriptor's bytes, as Windows returned them.
+        offset: Where the text starts, from the start of the descriptor.
+    """
     # 0 means no text, and any other offset inside the fields themselves can't
     # be text either; an offset past what Windows returned can't be read.
     if offset < _DESCRIPTOR_TEXT_START or offset >= len(raw):
@@ -511,7 +567,12 @@ def _descriptor_field(
     raw: bytes,
     field: str,
 ) -> int:
-    """Return one 4-byte field of a descriptor, read from its bytes."""
+    """Return one 4-byte field of a descriptor, read from its bytes.
+
+    Args:
+        raw: The descriptor's bytes, as Windows returned them.
+        field: The field's name in `StorageDeviceDescriptor`.
+    """
     offset: int = getattr(StorageDeviceDescriptor, field).offset
     return int.from_bytes(raw[offset : offset + 4], byteorder="little")
 
@@ -521,6 +582,10 @@ def bus_type_report(bus_type: int) -> str:
 
     A type Microsoft's list doesn't give reads "Windows bus type 21:
     unrecognized".
+
+    Args:
+        bus_type: How Windows reports the drive's connection, as a
+            STORAGE_BUS_TYPE.
     """
     meaning = _BUS_TYPE_MEANINGS.get(bus_type)
     if meaning is None:
@@ -531,7 +596,11 @@ def bus_type_report(bus_type: int) -> str:
 def parse_drive_description(raw: bytes) -> DriveDescription:
     """Return the description in a STORAGE_DEVICE_DESCRIPTOR's bytes.
 
-    Raise DriveDescriptionError if there are too few to read.
+    Args:
+        raw: The descriptor's bytes, as Windows returned them.
+
+    Raises:
+        DriveDescriptionError: If there are too few to read.
     """
     # Check there's enough to read.
     if len(raw) < _DESCRIPTOR_READ_SIZE_BYTES:
@@ -575,7 +644,9 @@ In C it's pointer-sized (HANDLE), but only Windows knows what it refers to.
 class TransportWindowsC(Protocol):
     """The calls into Windows that `TransportWindows` makes.
 
-    `transport_windows_c` follows it on Windows; tests use a fake.
+    `transport_windows_c` follows it on Windows; tests use a fake. Each call
+    reports failure by what it returns, as its Windows function does, rather
+    than raising: `TransportWindows` decides what each failure means.
     """
 
     def get_logical_drives(self) -> int:
@@ -583,7 +654,11 @@ class TransportWindowsC(Protocol):
         ...
 
     def get_drive_type(self, root_path_name: str) -> int:
-        """Return what kind of drive a root directory is on."""
+        """Return what kind of drive a root directory is on.
+
+        Args:
+            root_path_name: The root directory, as `root_path` returns it.
+        """
         ...
 
     def create_file(
@@ -593,7 +668,15 @@ class TransportWindowsC(Protocol):
         share_mode: int,
         creation_disposition: int,
     ) -> Handle | None:
-        """Return a handle to a file or device, or None if Windows refused."""
+        """Return a handle to a file or device, or None if Windows refused.
+
+        Args:
+            file_name: The path to the file or device.
+            desired_access: The access asked for, CreateFileW's dwDesiredAccess.
+            share_mode: What other handles may do, CreateFileW's dwShareMode.
+            creation_disposition: What to do if the file exists or doesn't,
+                CreateFileW's dwCreationDisposition.
+        """
         ...
 
     def device_io_control(
@@ -605,12 +688,26 @@ class TransportWindowsC(Protocol):
     ) -> int | None:
         """Send a request to a device, which answers in `out_buffer`.
 
-        Return how many bytes Windows wrote to it, or None if Windows refused.
+        Args:
+            device_handle: A handle to the device.
+            io_control_code: The control code naming the request.
+            in_buffer: The request.
+            out_buffer: Room for the answer.
+
+        Returns:
+            How many bytes Windows wrote to `out_buffer`, or None if it refused.
         """
         ...
 
     def close_handle(self, device_handle: Handle) -> bool:
-        """Close a handle; return whether Windows closed it."""
+        """Close a handle.
+
+        Args:
+            device_handle: The handle to close.
+
+        Returns:
+            Whether Windows closed it.
+        """
         ...
 
     def last_error(self) -> int:
@@ -619,14 +716,28 @@ class TransportWindowsC(Protocol):
 
 
 class TransportWindows(Transport):
-    """One optical drive connected for SCSI pass-through, e.g. `D:`."""
+    """One optical drive connected for SCSI pass-through, e.g. `D:`.
+
+    Attributes:
+        drive_name: The drive's normalized name, such as `D:`.
+    """
 
     def __init__(
         self,
         drive_name: str,
         c_calls: TransportWindowsC,
     ) -> None:
-        """Connect to a drive through `c_calls`, or raise DriveConnectError."""
+        """Connect to a drive through `c_calls`.
+
+        Args:
+            drive_name: The drive's name, as `normalize_name` returns it.
+            c_calls: The calls into Windows: `transport_windows_c`, or a fake in
+                tests.
+
+        Raises:
+            DriveConnectError: If the letter isn't an optical drive, or Windows
+                refuses the connection.
+        """
         # Check that the letter belongs to an optical drive.
         check_optical_drive(drive_name=drive_name, c_calls=c_calls)
         self.drive_name = drive_name
@@ -659,7 +770,16 @@ class TransportWindows(Transport):
 
     @override
     def send(self, command: DriveCommand) -> CommandResult:
-        """Send one command, and return what came back."""
+        """Send one command, and return what came back.
+
+        Call it only before `disconnect`.
+
+        Args:
+            command: The command to send.
+
+        Returns:
+            The drive's answer, or why there was none.
+        """
         # Refuse once disconnected.
         if self._device_handle is None:
             raise RuntimeError(f"{self.drive_name} is disconnected")
@@ -699,7 +819,13 @@ def check_optical_drive(
 ) -> None:
     """Refuse a name that isn't normalized, or a letter that isn't optical.
 
-    Raise ValueError for the name, a bug in the caller, or DriveConnectError.
+    Args:
+        drive_name: The drive's name, as `normalize_name` returns it.
+        c_calls: The calls into Windows.
+
+    Raises:
+        ValueError: If the name isn't normalized, a bug in the caller.
+        DriveConnectError: If the letter isn't an optical drive.
     """
     # The name goes into a device path, so accept only a normalized drive
     # letter, which is all the drive layer passes.
@@ -722,7 +848,12 @@ def refused_error(
     drive_name: str,
     c_calls: TransportWindowsC,
 ) -> DriveConnectError:
-    """Return the error for a call about the drive that Windows refused."""
+    """Return the error for a call about the drive that Windows refused.
+
+    Args:
+        drive_name: The drive's normalized name, such as `D:`.
+        c_calls: The calls into Windows, whose last error says why it refused.
+    """
     os_error = c_calls.last_error()
     return DriveConnectError(
         drive_name=drive_name,
@@ -740,7 +871,11 @@ def refused_error(
 def optical_drive_names(c_calls: TransportWindowsC) -> list[str]:
     """Return the letters Windows lists as optical drives, such as `D:`.
 
-    Raise DriveListError if Windows can't say which letters are in use.
+    Args:
+        c_calls: The calls into Windows.
+
+    Raises:
+        DriveListError: If Windows can't say which letters are in use.
     """
     # Ask which letters are in use. Windows always has one in use, for its own
     # drive, so 0 means the call failed.
@@ -770,7 +905,12 @@ def describe_drive(
 ) -> DriveDescription:
     """Return what Windows knows about an optical drive, sending it nothing.
 
-    Raise DriveConnectError if the drive can't be described.
+    Args:
+        drive_name: The drive's name, as `normalize_name` returns it.
+        c_calls: The calls into Windows.
+
+    Raises:
+        DriveConnectError: If the drive can't be described.
     """
     # Check that the letter belongs to an optical drive.
     check_optical_drive(drive_name=drive_name, c_calls=c_calls)

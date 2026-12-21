@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The text check: each convention, and a run over files."""
-
 import pathlib
 
 import pytest
@@ -8,9 +6,16 @@ import pytest
 from exit_code import ExitCode
 from tools import check_text
 
+# What the Args check reports, restated to catch a wrong one.
+NO_ARGS = "list every argument in an Args section"
+
 
 def words(length: int) -> str:
-    """Return words separated by spaces, `length` characters long."""
+    """Return words separated by spaces, `length` characters long.
+
+    Args:
+        length: How long the text is, in characters.
+    """
     text = " ".join(["word"] * (length // 5 + 1))
     return text[:length].rstrip() + "x" * (length - len(text[:length].rstrip()))
 
@@ -19,7 +24,12 @@ def comment(
     length: int,
     indent: str = "",
 ) -> str:
-    """Return a comment line, `length` characters long in all."""
+    """Return a comment line, `length` characters long in all.
+
+    Args:
+        length: How long the line is, in characters, indentation included.
+        indent: The spaces before the `#`.
+    """
     return indent + "# " + words(length - len(indent) - 2)
 
 
@@ -261,6 +271,411 @@ def test_text_after_a_double_colon_is_left_as_laid_out() -> None:
     assert check_text.early_breaks(check_text.regions_python(source)) == []
 
 
+def test_section_entries_each_end_their_own_line() -> None:
+    source = (
+        "def f(a: int, b: int) -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Args:\n"
+        "        a: One.\n"
+        "        b: Two.\n"
+        "\n"
+        "    Raises:\n"
+        "        ValueError: If a is 0.\n"
+        "        KeyError: If b is 0.\n"
+        '    """\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == []
+
+
+def test_a_section_entry_may_start_on_the_next_line() -> None:
+    source = (
+        "def f(a: int) -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Args:\n"
+        "        a:\n"
+        "            One.\n"
+        '    """\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == []
+
+
+def test_a_dotted_name_may_stand_alone_in_raises() -> None:
+    source = (
+        "def f() -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Raises:\n"
+        "        tokenize.TokenError:\n"
+        "            If the file isn't valid Python.\n"
+        '    """\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == []
+
+
+def test_a_heading_in_a_comment_is_prose() -> None:
+    source = "# Short.\n# Returns:\n"
+    assert check_text.early_breaks(check_text.regions_python(source)) == [1]
+
+
+def test_a_section_entry_continuing_early_is_found() -> None:
+    source = (
+        "def f(a: int) -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Args:\n"
+        "        a: One.\n"
+        "            Continued.\n"
+        '    """\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+
+
+def test_a_returns_paragraph_ending_early_is_found() -> None:
+    source = (
+        "def f() -> int:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Returns:\n"
+        "        One.\n"
+        "        Continued.\n"
+        '    """\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+
+
+def test_text_after_a_section_is_a_paragraph_again() -> None:
+    source = (
+        '"""Summary.\n'
+        "\n"
+        "Attributes:\n"
+        "    a: One.\n"
+        "Some words.\n"
+        "More words.\n"
+        '"""\n'
+    )
+    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+
+
+def test_a_one_line_returns_passes() -> None:
+    source = (
+        "def f() -> int:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Returns:\n"
+        "        The count, as `x: y` gives it.\n"
+        '    """\n'
+    )
+    assert check_text.long_returns(source) == []
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        "    Returns:\n        One line.\n        And another.\n",
+        "    Returns:\n        For example: one.\n",
+        "    Yields:\n        One line.\n        And another.\n",
+        "    Yields:\n        For example: one.\n",
+    ],
+)
+def test_a_long_returns_or_one_with_a_colon_is_found(section: str) -> None:
+    source = f'def f() -> int:\n    """Summary.\n\n{section}    """\n'
+    assert check_text.long_returns(source) == [2]
+
+
+def test_colons_in_the_sections_after_returns_dont_count() -> None:
+    source = (
+        "def f() -> int:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Returns:\n"
+        "        The count.\n"
+        "\n"
+        "    Raises:\n"
+        "        ValueError: If it's 0.\n"
+        '    """\n'
+    )
+    assert check_text.long_returns(source) == []
+
+
+def test_a_long_returns_is_found_in_a_method() -> None:
+    source = (
+        "class A:\n"
+        "    def f(self) -> int:\n"
+        '        """\n'
+        "        Summary.\n"
+        "\n"
+        "        Returns:\n"
+        "            One line.\n"
+        "\n"
+        "            And another.\n"
+        '        """\n'
+    )
+    assert check_text.long_returns(source) == [3]
+
+
+def test_a_documented_function_with_arguments_needs_args() -> None:
+    source = (
+        "def f(a: int) -> None:\n"
+        '    """Summary."""\n'
+        "def g(a: int) -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Args:\n"
+        "        a: One.\n"
+        '    """\n'
+        "def h(a: int) -> None:\n"
+        "    pass\n"
+    )
+    assert check_text.args_problems(source) == [(2, NO_ARGS)]
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    ["self", "cls", "_", "_unused"],
+)
+def test_some_parameters_need_no_args(parameters: str) -> None:
+    source = f'def f({parameters}) -> None:\n    """Summary."""\n'
+    assert check_text.args_problems(source) == []
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        "*args: int",
+        "**kwargs: int",
+        "a: int, /",
+        "*, a: int",
+        "self, a: int",
+    ],
+)
+def test_every_kind_of_parameter_needs_args(parameters: str) -> None:
+    source = f'def f({parameters}) -> None:\n    """Summary."""\n'
+    assert check_text.args_problems(source) == [(2, NO_ARGS)]
+
+
+def test_nested_and_async_functions_need_args() -> None:
+    source = (
+        "def f() -> None:\n"
+        '    """Summary."""\n'
+        "    async def g(a: int) -> None:\n"
+        '        """Summary."""\n'
+    )
+    assert check_text.args_problems(source) == [(4, NO_ARGS)]
+
+
+def test_an_args_entry_that_isnt_an_argument_is_found() -> None:
+    source = (
+        "def f(a: int, *rest: int) -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Args:\n"
+        "        a: One.\n"
+        "        *rest: The others.\n"
+        "        gone: Two.\n"
+        '    """\n'
+    )
+    assert check_text.args_problems(source) == [
+        (2, "the Args section lists gone, not an argument"),
+    ]
+
+
+def test_a_value_returned_needs_returns() -> None:
+    source = (
+        "def f() -> int:\n"
+        '    """Count the things."""\n'
+        "def g() -> int:\n"
+        '    """Return the count."""\n'
+        "def h() -> Iterator[int]:\n"
+        '    """Yield each count."""\n'
+        "def i() -> int:\n"
+        '    """Count the things.\n'
+        "\n"
+        "    Returns:\n"
+        "        The count.\n"
+        '    """\n'
+        "def j() -> Iterator[int]:\n"
+        '    """Count the things.\n'
+        "\n"
+        "    Yields:\n"
+        "        Each count.\n"
+        '    """\n'
+        "def k() -> int:\n"
+        "    return 1\n"
+        "async def m() -> tuple[None, int]:\n"
+        '    """Count the things."""\n'
+        'def n() -> "int":\n'
+        '    """"""\n'
+    )
+    assert check_text.missing_returns(source) == [2, 22, 24]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "def f() -> None:",
+        "def f():",
+        "def f() -> NoReturn:",
+        "def f() -> typing.Never:",
+        "def f() -> Iterator[None]:",
+        "def f() -> Generator[None, None, None]:",
+        "@property\ndef f(self) -> int:",
+        "@functools.cached_property\ndef f(self) -> int:",
+        "@f.setter\ndef f(self, value: int) -> int:",
+        "@f.deleter\ndef f(self) -> int:",
+        "@cached_property\ndef f(self) -> int:",
+        'def f() -> "None":',
+        "async def f() -> AsyncIterator[None]:",
+    ],
+)
+def test_some_functions_need_no_returns(definition: str) -> None:
+    source = f'{definition}\n    """Count the things."""\n'
+    assert check_text.missing_returns(source) == []
+
+
+def test_each_public_attribute_is_listed() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Attributes:\n"
+        "        declared: One.\n"
+        "        assigned: Two.\n"
+        '    """\n'
+        "    declared: int\n"
+        "    _private: int\n"
+        "    CONSTANT = 1\n"
+        "    def __init__(self) -> None:\n"
+        "        self.assigned = 2\n"
+        "        self._hidden = 3\n"
+    )
+    assert check_text.attribute_problems(source) == []
+
+
+def test_a_missing_or_wrong_attribute_is_found() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Attributes:\n"
+        "        gone: One.\n"
+        '    """\n'
+        "    def __init__(self) -> None:\n"
+        "        self.assigned = 2\n"
+    )
+    assert check_text.attribute_problems(source) == [
+        (2, "list the attribute assigned in an Attributes section"),
+        (2, "the Attributes section lists gone, not an attribute"),
+    ]
+
+
+def test_every_kind_of_assignment_to_self_counts() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary."""\n'
+        "    declared: int\n"
+        "    def __init__(self) -> None:\n"
+        "        self.declared = 1\n"
+        "        self.typed: int = 1\n"
+        "        self.first, (self.second, *self.rest) = 1, (2, 3)\n"
+        "        self.chained = self.chain = 1\n"
+        "    def other(self) -> None:\n"
+        "        if True:\n"
+        "            for self.looped in []:\n"
+        "                pass\n"
+        "        with open() as self.handle:\n"
+        "            pass\n"
+    )
+    names = [
+        "declared",
+        "typed",
+        "first",
+        "second",
+        "rest",
+        "chained",
+        "chain",
+        "looped",
+        "handle",
+    ]
+    assert check_text.attribute_problems(source) == sorted(
+        (2, f"list the attribute {name} in an Attributes section")
+        for name in names
+    )
+
+
+def test_a_class_defined_in_a_method_keeps_its_attributes() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary."""\n'
+        "    def __init__(self) -> None:\n"
+        "        class B:\n"
+        '            """Summary."""\n'
+        "            def __init__(self) -> None:\n"
+        "                self.inner = 1\n"
+    )
+    assert check_text.attribute_problems(source) == [
+        (5, "list the attribute inner in an Attributes section"),
+    ]
+
+
+def test_a_class_without_a_docstring_isnt_checked() -> None:
+    source = (
+        "class A:\n    def __init__(self) -> None:\n        self.assigned = 1\n"
+    )
+    assert check_text.attribute_problems(source) == []
+
+
+def test_an_attributes_docstring_is_found() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary."""\n'
+        "    declared: int\n"
+        '    """One."""\n'
+        "    CONSTANT = 1\n"
+        '    """A constant."""\n'
+        "    def __init__(self) -> None:\n"
+        "        self.assigned = 2\n"
+        '        """Two."""\n'
+        "LIMIT = 3\n"
+        '"""A constant."""\n'
+    )
+    assert check_text.attribute_docstrings(source) == [4, 9]
+
+
+def test_a_nested_attributes_docstring_is_found() -> None:
+    source = (
+        "class A:\n"
+        '    """Summary."""\n'
+        "    def __init__(self) -> None:\n"
+        "        if True:\n"
+        "            self.assigned: int = 1\n"
+        '            """One."""\n'
+        "        else:\n"
+        "            self.assigned += 1\n"
+        '            """Two."""\n'
+        "LIMIT: int = 3\n"
+        '"""A constant."""\n'
+        "ABSOLUTE = lambda value: value if value else -value\n"
+        "try:\n"
+        "    self.tried = 1\n"
+        '    """Three."""\n'
+        "except OSError:\n"
+        "    self.caught = 1\n"
+        '    """Four."""\n'
+        "match value:\n"
+        "    case _:\n"
+        "        self.matched = 1\n"
+        '        """Five."""\n'
+        "while False:\n"
+        "    pass\n"
+        "else:\n"
+        "    self.after = 1\n"
+        '    """Six."""\n'
+    )
+    assert check_text.attribute_docstrings(source) == [6, 9, 15, 18, 22, 27]
+
+
 def test_filled_config_comments_pass() -> None:
     source = f"{comment(78)}\n# end\nkey: value\n"
     assert check_text.early_breaks(check_text.regions_config(source)) == []
@@ -356,6 +771,37 @@ def test_a_run_reports_each_early_line(
     assert "bad.py:1:" in out
     assert "good.py" not in out
     assert check_text.main([str(good)]) == ExitCode.OK
+
+
+def test_a_run_reports_each_kind_of_docstring_problem(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = (
+        "def f(a: int) -> int:\n"
+        '    """Count the things."""\n'
+        "def g() -> None:\n"
+        '    """Summary.\n'
+        "\n"
+        "    Returns:\n"
+        "        One line.\n"
+        "        And another.\n"
+        '    """\n'
+        "class A:\n"
+        '    """Summary."""\n'
+        "    declared: int\n"
+        '    """One."""\n'
+    )
+    path = tmp_path / "bad.py"
+    _ = path.write_text(source, encoding="utf-8")
+    assert check_text.main([str(path)]) == ExitCode.PROBLEMS
+    out = capsys.readouterr().out
+    # The messages are restated, to catch a wrong one.
+    assert f"bad.py:2: {NO_ARGS}" in out
+    assert 'bad.py:2: start the summary with "Return" or "Yield"' in out
+    assert "bad.py:4: keep Returns and Yields to one line" in out
+    assert "bad.py:11: list the attribute declared" in out
+    assert "bad.py:13: describe this attribute" in out
 
 
 def test_a_byte_order_mark_is_reported_and_the_rest_still_checked(

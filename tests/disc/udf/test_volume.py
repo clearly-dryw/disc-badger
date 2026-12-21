@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The UDF volume, read from its Volume Descriptor Sequences."""
 
 import logging
 
@@ -189,8 +188,10 @@ def logical_volume_sectors(
 ) -> dict[int, bytes]:
     """Return a volume whose two Logical Volume Descriptors are both these.
 
-    The map table's length is the maps' unless `map_table_size_bytes` says
-    otherwise.
+    Args:
+        block_size_bytes: The volume's Logical Block Size.
+        partition_maps: The descriptors' partition maps, in order.
+        map_table_size_bytes: The map table's length, or None for the maps' own.
     """
     sectors = udf_sectors()
     for lba in (MAIN_LOGICAL_LBA, RESERVE_LOGICAL_LBA):

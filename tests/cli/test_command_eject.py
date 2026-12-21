@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`disc-badger eject`: messages and exit codes."""
 
 import argparse
 import sys
@@ -31,7 +30,11 @@ from tests.fakes import (
 
 @pytest.fixture(autouse=True)
 def on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run as if on Windows: these tests use Windows drive names."""
+    """Run as if on Windows: these tests use Windows drive names.
+
+    Args:
+        monkeypatch: The test's monkeypatch, which undoes the change after it.
+    """
     pretend_windows(monkeypatch)
 
 
@@ -89,7 +92,11 @@ def test_eject_undelivered(capsys: pytest.CaptureFixture[str]) -> None:
 def _connecting_through(
     c_calls: TransportWindowsCFake,
 ) -> Callable[[str], Drive]:
-    """Return a way to connect through the Windows transport and `c_calls`."""
+    """Return a way to connect through the Windows transport and `c_calls`.
+
+    Args:
+        c_calls: The fake calls into C the transport makes.
+    """
 
     def connect_drive(drive_name: str) -> Drive:
         return Drive(TransportWindows(drive_name=drive_name, c_calls=c_calls))
@@ -175,7 +182,15 @@ def _eject_device_answering(
     inquiry_answer: CommandResult,
     capsys: pytest.CaptureFixture[str],
 ) -> str:
-    """Eject a device that answers INQUIRY so; return what was printed."""
+    """Eject a device that answers INQUIRY so.
+
+    Args:
+        inquiry_answer: What the device answers INQUIRY with.
+        capsys: The test's captured output.
+
+    Returns:
+        What was printed to stderr.
+    """
     fake = TransportFake(inquiry_answer=inquiry_answer)
     exit_code = eject(drive_name="D:", connect_drive=lambda _: Drive(fake))
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE

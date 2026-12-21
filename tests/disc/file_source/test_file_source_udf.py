@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`FileSourceUdf`: the files in a disc's UDF file system."""
 
 import pytest
 
@@ -37,7 +36,11 @@ SYMBOLIC_LINK_FILE_TYPE = 12
 
 
 def make_file_source(source: SectorSourceFake) -> FileSourceUdf:
-    """Return a file source over the UDF volume in `source`."""
+    """Return a file source over the UDF volume in `source`.
+
+    Args:
+        source: The sectors holding the UDF volume.
+    """
     return FileSourceUdf(UdfFileSystem(source))
 
 

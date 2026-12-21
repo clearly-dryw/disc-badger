@@ -17,16 +17,20 @@ _EXTENT_SIZE_BYTES = 8
 
 @dataclass(frozen=True)
 class Extent:
-    """A run of sectors: where it starts, and how many bytes it holds."""
+    """A run of sectors: where it starts, and how many bytes it holds.
+
+    Attributes:
+        lba: The first sector.
+        size_bytes: How many bytes it holds, which may end partway through a
+            sector.
+    """
 
     lba: int
-    """The first sector."""
     size_bytes: int
-    """How many bytes it holds, which may end partway through a sector."""
 
     @property
     def sector_count(self) -> int:
-        """Return how many whole sectors it holds."""
+        """How many whole sectors it holds."""
         return self.size_bytes // SECTOR_SIZE_BYTES
 
 
@@ -34,7 +38,12 @@ def parse_extent(
     descriptor_bytes: bytes,
     offset: int,
 ) -> Extent:
-    """Return the extent_ad at `offset` in a descriptor."""
+    """Return the extent_ad at `offset` in a descriptor.
+
+    Args:
+        descriptor_bytes: The descriptor.
+        offset: Where the extent_ad starts in it, in bytes.
+    """
     extent_bytes = descriptor_bytes[offset : offset + _EXTENT_SIZE_BYTES]
     return Extent(
         lba=parse_uint(extent_bytes[_EXTENT_LOCATION_BYTES]),

@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`disc-badger drives`: what it lists, and exit codes."""
 
 import argparse
 import sys
@@ -24,7 +23,17 @@ FAKE_DESCRIPTION = DriveDescription(
 
 
 def _describe(drive_name: str) -> DriveDescription:
-    """Describe a fake drive; `F:` refuses, and `G:` gives no text."""
+    """Describe a fake drive; `G:` gives no text.
+
+    Args:
+        drive_name: The drive's name.
+
+    Returns:
+        What the system knows about the drive.
+
+    Raises:
+        DriveConnectError: If the drive is `F:`.
+    """
     if drive_name == "F:":
         raise DriveConnectError(
             drive_name=drive_name,
@@ -43,7 +52,14 @@ def _describe(drive_name: str) -> DriveDescription:
 
 
 def _drives(drive_names: list[str]) -> ExitCode:
-    """Run `drives` as if the system listed these drives."""
+    """Run `drives` as if the system listed these drives.
+
+    Args:
+        drive_names: The names of the drives the system lists.
+
+    Returns:
+        How the command ended.
+    """
     command = CommandDrives(
         find_drive_names=lambda: drive_names,
         describe_drive=_describe,

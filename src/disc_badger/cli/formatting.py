@@ -32,6 +32,14 @@ class HelpFormatter(argparse.HelpFormatter):
 
         argparse would list every option in the usage line; ours lists the
         positional arguments and sums the options up as `[options]`.
+
+        Args:
+            usage: The usage line, or None to build it from `actions`.
+            actions: Every argument and option the parser takes.
+            groups: The parser's mutually exclusive groups, passed on to
+                argparse.
+            prefix: What goes before the usage line, or None for argparse's
+                `usage: `.
         """
         actions = list(actions)  # it may be a one-pass iterator
         if usage is None:
@@ -48,7 +56,11 @@ class HelpFormatter(argparse.HelpFormatter):
 
     @override
     def start_section(self, heading: str | None) -> None:
-        """Rename argparse's "positional arguments" heading."""
+        """Rename argparse's "positional arguments" heading.
+
+        Args:
+            heading: The section's heading, or None if it has none.
+        """
         if heading == "positional arguments":
             heading = "arguments"
         super().start_section(heading)
@@ -73,14 +85,25 @@ class HelpFormatter(argparse.HelpFormatter):
         return f"<{action.dest}>"
 
     def _usage_name(self, action: argparse.Action) -> str:
-        """Return how an argument appears in the usage line: `<drive>`."""
+        """Return how an argument appears in the usage line: `<drive>`.
+
+        Args:
+            action: The argument.
+        """
         if isinstance(action.metavar, str):
             return action.metavar
         return self._get_default_metavar_for_positional(action)
 
 
 def _outdent_command(line: str) -> str:
-    """Move a command's name 2 columns left, keeping its help where it was."""
+    """Move a command's name 2 columns left, keeping its help where it was.
+
+    Args:
+        line: One line of argparse's list of commands.
+
+    Returns:
+        The line with the command's name moved, or as it is if it has none.
+    """
     if not line.startswith("    ") or line.startswith("     "):
         return line  # a wrapped help line, already at the help column
     name, gap, rest = line[4:].partition("  ")
@@ -104,7 +127,14 @@ class ArgumentParser(argparse.ArgumentParser):
 
     @override
     def error(self, message: str) -> NoReturn:
-        """Print a usage error in Disc Badger's style, then exit."""
+        """Print a usage error in Disc Badger's style, then exit.
+
+        Args:
+            message: What argparse says is wrong.
+
+        Raises:
+            SystemExit: Always, to exit with `ExitCode.USAGE`.
+        """
         # write returns how many characters it wrote, which isn't needed.
         _ = sys.stderr.write(f"Error: {_plain(message)}\n\n")
         _ = sys.stderr.write(self.format_usage())
@@ -119,7 +149,14 @@ _UNKNOWN_COMMAND = re.compile(r"^argument <command>: invalid choice: '([^']*)'")
 
 
 def _plain(message: str) -> str:
-    """Reword argparse's error message where we know a better form."""
+    """Reword argparse's error message where we know a better form.
+
+    Args:
+        message: The error message argparse gives.
+
+    Returns:
+        The message, ending in a full stop.
+    """
     if message.startswith(_REQUIRED):
         names = message.removeprefix(_REQUIRED).split(", ")
         message = "missing " + ", ".join(_placeholder(name) for name in names)
@@ -129,7 +166,14 @@ def _plain(message: str) -> str:
 
 
 def _placeholder(name: str) -> str:
-    """Turn `drive` into `<drive>`; leave options and placeholders."""
+    """Turn `drive` into `<drive>`; leave options and placeholders.
+
+    Args:
+        name: An argument's name, as argparse's error message gives it.
+
+    Returns:
+        The placeholder, or `name` as it is for an option or a placeholder.
+    """
     if name.startswith(("-", "<")):
         return name
     return f"<{name}>"

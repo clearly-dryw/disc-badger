@@ -12,6 +12,12 @@ class SectorSourceFake(SectorSource):
 
     A sector missing from `sectors` reads as zeros, unless it's in `unread`; a
     shorter one is padded with zeros. Every read is recorded in `reads`.
+
+    Attributes:
+        sector_count: How many sectors the disc has.
+        sectors: Each sector's data, by its address.
+        unread: The addresses of the sectors that weren't read.
+        reads: Each read's address and count, in order.
     """
 
     def __init__(
@@ -20,6 +26,14 @@ class SectorSourceFake(SectorSource):
         sectors: Mapping[int, bytes] | None = None,
         unread: Iterable[int] = (),
     ) -> None:
+        """Hold the sectors.
+
+        Args:
+            sector_count: How many sectors the disc has.
+            sectors: Each sector's data, by its address, each at most 2,048
+                bytes, or None for none.
+            unread: The addresses of the sectors that weren't read.
+        """
         self.sector_count = sector_count
         self.sectors = dict(sectors or {})
         self.unread = set(unread)

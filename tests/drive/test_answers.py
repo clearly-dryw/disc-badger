@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The data in drives' answers to commands, read from untrusted bytes."""
 
 import hashlib
 
@@ -22,6 +21,9 @@ def _fuzz_answer(case: int) -> bytes:
     """Return the pseudo-random READ CAPACITY answer for one fuzzing case.
 
     Every other case has the right sector size, so the address is read too.
+
+    Args:
+        case: The case's number, which picks its answer.
     """
     seed = case.to_bytes(length=4, byteorder="big")
     size_digest = hashlib.shake_256(b"size" + seed).digest(1)

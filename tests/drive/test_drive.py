@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A connected drive: checking it, ejecting, disconnecting, drive names."""
 
 import sys
 
@@ -39,7 +38,14 @@ from tests.fakes import (
 
 
 def _refused_device(inquiry_answer: CommandResult) -> DriveConnectError:
-    """Make a Drive whose device answers INQUIRY so; return the error raised."""
+    """Make a Drive whose device answers INQUIRY so, which raises.
+
+    Args:
+        inquiry_answer: The device's answer to INQUIRY.
+
+    Returns:
+        The error `Drive` raised.
+    """
     fake = TransportFake(inquiry_answer=inquiry_answer)
     with pytest.raises(DriveConnectError) as error_info:
         # It raises, so there is no result to use.

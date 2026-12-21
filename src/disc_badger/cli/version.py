@@ -16,6 +16,9 @@ def build_details(build_info: dict[str, Any]) -> str:
     """Return the commit, and whether it had uncommitted changes.
 
     Empty for a release, which its version alone identifies.
+
+    Args:
+        build_info: The build's details, as `tools/hatch_build.py` writes them.
     """
     if build_info["release"]:
         return ""

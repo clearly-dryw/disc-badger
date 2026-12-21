@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""`main()`: every command is registered and dispatched to."""
 
 import argparse
 import pathlib

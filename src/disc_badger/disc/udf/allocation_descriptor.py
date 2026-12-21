@@ -57,37 +57,46 @@ class UdfExtentRecorded:
     """A run of blocks recorded in a partition.
 
     It holds part of a file's data, or a sequence of descriptors.
+
+    Attributes:
+        address: Where its first block is.
+        size_bytes: How many bytes it holds, which may end partway through a
+            block.
     """
 
     address: UdfBlockAddress
-    """Where its first block is."""
     size_bytes: int
-    """How many bytes it holds, which may end partway through a block."""
 
     @property
     def block_count(self) -> int:
-        """Return how many blocks it uses, the last perhaps only in part."""
+        """How many blocks it uses, the last perhaps only in part."""
         return math.ceil(self.size_bytes / BLOCK_SIZE_BYTES)
 
 
 @dataclass(frozen=True)
 class UdfExtentUnrecorded:
-    """Part of a file's data that isn't recorded, which reads as zeros."""
+    """Part of a file's data that isn't recorded, which reads as zeros.
+
+    Attributes:
+        size_bytes: How many bytes it holds.
+    """
 
     size_bytes: int
-    """How many bytes it holds."""
 
 
 @dataclass(frozen=True)
 class UdfExtentEmbedded:
-    """A file's data recorded in its File Entry, in place of extents."""
+    """A file's data recorded in its File Entry, in place of extents.
+
+    Attributes:
+        data: The data, which may run on past the file's end.
+    """
 
     data: bytes
-    """The data, which may run on past the file's end."""
 
     @property
     def size_bytes(self) -> int:
-        """Return how many bytes it holds."""
+        """How many bytes it holds."""
         return len(self.data)
 
 
@@ -98,15 +107,16 @@ read."""
 
 @dataclass(frozen=True)
 class AllocationDescriptors:
-    """The extents one list of allocation descriptors gives."""
+    """The extents one list of allocation descriptors gives.
+
+    Attributes:
+        extents: The extents of the file's data, in order.
+        next_extent: Where the list continues, in an Allocation Extent
+            Descriptor; None if it ends here.
+    """
 
     extents: tuple[UdfExtentRecorded | UdfExtentUnrecorded, ...]
-    """The extents of the file's data, in order."""
     next_extent: UdfExtentRecorded | None
-    """Where the list continues, in an Allocation Extent Descriptor.
-
-    None if it ends here.
-    """
 
 
 def parse_long_ad(
@@ -115,7 +125,12 @@ def parse_long_ad(
 ) -> UdfExtentRecorded:
     """Return the extent a long_ad gives, whatever its type says.
 
-    Raise DiscFormatError if it names a partition the volume doesn't have.
+    Args:
+        long_ad: The long_ad's 16 bytes.
+        partitions: The volume's partitions, by partition reference number.
+
+    Raises:
+        DiscFormatError: If it names a partition the volume doesn't have.
     """
     reference = parse_uint(long_ad[_AD_PARTITION_REFERENCE_BYTES])
     extent_length = parse_uint(long_ad[_AD_EXTENT_LENGTH_BYTES])
@@ -137,10 +152,19 @@ def parse_allocation_descriptors(
 ) -> AllocationDescriptors:
     """Return the extents a list of short_ads or long_ads gives.
 
-    `partition` is the one holding the list, where a short_ad's extent is, and
-    `descriptor_location` says where the descriptor holding the list is. Raise
-    DiscFormatError if the list ends partway through a descriptor, or a long_ad
-    names a partition the volume doesn't have.
+    Args:
+        descriptors: The list's bytes.
+        allocation_type: How the list is recorded, as a File Entry's ICB Tag
+            says: short_ads or long_ads, a key of
+            `ALLOCATION_DESCRIPTOR_SIZES_BYTES`.
+        partition: The partition holding the list, where a short_ad's extent is.
+        partitions: The volume's partitions, by partition reference number.
+        descriptor_location: Where the descriptor holding the list is, such as
+            "block 10 of partition 0", for messages.
+
+    Raises:
+        DiscFormatError: If the list ends partway through a descriptor, or a
+            long_ad names a partition the volume doesn't have.
     """
     # Check the list holds whole descriptors.
     descriptor_size_bytes = ALLOCATION_DESCRIPTOR_SIZES_BYTES[allocation_type]

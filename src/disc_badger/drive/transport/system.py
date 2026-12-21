@@ -21,7 +21,16 @@ def _unsupported() -> NotImplementedError:
 def connect(drive_name: str) -> Transport:
     """Connect to a drive by its normalized name, such as `D:`.
 
-    Raise DriveConnectError if the drive can't be used or reached.
+    Args:
+        drive_name: The drive's name, as `normalize_name` returns it.
+
+    Returns:
+        A transport connected to the drive.
+
+    Raises:
+        DriveConnectError: If the drive can't be used or reached.
+        NotImplementedError: If Disc Badger doesn't support this operating
+            system.
     """
     if sys.platform == "win32":
         return transport_windows.TransportWindows(
@@ -32,7 +41,19 @@ def connect(drive_name: str) -> Transport:
 
 
 def normalize_name(name: str) -> str:
-    """Turn a drive name into this system's form, or raise ValueError."""
+    """Turn a drive name into this system's form.
+
+    Args:
+        name: The drive's name, as a user typed it.
+
+    Returns:
+        The name in this system's form, such as `D:`.
+
+    Raises:
+        ValueError: If it can't be a drive.
+        NotImplementedError: If Disc Badger doesn't support this operating
+            system.
+    """
     if sys.platform == "win32":
         return transport_windows.normalize_name(name)
     raise _unsupported()
@@ -41,8 +62,15 @@ def normalize_name(name: str) -> str:
 def describe_drive(drive_name: str) -> DriveDescription:
     """Return what the system knows about a drive, by its normalized name.
 
-    Nothing is sent to the drive. Raise DriveConnectError if it can't be
-    described.
+    Nothing is sent to the drive.
+
+    Args:
+        drive_name: The drive's name, as `normalize_name` returns it.
+
+    Raises:
+        DriveConnectError: If the drive can't be described.
+        NotImplementedError: If Disc Badger doesn't support this operating
+            system.
     """
     if sys.platform == "win32":
         return transport_windows.describe_drive(
@@ -55,7 +83,10 @@ def describe_drive(drive_name: str) -> DriveDescription:
 def optical_drive_names() -> list[str]:
     """Return the optical drives this system lists, such as `D:`.
 
-    Raise DriveListError if the system can't say which drives it has.
+    Raises:
+        DriveListError: If the system can't say which drives it has.
+        NotImplementedError: If Disc Badger doesn't support this operating
+            system.
     """
     if sys.platform == "win32":
         return transport_windows.optical_drive_names(transport_windows_c)
@@ -63,7 +94,11 @@ def optical_drive_names() -> list[str]:
 
 
 def check_64_bit() -> None:
-    """Refuse to run on 32-bit Python, whose structures no system can use."""
+    """Refuse to run on 32-bit Python, whose structures no system can use.
+
+    Raises:
+        RuntimeError: If Python is 32-bit.
+    """
     # Python's documentation gives this test for a 64-bit interpreter:
     # https://docs.python.org/3/library/platform.html#platform.architecture
     if sys.maxsize <= 2**32:

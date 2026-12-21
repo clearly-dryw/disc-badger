@@ -20,7 +20,11 @@ _NAME_PART = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
 
 
 def bad_file_names(names: list[str]) -> list[str]:
-    """Return the names that break the rule."""
+    """Return the names that break the rule.
+
+    Args:
+        names: The paths to check, as git writes them, folders separated by `/`.
+    """
     return [
         name
         for name in names
@@ -29,7 +33,17 @@ def bad_file_names(names: list[str]) -> list[str]:
 
 
 def main(argv: list[str]) -> ExitCode:
-    """Check the given names; return the exit code."""
+    """Check the given names.
+
+    Args:
+        argv: The command line's arguments, without the program's name.
+
+    Returns:
+        The exit code.
+
+    Raises:
+        SystemExit: For `--help` or a usage error, as argparse does.
+    """
     # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_file_names.py",

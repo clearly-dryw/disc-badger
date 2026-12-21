@@ -45,5 +45,8 @@ def scsi_status_meaning(scsi_status: int) -> str:
 
     For example "the drive was busy" for BUSY, or "unrecognized" for a status
     T10's list doesn't have.
+
+    Args:
+        scsi_status: The status the drive returned.
     """
     return _SCSI_STATUS_MEANINGS.get(scsi_status, "unrecognized")

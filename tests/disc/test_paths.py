@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Paths to a disc's files: the names in them."""
 
 import pytest
 

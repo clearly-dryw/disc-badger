@@ -13,7 +13,13 @@ def split_path(path: str) -> tuple[str, ...]:
     """Return the names in `path`, from the root directory's down.
 
     Empty names are left out, so `/` and an empty path name the root directory.
-    Raise ValueError if a name is `.` or `..`.
+
+    Args:
+        path: A path from the root directory, its names separated by `/` or a
+            backslash.
+
+    Raises:
+        ValueError: If a name is `.` or `..`.
     """
     names = tuple(name for name in path.replace("\\", "/").split("/") if name)
     for name in names:

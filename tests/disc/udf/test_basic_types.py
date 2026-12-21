@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""UDF's basic types: OSTA Compressed Unicode, and dstrings."""
 
 import pytest
 

@@ -30,14 +30,20 @@ from disc_badger.disc import SECTOR_SIZE_BYTES
 
 @dataclass(frozen=True)
 class DriveCommand:
-    """One command for a drive, how long to wait, and how much data returns."""
+    """One command for a drive, how long to wait, and how much data returns.
+
+    Attributes:
+        cdb: The CDB, the command as the drive receives it.
+        timeout_s: How long to wait for the drive to answer.
+        data_in_size_bytes: How many bytes the drive sends back, at most; 0 when
+            it sends none.
+    """
 
     cdb: bytes
     # Timeouts are generous: a drive spinning up a disc it struggles to read can
     # take many seconds to answer.
     timeout_s: int
     data_in_size_bytes: int = 0
-    """How many bytes the drive sends back, at most; 0 when it sends none."""
 
 
 class Opcode:
@@ -47,6 +53,9 @@ class Opcode:
     and defines `allows` and `data_in_size_bytes`; a comment above it gives the
     command layout and the draft and section it comes from. Its commands follow
     the class.
+
+    Attributes:
+        opcode: The first byte of every CDB in the family.
     """
 
     # A family is only added once it is needed and understood (see the comments
@@ -59,11 +68,15 @@ class Opcode:
     # constants, or functions that build them, at module level.
 
     opcode: ClassVar[int]
-    """The first byte of every CDB in the family."""
 
     def __init_subclass__(cls) -> None:
-        """Check the new family is complete, then add it to ALLOWLIST."""
-        # Check the family defines everything, and doesn't reuse an opcode.
+        """Check the new family is complete, then add it to `ALLOWLIST`.
+
+        Raises:
+            TypeError: If it doesn't set `opcode` or define `allows` and
+                `data_in_size_bytes`, or reuses an opcode.
+        """
+        # Check the family.
         super().__init_subclass__()
         name = cls.__name__
         if "opcode" not in vars(cls):
@@ -82,7 +95,14 @@ class Opcode:
 
     @classmethod
     def allows(cls, cdb: bytes) -> bool:
-        """Return whether this CDB may be sent; every subclass replaces it."""
+        """Return whether this CDB may be sent; every subclass replaces it.
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
+        """
         raise NotImplementedError
 
     @classmethod
@@ -90,6 +110,9 @@ class Opcode:
         """Return how many bytes this allowed CDB asks the drive to send back.
 
         Every subclass replaces it, returning 0 if its commands receive no data.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
         """
         # A family's CDB says how much data the drive may send, and its
         # DriveCommand how much room there is for it; check_allowed refuses a
@@ -109,7 +132,15 @@ Defining an `Opcode` subclass adds its family; don't add to it directly.
 
 
 def check_allowed(command: DriveCommand) -> None:
-    """Raise CommandNotAllowedError, with the reason, if not allowed."""
+    """Check that the allowlist allows a command.
+
+    Args:
+        command: The command to check.
+
+    Raises:
+        CommandNotAllowedError: If the allowlist refuses it; the message says
+            why.
+    """
     cdb = command.cdb
     if not cdb:
         reason = "it is empty"
@@ -161,6 +192,12 @@ class OpcodeInquiry(Opcode):
 
         Never ask for a vital product data page, which can hold the drive's
         serial number.
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
         """
         # EVPD = 0 and Page Code 0. Allocation Length at most 255, so byte 3 is
         # 0. Every other byte is 0.
@@ -176,7 +213,11 @@ class OpcodeInquiry(Opcode):
     @override
     @classmethod
     def data_in_size_bytes(cls, cdb: bytes) -> int:
-        """Return the Allocation Length: the most bytes the drive sends back."""
+        """Return the Allocation Length: the most bytes the drive sends back.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
+        """
         return int.from_bytes(cdb[3:5], byteorder="big")
 
 
@@ -218,6 +259,12 @@ class OpcodePreventAllowMediumRemoval(Opcode):
         """Allow clearing the ordinary lock only.
 
         Never set either lock, or clear the persistent one (nothing needs to).
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
         """
         # Every byte after the opcode is 0: Persistent = 0 and Prevent = 0.
         return (
@@ -227,7 +274,11 @@ class OpcodePreventAllowMediumRemoval(Opcode):
     @override
     @classmethod
     def data_in_size_bytes(cls, cdb: bytes) -> int:
-        """Return 0: these commands receive no data."""
+        """Return 0: these commands receive no data.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
+        """
         return 0
 
 
@@ -272,6 +323,12 @@ class OpcodeStartStopUnit(Opcode):
 
         Never load the disc, start or stop it, switch its layer, or change the
         power state.
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
         """
         # LoEj = 1; every other bit is 0, Immed, Start, FL, and Power Conditions
         # included.
@@ -288,7 +345,11 @@ class OpcodeStartStopUnit(Opcode):
     @override
     @classmethod
     def data_in_size_bytes(cls, cdb: bytes) -> int:
-        """Return 0: these commands receive no data."""
+        """Return 0: these commands receive no data.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
+        """
         return 0
 
 
@@ -328,7 +389,14 @@ class OpcodeReadCapacity(Opcode):
     @override
     @classmethod
     def allows(cls, cdb: bytes) -> bool:
-        """Allow the one form optical drives use, with every field 0."""
+        """Allow the one form optical drives use, with every field 0.
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
+        """
         # Every byte after the opcode is 0, Logical Block Address and PMI
         # included, as MMC-5 requires.
         return (
@@ -338,7 +406,11 @@ class OpcodeReadCapacity(Opcode):
     @override
     @classmethod
     def data_in_size_bytes(cls, cdb: bytes) -> int:
-        """Return the size of READ CAPACITY data, which is fixed."""
+        """Return the size of READ CAPACITY data, which is fixed.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
+        """
         return READ_CAPACITY_SIZE_BYTES
 
 
@@ -390,7 +462,11 @@ class OpcodeRead12(Opcode):
 
     @classmethod
     def _transfer_length(cls, cdb: bytes) -> int:
-        """Return how many sectors the CDB asks for."""
+        """Return how many sectors the CDB asks for.
+
+        Args:
+            cdb: A CDB of this family.
+        """
         return int.from_bytes(cdb[cls._TRANSFER_LENGTH_BYTES], byteorder="big")
 
     @override
@@ -399,6 +475,12 @@ class OpcodeRead12(Opcode):
         """Allow reading 1 to READ_MAX_SECTORS sectors, from any address.
 
         Never set DPO, FUA, or Streaming, or any other bit.
+
+        Args:
+            cdb: The CDB to check, of any length.
+
+        Returns:
+            Whether the CDB may be sent.
         """
         # Starting Logical Block Address may be any. Transfer Length is 1 to
         # READ_MAX_SECTORS. Every other byte is 0.
@@ -414,7 +496,11 @@ class OpcodeRead12(Opcode):
     @override
     @classmethod
     def data_in_size_bytes(cls, cdb: bytes) -> int:
-        """Return the Transfer Length in bytes: the sectors' size."""
+        """Return the Transfer Length in bytes: the sectors' size.
+
+        Args:
+            cdb: A CDB that `allows` accepts.
+        """
         return cls._transfer_length(cdb) * SECTOR_SIZE_BYTES
 
 
@@ -422,7 +508,13 @@ def read_sectors(
     lba: int,
     sector_count: int,
 ) -> DriveCommand:
-    """Return the command reading `sector_count` sectors, from address `lba`."""
+    """Return the command reading `sector_count` sectors, from address `lba`.
+
+    Args:
+        lba: The first sector's address, from 0 to `2**32 - 1`.
+        sector_count: How many sectors to read, 1 to `READ_MAX_SECTORS`, as the
+            allowlist allows.
+    """
     return DriveCommand(
         cdb=bytes(
             [

@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The allowlist: which commands may reach a drive, and why others can't."""
 
 import pytest
 
@@ -45,7 +44,14 @@ def _any_rule(
     _cls: type[Opcode],
     cdb: bytes,
 ) -> bool:
-    """Serve as a family's rule; it never runs in these tests."""
+    """Serve as a family's rule; it never runs in these tests.
+
+    Args:
+        cdb: The CDB to check.
+
+    Returns:
+        Whether the CDB isn't empty.
+    """
     return len(cdb) > 0
 
 
@@ -53,7 +59,11 @@ def _no_data(
     _cls: type[Opcode],
     _cdb: bytes,
 ) -> int:
-    """Serve as a family's data size; it never runs in these tests."""
+    """Serve as a family's data size; it never runs in these tests.
+
+    Returns:
+        0, for no data.
+    """
     return 0
 
 

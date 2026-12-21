@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sector sources: a sector that can't be supplied is named, never zeros."""
 
 from disc_badger.disc import UnreadError
 

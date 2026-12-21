@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""SCSI status: what each status means, in plain words."""
 
 import pytest
 

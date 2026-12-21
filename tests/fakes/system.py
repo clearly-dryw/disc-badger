@@ -13,6 +13,10 @@ def pretend_windows(monkeypatch: pytest.MonkeyPatch) -> None:
 
     Only the parts that work anywhere are available: a test can't connect to a
     drive this way.
+
+    Args:
+        monkeypatch: The test's `monkeypatch`, which undoes the changes when the
+            test ends.
     """
     # system loads the Windows modules only on Windows. transport_windows works
     # anywhere, so supply it; transport_windows_c doesn't, so it stays missing

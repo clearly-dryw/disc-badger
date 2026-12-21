@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""File sources: what every file source does alike."""
 
 import re
 from collections.abc import Callable, Mapping
@@ -24,7 +23,11 @@ FILES = {
 
 
 def make_file_source_udf(files: Mapping[str, bytes]) -> FileSource:
-    """Return a UDF file source over a volume holding `files`."""
+    """Return a UDF file source over a volume holding `files`.
+
+    Args:
+        files: Each file's data, by its path.
+    """
     sectors = udf_sectors_with_files(files)
     return FileSourceUdf(UdfFileSystem(source_for(sectors)))
 

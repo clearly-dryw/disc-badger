@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""ASCII text from bytes that may hold anything, made safe to show."""
 
 import pytest
 

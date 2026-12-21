@@ -29,7 +29,11 @@ _BUS_TYPE_USB = 7
 
 
 def _descriptor_field(value: int) -> bytes:
-    """Return a 4-byte field of a descriptor, as Windows stores it."""
+    """Return a 4-byte field of a descriptor, as Windows stores it.
+
+    Args:
+        value: The field's value.
+    """
     return value.to_bytes(length=4, byteorder="little")
 
 
@@ -57,22 +61,41 @@ STORAGE_DESCRIPTOR_OPTICAL_DRIVE = (
 
 @dataclass(frozen=True)
 class WindowsAnswer:
-    """What Windows writes into a delivered command's buffers from the drive."""
+    """What Windows writes into a delivered command's buffers from the drive.
+
+    Attributes:
+        scsi_status: The status the drive answers with.
+        sense_data: The sense data the drive sends; empty leaves the buffer as
+            zeros.
+        data: The data the drive sends; as much as the data buffer holds
+            arrives.
+    """
 
     scsi_status: int = ScsiStatus.GOOD
     sense_data: bytes = b""
     data: bytes = b""
-    """The data the drive sends; as much as the data buffer holds arrives."""
 
 
 class TransportWindowsCFake:
     r"""Stands in for `transport_windows_c`: records calls, answers as set.
 
-    `device_handle` None makes connecting fail, and `windows_answer` None makes
-    sending fail, each with `os_error`. Every letter is of `drive_type`, but
-    those in `drive_types`, by root path such as `D:\`. With `drive_types`, only
-    its letters are in use; otherwise `C:` and `D:`. Tests may set
-    `letters_in_use` and `storage_descriptor` themselves.
+    Tests may set `letters_in_use` and `storage_descriptor` themselves.
+
+    Attributes:
+        drive_type: The type of every letter but those in `drive_types`.
+        drive_types: The type of each letter that isn't of `drive_type`, by root
+            path such as `D:\`.
+        letters_in_use: What GetLogicalDrives answers: one bit per letter, bit 0
+            for A. With `drive_types`, only its letters are in use; otherwise
+            `C:` and `D:`.
+        storage_descriptor: What a description request returns; None makes it
+            fail.
+        device_handle: The handle connecting gets; None makes connecting fail,
+            with `os_error`.
+        windows_answer: What Windows writes for each command sent; None makes
+            sending fail, with `os_error`.
+        os_error: The error code `last_error` returns.
+        calls: Each call made, as its name and what it was given.
     """
 
     def __init__(
@@ -90,9 +113,7 @@ class TransportWindowsCFake:
             1 << (ord(root_path[0]) - ord("A"))
             for root_path in drive_types or ("C:\\", "D:\\")
         )
-        """What GetLogicalDrives answers: one bit per letter, bit 0 for A."""
         self.storage_descriptor: bytes | None = STORAGE_DESCRIPTOR_OPTICAL_DRIVE
-        """What a description request returns; None makes it fail."""
         self.device_handle = device_handle
         self.windows_answer = windows_answer
         self.os_error = os_error
@@ -131,7 +152,18 @@ class TransportWindowsCFake:
         in_buffer: ScsiPassThroughBuffer,
         out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
     ) -> int | None:
-        """Answer a command sent through SCSI pass-through."""
+        """Answer a command sent through SCSI pass-through.
+
+        Args:
+            device_handle: The handle the command is sent to.
+            io_control_code: The control code naming the request.
+            in_buffer: The command.
+            out_buffer: Room for the answer, which must be `in_buffer` itself,
+                as pass-through answers in the buffer it's sent.
+
+        Returns:
+            How many bytes Windows wrote to `out_buffer`, or None if it refused.
+        """
         if out_buffer is not in_buffer:
             raise ValueError("pass-through answers in the buffer it's sent")
         pass_through = in_buffer.pass_through
@@ -160,7 +192,17 @@ class TransportWindowsCFake:
         in_buffer: StoragePropertyQuery,
         out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
     ) -> int | None:
-        """Answer a request for the drive's description."""
+        """Answer a request for the drive's description.
+
+        Args:
+            device_handle: The handle the request is sent to.
+            io_control_code: The control code naming the request.
+            in_buffer: The request.
+            out_buffer: Room for the description.
+
+        Returns:
+            How many bytes Windows wrote to `out_buffer`, or None if it refused.
+        """
         out_size_bytes = ctypes.sizeof(out_buffer)
         self.calls.append(
             (
@@ -188,6 +230,17 @@ class TransportWindowsCFake:
         in_buffer: ScsiPassThroughBuffer | StoragePropertyQuery,
         out_buffer: ScsiPassThroughBuffer | ctypes.Array[ctypes.c_char],
     ) -> int | None:
+        """Answer a request for the drive's description, or a command.
+
+        Args:
+            device_handle: The handle the request is sent to.
+            io_control_code: The control code naming the request.
+            in_buffer: The request, or the command.
+            out_buffer: Room for the answer; for a command, `in_buffer` itself.
+
+        Returns:
+            How many bytes Windows wrote to `out_buffer`, or None if it refused.
+        """
         if isinstance(in_buffer, StoragePropertyQuery):
             return self._query_property(
                 device_handle=device_handle,

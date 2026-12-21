@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Windows transport and what it builds on, checked on any OS."""
 
 import ctypes
 import hashlib
@@ -268,8 +267,11 @@ def _answered_inquiry(
 ) -> DriveAnswer | OsFailure:
     """Return the result of an INQUIRY the drive answered as given.
 
-    The data buffer holds the optical drive's INQUIRY data, and Windows says
-    `received_size_bytes` of it arrived.
+    The data buffer holds the optical drive's INQUIRY data.
+
+    Args:
+        scsi_status: The status the drive answered with.
+        received_size_bytes: How many bytes of the data Windows says arrived.
     """
     data_buffer = data_buffer_for(INQUIRY)
     assert data_buffer is not None
@@ -698,7 +700,12 @@ def _with_field(
     field: str,
     value: int,
 ) -> bytes:
-    """Return the fake descriptor with one 4-byte field changed."""
+    """Return the fake descriptor with one 4-byte field changed.
+
+    Args:
+        field: The field's name in `StorageDeviceDescriptor`.
+        value: The field's new value.
+    """
     offset: int = getattr(StorageDeviceDescriptor, field).offset
     raw = bytearray(STORAGE_DESCRIPTOR_OPTICAL_DRIVE)
     raw[offset : offset + 4] = value.to_bytes(length=4, byteorder="little")
@@ -767,7 +774,11 @@ DESCRIPTOR_FUZZ_MAX_SIZE_BYTES = 200
 
 
 def _fuzz_description(case: int) -> bytes:
-    """Return the pseudo-random description for one fuzzing case."""
+    """Return the pseudo-random description for one fuzzing case.
+
+    Args:
+        case: The case's number, which picks its description.
+    """
     seed = case.to_bytes(length=4, byteorder="big")
     size_digest = hashlib.shake_256(b"size" + seed).digest(2)
     size_bytes = int.from_bytes(size_digest, byteorder="big")

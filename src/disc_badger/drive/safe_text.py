@@ -17,6 +17,9 @@ def safe_text(raw: bytes) -> str:
 
     The text ends at the first null byte; any other byte that isn't printable
     ASCII becomes a question mark.
+
+    Args:
+        raw: The bytes, which may hold anything.
     """
     text_bytes, _, _ = raw.partition(b"\0")
     text = "".join(

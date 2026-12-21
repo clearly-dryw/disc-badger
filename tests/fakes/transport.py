@@ -75,7 +75,12 @@ def inquiry_answer_for(
     device_type: int,
     qualifier: int = PeripheralQualifier.CONNECTED,
 ) -> DriveAnswer:
-    """Return an answer to INQUIRY from a device of this type and qualifier."""
+    """Return an answer to INQUIRY from a device of this type and qualifier.
+
+    Args:
+        device_type: The device's type; see `PeripheralDeviceType`.
+        qualifier: Whether a device is there; see `PeripheralQualifier`.
+    """
     first_byte = qualifier << 5 | device_type
     return DriveAnswer(
         scsi_status=ScsiStatus.GOOD,
@@ -91,11 +96,17 @@ class TransportFake(Transport):
     command gets the next answer from a list. A command with no answer left
     fails the test, and so does an answer left unused when the test ends
     (`check_all_answered`, which `conftest.py` runs after every test).
+
+    Attributes:
+        made: Every fake made since the last `check_all_answered`.
+        answers: The answers left for commands other than INQUIRY, next first.
+        inquiry_answer: The answer to INQUIRY.
+        sent: Each command sent, as its CDB and its timeout in seconds.
+        disconnected: Whether it has been disconnected.
     """
 
     drive_name = "D:"
     made: ClassVar[list["TransportFake"]] = []
-    """Every fake made since the last `check_all_answered`."""
 
     def __init__(
         self,
@@ -114,6 +125,20 @@ class TransportFake(Transport):
 
     @override
     def send(self, command: DriveCommand) -> CommandResult:
+        """Record the command, then return the answer to it.
+
+        INQUIRY gets `inquiry_answer`; every other command gets the next of
+        `answers`.
+
+        Args:
+            command: The command sent.
+
+        Returns:
+            `inquiry_answer` for INQUIRY, or the next of `answers`.
+
+        Raises:
+            AssertionError: If no answer is left.
+        """
         if self.disconnected:
             raise RuntimeError("the fake transport is disconnected")
         self.sent.append((command.cdb, command.timeout_s))
@@ -126,9 +151,11 @@ class TransportFake(Transport):
 
     @classmethod
     def check_all_answered(cls) -> None:
-        """Fail if a fake made since the last check has answers left over.
+        """Check every fake made since the last check used all its answers.
 
-        A leftover answer means a command the test expected was never sent.
+        Raises:
+            AssertionError: If one has answers left over: a command the test
+                expected was never sent.
         """
         unused = [fake.answers for fake in cls.made if fake.answers]
         cls.made.clear()

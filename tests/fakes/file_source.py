@@ -16,10 +16,12 @@ class FileSourceFake(FileSource):
         """Hold `files`, each file's data by its path.
 
         Each directory lists its names in the order `files` first gives them.
-        Raise AssertionError if a path is inside another file, is a directory,
-        or gives a name another path gives in another case, as `FileSourceUdf`
-        would find only one of the two, or ValueError if a path holds `.` or
-        `..`.
+
+        Args:
+            files: Each file's data, by its path. A path may not be inside
+                another file, be a directory, hold the names `.` or `..`, or
+                give a name another path gives in another case, as
+                `FileSourceUdf` would find only one of the two.
         """
         # Each file's data, and each directory's names, by its path's names,
         # case folded. The root directory's path has no names.
@@ -80,6 +82,8 @@ class FileSourceFake(FileSource):
 def _fold_path(path: str) -> tuple[str, ...]:
     """Return the names in `path`, case folded.
 
-    Raise ValueError if a name is `.` or `..`.
+    Args:
+        path: A path from the root directory. It may not hold the names `.` or
+            `..`.
     """
     return tuple(name.casefold() for name in split_path(path))

@@ -35,9 +35,13 @@ def _add_options(
     parser: argparse.ArgumentParser,
     version_line: str | None,
 ) -> None:
-    """Add -h, and --version if given its line, in an "options" section.
+    """Add `-h`, and `--version` if given its line, in an "options" section.
 
     The section is listed after everything else.
+
+    Args:
+        parser: The parser to add them to.
+        version_line: What `--version` prints, or None to leave it out.
     """
     options = parser.add_argument_group("options")
     # add_argument returns the option it made, which isn't needed again.
@@ -58,7 +62,14 @@ def _add_options(
 
 
 def _short_path(path: str) -> str:
-    """Return `path` from the folder Python imported it from, if any."""
+    """Return `path` from the folder Python imported it from, if any.
+
+    Args:
+        path: A file's full path, as a traceback gives it.
+
+    Returns:
+        `path` from the folder Python imported it from, or `path` as it is.
+    """
     # The deepest folder Python imports from that holds the file: the package's
     # own, then the standard library's, and so on.
     file = Path(path)
@@ -71,7 +82,11 @@ def _short_path(path: str) -> str:
 
 
 def _bug_report(error: Exception) -> str:
-    """Return what to print for `error`, a bug: the details, then what to do."""
+    """Return what to print for `error`, a bug: the details, then what to do.
+
+    Args:
+        error: The exception the bug raised.
+    """
     # Shorten the traceback's file paths, which hold the user's folder and so
     # their account name, since they're asked to publish the report.
     details = _TRACEBACK_FILE.sub(
@@ -89,7 +104,19 @@ def _bug_report(error: Exception) -> str:
 
 
 def _parse_and_run(argv: list[str] | None) -> ExitCode:
-    """Parse the command line, run the command, and return its exit code."""
+    """Parse the command line, run the command, and return its exit code.
+
+    Args:
+        argv: The command line without the program name, or None for the real
+            one (`sys.argv[1:]`).
+
+    Returns:
+        The command's exit code, or `ExitCode.OK` if no command was given.
+
+    Raises:
+        SystemExit: If the command line asks for `--help` or `--version`, or has
+            a usage error, as argparse does.
+    """
     # Build the parser for `disc-badger` itself, with its options.
     parser = ArgumentParser(
         prog="disc-badger",
@@ -135,8 +162,16 @@ def _parse_and_run(argv: list[str] | None) -> ExitCode:
 def main(argv: list[str] | None = None) -> ExitCode:
     """Run `disc-badger` and return its exit code.
 
-    `argv` is the command line without the program name; `None` means the real
-    one (`sys.argv`). Tests pass their own.
+    Args:
+        argv: The command line without the program name, or None for the real
+            one (`sys.argv[1:]`). Tests pass their own.
+
+    Returns:
+        The exit code to end with.
+
+    Raises:
+        SystemExit: If the command line asks for `--help` or `--version`, or has
+            a usage error, as argparse does.
     """
     try:
         return _parse_and_run(argv)

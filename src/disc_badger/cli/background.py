@@ -26,7 +26,12 @@ def _run[T](
     work: Callable[[], T],
     future: Future[T],
 ) -> None:
-    """Run `work`, and give what it returns or raises to `future`."""
+    """Run `work`, and give what it returns or raises to `future`.
+
+    Args:
+        work: The work to run.
+        future: Where to put what `work` returns or raises.
+    """
     try:
         result = work()
     except BaseException as error:
@@ -38,7 +43,14 @@ def _run[T](
 
 
 def start[T](work: Callable[[], T]) -> Future[T]:
-    """Start `work` in a thread of its own; return where its result will be."""
+    """Start `work` in a thread of its own.
+
+    Args:
+        work: The work to run, safe to abandon at any point.
+
+    Returns:
+        Where its result will be, for `wait`.
+    """
     future: Future[T] = Future()
     # A daemon thread: Python exits without waiting for it, so a call stuck in
     # the system can't keep Disc Badger from stopping.
@@ -57,8 +69,14 @@ def wait[T](
 ) -> T:
     """Return the result of work begun with `start`, raising what it raised.
 
-    Raise TimeoutError if it isn't done within `timeout_s`; None waits as long
-    as it takes. Ctrl+C stops the wait within a moment.
+    Args:
+        future: Where the work's result will be, as `start` returned it.
+        timeout_s: How long to wait, or None to wait as long as it takes.
+
+    Raises:
+        TimeoutError: If the work isn't done within `timeout_s`.
+        KeyboardInterrupt: If the user presses Ctrl+C, which stops the wait
+            within a moment.
     """
     deadline = None if timeout_s is None else time.monotonic() + timeout_s
     while True:

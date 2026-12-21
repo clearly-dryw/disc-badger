@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The lock file check: uv's own check, and packages only from PyPI."""
-
 import pathlib
 
 import pytest
@@ -19,7 +17,12 @@ def _lock(
     source: str = FROM_PYPI,
     files: str = f'wheels = [{{ url = "{WHEEL}", hash = "{HASH}" }}]',
 ) -> str:
-    """Return a lock file holding the project and one package, pytest."""
+    """Return a lock file holding the project and one package, pytest.
+
+    Args:
+        source: The `source` value of pytest's entry.
+        files: The lines giving pytest's files: `sdist`, `wheels`, or both.
+    """
     return (
         "version = 1\n"
         "\n"
@@ -37,7 +40,11 @@ def _lock(
 
 
 def _problems(lock: str) -> list[str]:
-    """Return the problems the check finds in `lock`."""
+    """Return the problems the check finds in `lock`.
+
+    Args:
+        lock: The lock file's text.
+    """
     return check_lock.outside_pypi(lock_text=lock, project=PROJECT)
 
 
@@ -48,7 +55,18 @@ def _check_lock_with(
     *,
     matches_pyproject: bool,
 ) -> ExitCode:
-    """Run the lock check on `lock`, with uv's own check giving its answer."""
+    """Run the lock check on `lock`, with uv's own check giving its answer.
+
+    Args:
+        path: The folder standing in for the repository.
+        monkeypatch: pytest's fixture, which points the check at `path`.
+        lock: The lock file's text.
+        matches_pyproject: The answer uv's own check gives: whether the lock
+            file is up to date.
+
+    Returns:
+        The check's exit code.
+    """
     _ = (path / check_lock.LOCK_FILE).write_text(lock, encoding="utf-8")
     _ = (path / "pyproject.toml").write_text(
         f'[project]\nname = "{PROJECT}"\n',

@@ -63,12 +63,15 @@ class DriveConnectReason(Enum):
 class DriveConnectError(Exception):
     """Disc Badger couldn't connect to a drive.
 
-    `reason` says why, the same on every operating system. `report` is what the
-    system or the drive reported, in its own form: either an operating system
-    error, whose number is `os_error` and whose meaning is `reason` ("Windows
-    error 5"), or, when `os_error` is None, an answer that says its own meaning
-    ("Windows drive type 3: fixed drive, such as a hard disk", "SCSI device type
-    0x00: …").
+    Attributes:
+        drive_name: The drive's normalized name, such as `D:`.
+        os_error: The number of the operating system error `report` gives, or
+            None when `report` is an answer that says its own meaning.
+        report: What the system or the drive reported, in its own form: either
+            an operating system error, whose meaning is `reason` ("Windows error
+            5"), or an answer that says its own meaning ("Windows drive type 3:
+            fixed drive, such as a hard disk", "SCSI device type 0x00: …").
+        reason: Why it couldn't connect, the same on every operating system.
     """
 
     def __init__(
@@ -78,7 +81,15 @@ class DriveConnectError(Exception):
         report: str,
         reason: DriveConnectReason,
     ) -> None:
-        """Record the drive, what was reported, and what it means."""
+        """Record the drive, what was reported, and what it means.
+
+        Args:
+            drive_name: The drive's normalized name, such as `D:`.
+            os_error: The number of the operating system error `report` gives,
+                or None when `report` is an answer that says its own meaning.
+            report: What the system or the drive reported, in its own form.
+            reason: Why it couldn't connect, the same on every operating system.
+        """
         self.drive_name = drive_name
         self.os_error = os_error
         self.report = report
@@ -102,27 +113,37 @@ class DriveDescription:
     """What the system knows about a drive, read without connecting to it.
 
     The system takes the text from the drive's own INQUIRY answer, when it first
-    finds the drive. None means it gave none.
+    finds the drive.
+
+    Attributes:
+        vendor: Who made it, as its T10 vendor ID, or None if the system gave
+            none.
+        product: Its model, or None if the system gave none.
+        revision: Its firmware's version, or None if the system gave none.
+        connection: How it's connected, such as "USB", or what the system
+            reported.
     """
 
     vendor: str | None
-    """Who made it, as its T10 vendor ID."""
     product: str | None
-    """Its model."""
     revision: str | None
-    """Its firmware's version."""
     connection: str
-    """How it's connected, such as "USB", or what the system reported."""
 
 
 class DriveListError(Exception):
     """The system couldn't say which drives it has.
 
-    `report` is what it reported, in its own form, such as "Windows error 8".
+    Attributes:
+        report: What the system reported, in its own form, such as "Windows
+            error 8".
     """
 
     def __init__(self, report: str) -> None:
-        """Record what the system reported."""
+        """Record what the system reported.
+
+        Args:
+            report: What the system reported, in its own form.
+        """
         self.report = report
         super().__init__(f"couldn't list the drives ({self.failure_reason()})")
 
@@ -158,14 +179,17 @@ class OsFailure:
 
     Either the call to the operating system failed, or it reported a fault on
     the way to the drive (such as a Linux host status).
+
+    Attributes:
+        kind: What it means, the same on every system; Disc Badger acts on this.
+        os_error: The system's own number for it, for logs.
+        os_report: The system's name for `os_error`, such as "Windows error
+            121".
     """
 
     kind: OsFailureKind
-    """What it means, the same on every system; Disc Badger acts on this."""
     os_error: int
-    """The system's own number for it, for logs."""
     os_report: str
-    """The system's name for `os_error`, such as "Windows error 121"."""
 
     def succeeded(self) -> bool:
         """Return False: a command that got no answer didn't work."""
@@ -181,24 +205,29 @@ class OsFailure:
 
 @dataclass(frozen=True)
 class DriveAnswer:
-    """The drive's answer to a command: its status, sense data, and data."""
+    """The drive's answer to a command: its status, sense data, and data.
+
+    Attributes:
+        scsi_status: The SCSI status, as a plain number. A drive may return
+            values `ScsiStatus` doesn't name.
+        sense_data: The drive's report on the command, or None when it sent
+            none.
+        data: The data the drive sent back: only what arrived, and only with
+            GOOD. Empty for a command that receives none, such as EJECT. A
+            command may receive less than it asked for; `len(data)` says how
+            much.
+    """
 
     scsi_status: int
-    """The SCSI status, as a plain number.
-
-    A drive may return values `ScsiStatus` doesn't name.
-    """
     sense_data: SenseData | None
-    """The drive's report on the command, or None when it sent none."""
     data: bytes = b""
-    """The data the drive sent back: only what arrived, and only with GOOD.
-
-    Empty for a command that receives none, such as EJECT. A command may receive
-    less than it asked for; `len(data)` says how much.
-    """
 
     def __post_init__(self) -> None:
-        """Check that data only comes with GOOD, as SCSI sends it."""
+        """Check that data only comes with GOOD, as SCSI sends it.
+
+        Raises:
+            ValueError: If there's data with a status other than GOOD.
+        """
         if self.data and not self.succeeded():
             raise ValueError("data comes only with a GOOD status")
 
@@ -207,11 +236,11 @@ class DriveAnswer:
         return self.scsi_status == ScsiStatus.GOOD
 
     def failure_reason(self) -> str:
-        """Return why the command failed; raise ValueError if it succeeded.
+        """Return why the command failed.
 
         The drive's report comes first, then what it means in plain words:
         "sense 5/53/02: the drive rejected the request", "SCSI status 0x08: the
-        drive was busy".
+        drive was busy". Call it only for a command that failed.
         """
         if self.succeeded():
             raise ValueError("the command succeeded: no failure reason")
@@ -234,14 +263,19 @@ type CommandResult = DriveAnswer | OsFailure
 
 Both have `succeeded` and `failure_reason`, so a caller that only needs to know
 whether the command worked, and why not, doesn't have to ask which one it got.
+A failed command's result is returned, not raised, so the code that sent it
+decides what the failure means.
 """
 
 
 class Transport(Protocol):
-    """A connected drive that can run one command at a time."""
+    """A connected drive that can run one command at a time.
+
+    Attributes:
+        drive_name: The drive's normalized name, such as `D:`.
+    """
 
     drive_name: str
-    """The drive's normalized name, such as `D:`."""
 
     def disconnect(self) -> None:
         """Give up the connection; calling it again does nothing."""
@@ -250,6 +284,12 @@ class Transport(Protocol):
     def send(self, command: DriveCommand) -> CommandResult:
         """Send one command and return what came back.
 
-        Raise RuntimeError if disconnected.
+        Call it only before `disconnect`.
+
+        Args:
+            command: The command to send.
+
+        Returns:
+            The drive's answer, or why there was none.
         """
         ...

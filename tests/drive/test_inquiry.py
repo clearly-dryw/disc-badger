@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""INQUIRY data: what a device says it is, read from untrusted bytes."""
 
 import hashlib
 
@@ -25,7 +24,11 @@ QUALIFIER_NOT_LISTED = 0b010
 
 
 def _with_first_byte(first_byte: int) -> InquiryData:
-    """Return the optical drive's INQUIRY data with another byte 0."""
+    """Return the optical drive's INQUIRY data with another byte 0.
+
+    Args:
+        first_byte: The byte 0 to use instead.
+    """
     return InquiryData.parse(bytes([first_byte]) + PADDED[1:])
 
 
@@ -199,7 +202,11 @@ HEADER_SIZE_BYTES = 5
 
 
 def _fuzz_answer(case: int) -> bytes:
-    """Return the pseudo-random INQUIRY answer for one fuzzing case."""
+    """Return the pseudo-random INQUIRY answer for one fuzzing case.
+
+    Args:
+        case: The case's number, which picks its answer.
+    """
     seed = case.to_bytes(length=4, byteorder="big")
     size_digest = hashlib.shake_256(b"size" + seed).digest(2)
     size_bytes = int.from_bytes(size_digest, byteorder="big")
@@ -208,7 +215,11 @@ def _fuzz_answer(case: int) -> bytes:
 
 
 def _check_parse(answer: bytes) -> None:
-    """Parse one answer and check that what came out is consistent."""
+    """Parse one answer and check that what came out is consistent.
+
+    Args:
+        answer: The answer to parse.
+    """
     try:
         inquiry = InquiryData.parse(answer)
     except InquiryDataError:

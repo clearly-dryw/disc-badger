@@ -27,7 +27,14 @@ class CommandDrives(Command):
         find_drive_names: Callable[[], list[str]] = Drive.optical_drive_names,
         describe_drive: Callable[[str], DriveDescription] = Drive.describe,
     ) -> None:
-        """Take the functions to find and describe drives; tests pass fakes."""
+        """Take the functions to find and describe drives; tests pass fakes.
+
+        Args:
+            find_drive_names: The function that lists the names of all connected
+                optical drives.
+            describe_drive: The function that describes the drive with a given
+                name.
+        """
         self._find_drive_names = find_drive_names
         self._describe_drive = describe_drive
 
@@ -35,6 +42,9 @@ class CommandDrives(Command):
         """Return a drive's details, or why they couldn't be had.
 
         Each line is indented 2 spaces, to sit under the drive's name.
+
+        Args:
+            drive_name: The drive's name, as the system lists it.
         """
         # Ask the system what it knows about the drive.
         try:
@@ -62,11 +72,22 @@ class CommandDrives(Command):
 
     @override
     def configure(self, parser: argparse.ArgumentParser) -> None:
-        """Add nothing: the command takes no arguments."""
+        """Add nothing: the command takes no arguments.
+
+        Args:
+            parser: The command's own parser.
+        """
 
     @override
     def run(self, args: argparse.Namespace) -> ExitCode:
-        """Print each drive's details, or why they couldn't be had."""
+        """Print each drive's details, or why they couldn't be had.
+
+        Args:
+            args: The parsed command line, which holds nothing for this command.
+
+        Returns:
+            How the command ended.
+        """
         # Find all connected optical drives.
         try:
             drive_names = self._find_drive_names()

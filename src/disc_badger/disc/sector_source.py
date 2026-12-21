@@ -18,10 +18,17 @@ class UnreadError(Exception):
 
     An untried sector hasn't been asked for yet; a failed one was, and gave no
     data.
+
+    Attributes:
+        lba: The address of the first sector that can't be supplied.
     """
 
     def __init__(self, lba: int) -> None:
-        """Record the address of the first sector that can't be supplied."""
+        """Record the address of the first sector that can't be supplied.
+
+        Args:
+            lba: The sector's address.
+        """
         self.lba = lba
         super().__init__(f"sector {lba} wasn't read")
 
@@ -31,10 +38,12 @@ class SectorSource(Protocol):
 
     A source may read them from a drive, from a rip folder's cache, or from a
     disc image; a map, where there is one, says which sectors were read.
+
+    Attributes:
+        sector_count: How many sectors the disc has.
     """
 
     sector_count: int
-    """How many sectors the disc has."""
 
     def read(
         self,
@@ -43,9 +52,17 @@ class SectorSource(Protocol):
     ) -> bytes:
         """Return `count` sectors from address `lba`, 2,048 bytes each.
 
-        Return all of them or none. If any can't be supplied, such as one past
-        the end of the disc, raise UnreadError naming the lowest-numbered of
-        them, whatever order the source reads in. A negative `lba`, or a `count`
-        under 1, is a bug: raise ValueError.
+        Return all of them or none.
+
+        Args:
+            lba: The first sector's address, 0 or more.
+            count: How many sectors to read, 1 or more.
+
+        Raises:
+            UnreadError: If any can't be supplied, such as one past the end of
+                the disc. It names the lowest-numbered of them, whatever order
+                the source reads in.
         """
+        # Every implementation raises ValueError for a negative `lba`, or a
+        # `count` under 1: either is a caller's bug.
         ...

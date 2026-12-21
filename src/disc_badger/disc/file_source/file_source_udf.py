@@ -18,25 +18,30 @@ from disc_badger.disc.udf import (
 
 @dataclass
 class _Directory:
-    """A directory's entries, found by name."""
+    """A directory's entries, found by name.
+
+    Attributes:
+        entries: Its entries, each by its name, case folded, in the directory's
+            order.
+        partly_parsed: Whether a FID that isn't valid ended the list early. Any
+            name may then be among the entries missing.
+    """
 
     entries: dict[str, UdfDirectoryEntry]
-    """Its entries, each by its name, case folded, in the directory's order."""
     partly_parsed: bool
-    """Whether a FID that isn't valid ended the list early.
-
-    Any name may then be among the entries missing.
-    """
 
 
 @dataclass(frozen=True)
 class _FileLocation:
-    """Where a file named by a path is."""
+    """Where a file named by a path is.
+
+    Attributes:
+        address: Where its File Entry is.
+        path: Its path from the root directory, with the names as recorded.
+    """
 
     address: UdfBlockAddress
-    """Where its File Entry is."""
     path: str
-    """Its path from the root directory, with the names as recorded."""
 
 
 class FileSourceUdf(FileSource):
@@ -47,7 +52,11 @@ class FileSourceUdf(FileSource):
     """
 
     def __init__(self, file_system: UdfFileSystem) -> None:
-        """Make a file source of the files in `file_system`."""
+        """Make a file source of the files in `file_system`.
+
+        Args:
+            file_system: The disc's UDF file system.
+        """
         self._file_system = file_system
         # Each directory read, by where its File Entry is.
         self._directories: dict[UdfBlockAddress, _Directory] = {}
@@ -55,9 +64,13 @@ class FileSourceUdf(FileSource):
     def _read_file_entry(self, address: UdfBlockAddress) -> UdfFileEntry:
         """Return what the File Entry at `address` says about its file.
 
-        Raise UnreadError if a sector it needs wasn't read, or DiscFormatError
-        if the structures it needs aren't valid, including a root directory's
-        File Entry that isn't a directory's.
+        Args:
+            address: Where the File Entry is.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a root directory's File Entry that isn't a directory's.
         """
         # Read the File Entry. If it's the root directory's, check it's a
         # directory's: a volume whose root isn't one has no files.
@@ -72,9 +85,15 @@ class FileSourceUdf(FileSource):
     def _read_directory(self, location: _FileLocation) -> _Directory | None:
         """Return the directory at `location`.
 
-        None if the file there isn't a directory. Raise UnreadError if a sector
-        it needs wasn't read, or DiscFormatError if the structures it needs
-        aren't valid.
+        Args:
+            location: Where the directory's File Entry is, and its path.
+
+        Returns:
+            The directory, or None if the file there isn't a directory.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid.
         """
         # If the directory was read already, use it.
         directory = self._directories.get(location.address)
@@ -105,10 +124,14 @@ class FileSourceUdf(FileSource):
     def _find(self, path: str) -> _FileLocation:
         """Return where the file at `path` is.
 
-        Raise FileNotFoundError if nothing is at `path`, ValueError if it holds
-        `.` or `..`, UnreadError if a sector it needs wasn't read, or
-        DiscFormatError if the structures it needs aren't valid, including a
-        partly parsed directory without the name the path gives.
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory without the name the path gives.
         """
         # Descend from the root directory, one name at a time.
         not_found_message = f"no file or directory {path!a}"
@@ -147,11 +170,18 @@ class FileSourceUdf(FileSource):
         """Return the names in the directory at `path`, in its order.
 
         A partly parsed directory lists the names found before the FID that
-        isn't valid. Raise FileNotFoundError if nothing is at `path`,
-        NotADirectoryError if it isn't a directory, ValueError if `path` holds
-        `.` or `..`, UnreadError if a sector it needs wasn't read, or
-        DiscFormatError if the structures it needs aren't valid, including a
-        partly parsed directory on the way without the name `path` gives.
+        isn't valid.
+
+        Args:
+            path: The directory's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            NotADirectoryError: If the file at `path` isn't a directory.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives.
         """
         directory = self._read_directory(self._find(path))
         if directory is None:
@@ -162,11 +192,17 @@ class FileSourceUdf(FileSource):
     def is_directory(self, path: str) -> bool:
         """Return whether there's a directory at `path`.
 
-        False if nothing is at `path`, or it isn't a directory. Raise ValueError
-        if `path` holds `.` or `..`, UnreadError if a sector it needs wasn't
-        read, or DiscFormatError if the structures it needs aren't valid,
-        including a partly parsed directory on the way without the name `path`
-        gives, as either may hide a directory.
+        Nothing at `path`, or a file there that isn't a directory, gives False.
+
+        Args:
+            path: The path to check. It may not hold the names `.` or `..`.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as that may hide a
+                directory.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives, as that may hide a directory.
         """
         # Find the file, and check whether its File Entry is a directory's. A
         # directory read already needs no check.
@@ -183,12 +219,17 @@ class FileSourceUdf(FileSource):
     def read_file(self, path: str) -> bytes:
         """Return the whole of the file at `path`.
 
-        Raise FileNotFoundError if nothing is at `path`, IsADirectoryError if
-        it's a directory, ValueError if `path` holds `.` or `..`, UnreadError if
-        a sector it needs wasn't read, or DiscFormatError if the structures it
-        needs aren't valid (including a partly parsed directory on the way
-        without the name `path` gives), the file isn't a file of bytes, such as
-        a symbolic link, or it holds more than READ_FILE_MAX_SIZE_BYTES.
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives; if the file isn't a file of bytes, such as a symbolic
+                link; or if it holds more than `READ_FILE_MAX_SIZE_BYTES`.
         """
         # Find the file, and check it's a file of bytes, not too large to read
         # whole. A symbolic link holds the path it leads to, not the file's

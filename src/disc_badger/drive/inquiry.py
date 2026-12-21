@@ -176,26 +176,35 @@ class InquiryData:
     """What a device says it is: its standard INQUIRY data.
 
     Only `parse` builds one.
+
+    Attributes:
+        raw: The bytes the device sent, trimmed to the length they give.
+        peripheral_qualifier: Whether a device is there; see
+            `PeripheralQualifier`.
+        peripheral_device_type: What kind of device it is; see
+            `PeripheralDeviceType`.
+        vendor: Who made it, as its T10 vendor ID.
+        product: Its model.
+        revision: Its firmware's version.
     """
 
     raw: bytes
-    """The bytes the device sent, trimmed to the length they give."""
     peripheral_qualifier: int
-    """Whether a device is there; see `PeripheralQualifier`."""
     peripheral_device_type: int
-    """What kind of device it is; see `PeripheralDeviceType`."""
     vendor: str
-    """Who made it, as its T10 vendor ID."""
     product: str
-    """Its model."""
     revision: str
-    """Its firmware's version."""
 
     @classmethod
     def parse(cls, data: bytes) -> Self:
         """Return the INQUIRY data a device sent.
 
-        Raise InquiryDataError if it's shorter than the 36 bytes SPC-3 requires.
+        Args:
+            data: The data the device sent back.
+
+        Raises:
+            InquiryDataError: If it's shorter than the 36 bytes SPC-3 requires,
+                or its length byte says it is.
         """
         # If the data includes byte 4, trim it to the length that byte gives.
         raw = data
@@ -237,8 +246,8 @@ class InquiryData:
     def peripheral_qualifier_report(self) -> str:
         """Return the peripheral qualifier and what it means.
 
-        For example "SCSI peripheral qualifier 001b: not connected". It's
-        written in binary, as SPC-3 writes it.
+        For example "SCSI peripheral qualifier 001b: not connected". The
+        qualifier is written in binary, as SPC-3 writes it.
         """
         qualifier = self.peripheral_qualifier
         if qualifier in _VENDOR_SPECIFIC_QUALIFIERS:

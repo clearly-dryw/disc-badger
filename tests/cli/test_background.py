@@ -1,5 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Work run in the background, so Ctrl+C still stops the command."""
 
 import threading
 
@@ -7,7 +6,7 @@ import pytest
 
 from disc_badger.cli import background
 
-# Long enough for a test that's stuck to fail rather than hang; a test that
+# Long enough that a stuck test fails rather than waiting forever; a test that
 # passes never waits this long.
 STUCK_S = 5
 

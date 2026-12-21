@@ -52,21 +52,34 @@ class CommandEject(Command):
         self,
         connect_drive: Callable[[str], Drive] = Drive.connect,
     ) -> None:
-        """Take the function to connect to drives; tests pass a fake."""
+        """Take the function to connect to drives; tests pass a fake.
+
+        Args:
+            connect_drive: The function that connects to the drive with a given
+                name.
+        """
         self._connect_drive = connect_drive
 
     def _eject(self, drive_name: str) -> None:
         """Connect to the drive, eject it, and disconnect.
 
-        Raise DriveConnectError if the drive can't be reached, or CommandError
-        if it doesn't eject.
+        Args:
+            drive_name: The drive's name, normalized.
+
+        Raises:
+            DriveConnectError: If the drive can't be reached.
+            CommandError: If the drive doesn't eject.
         """
         with self._connect_drive(drive_name) as drive:
             drive.eject()
 
     @override
     def configure(self, parser: argparse.ArgumentParser) -> None:
-        """Add the drive argument."""
+        """Add the drive argument.
+
+        Args:
+            parser: The command's own parser.
+        """
         # add_argument returns the argument it made, which isn't needed again.
         _ = parser.add_argument(
             "drive",
@@ -75,7 +88,14 @@ class CommandEject(Command):
 
     @override
     def run(self, args: argparse.Namespace) -> ExitCode:
-        """Eject the drive, or print what went wrong and what to do instead."""
+        """Eject the drive, or print what went wrong and what to do instead.
+
+        Args:
+            args: The parsed command line.
+
+        Returns:
+            How the command ended.
+        """
         # Parse the provided drive name.
         try:
             drive_name = Drive.normalize_name(args.drive)
@@ -104,12 +124,20 @@ class CommandEject(Command):
 
 
 def _didnt_eject(reason: str) -> str:
-    """Build a failure message: what went wrong, then what to do instead."""
+    """Return a failure message: what went wrong, then what to do instead.
+
+    Args:
+        reason: What went wrong.
+    """
     return f"The drive didn't eject ({reason}). Press its eject button."
 
 
 def _connect_failure(error: DriveConnectError) -> str:
-    """Build the message for a drive Disc Badger couldn't connect to."""
+    """Return the message for a drive Disc Badger couldn't connect to.
+
+    Args:
+        error: What connecting to the drive raised.
+    """
     name = error.drive_name
     # When the sentence itself gives the reason, only what was reported follows
     # it.
