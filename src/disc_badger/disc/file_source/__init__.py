@@ -19,7 +19,7 @@ __all__ = [
 # 32-bit offsets they record, far beyond any real disc. The limit leaves plenty
 # of room, and is still quick to read and small to hold. The video files are far
 # larger, and aren't read whole.
-READ_FILE_MAX_SIZE_BYTES = 64 * 2**20
+READ_FILE_MAX_SIZE_BYTES = 64 * 2**20  # 64 MiB
 """The most bytes `FileSource.read_file` reads."""
 
 

@@ -70,8 +70,8 @@ _NAME_FORBIDDEN_CHARACTERS = ("/", "\\", "\0")
 # limits allow that with room to spare, and refuse a directory far beyond any
 # real disc's, which would take too long to read and too much memory to hold.
 # The FIDs skipped count too, as each is logged.
-DIRECTORY_MAX_SIZE_BYTES = 16 * 2**20
-_DIRECTORY_MAX_FIDS = 131072
+DIRECTORY_MAX_SIZE_BYTES = 16 * 2**20  # 16 MiB
+_DIRECTORY_MAX_FIDS = 128 * 2**10  # 131,072
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from tests.fakes import FileSourceFake, source_for, udf_sectors_with_files
 
 # Files as a disc might hold them. The stream file takes three sectors, so
 # reading it takes more than one.
-STREAM_DATA = bytes(range(256)) * 20
+STREAM_DATA = bytes(range(256)) * 20  # 5 KiB
 FILES = {
     "VIDEO_TS/VIDEO_TS.IFO": b"DVDVIDEO-VMG",
     "BDMV/PLAYLIST/00000.mpls": b"MPLS0200",
