@@ -167,7 +167,9 @@ def test_every_check_runs_and_the_failures_are_named(
     ran: list[str] = []
     results = {"Lint": False, "Formatting": True, check_all.TESTS: False}
     monkeypatch.setattr(
-        check_all, "checks", _fake_checks(results=results, ran=ran)
+        check_all,
+        "checks",
+        _fake_checks(results=results, ran=ran),
     )
     assert check_all.main([]) == ExitCode.PROBLEMS
     assert ran == ["Lint", "Formatting", check_all.TESTS]
@@ -181,7 +183,9 @@ def test_no_tests_skips_only_the_tests(
     ran: list[str] = []
     results = {"Lint": True, check_all.TESTS: False}
     monkeypatch.setattr(
-        check_all, "checks", _fake_checks(results=results, ran=ran)
+        check_all,
+        "checks",
+        _fake_checks(results=results, ran=ran),
     )
     assert check_all.main(["--no-tests"]) == ExitCode.OK
     assert ran == ["Lint"]
@@ -194,7 +198,9 @@ def test_github_actions_gets_folding_groups(
 ) -> None:
     ran: list[str] = []
     monkeypatch.setattr(
-        check_all, "checks", _fake_checks(results={"Lint": True}, ran=ran)
+        check_all,
+        "checks",
+        _fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", True)
     assert check_all.main([]) == ExitCode.OK
@@ -207,7 +213,9 @@ def test_elsewhere_each_check_gets_a_heading(
 ) -> None:
     ran: list[str] = []
     monkeypatch.setattr(
-        check_all, "checks", _fake_checks(results={"Lint": True}, ran=ran)
+        check_all,
+        "checks",
+        _fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", False)
     assert check_all.main([]) == ExitCode.OK

@@ -217,7 +217,8 @@ def logical_volume_sectors(
                 sectors[lba],
                 offset=264,  # Map Table Length
                 data=map_table_size_bytes.to_bytes(
-                    length=4, byteorder="little"
+                    length=4,
+                    byteorder="little",
                 ),
             )
     return sectors

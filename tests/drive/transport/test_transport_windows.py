@@ -222,7 +222,8 @@ def test_windows_values_match_the_documentation() -> None:
 
 def test_the_pass_through_buffer_carries_the_command() -> None:
     pass_through_buffer = pass_through_buffer_for(
-        command=EJECT, data_buffer=None
+        command=EJECT,
+        data_buffer=None,
     )
     pass_through = pass_through_buffer.pass_through
     assert pass_through.Length == PASS_THROUGH_SIZE_BYTES
@@ -322,7 +323,8 @@ def test_a_refused_command_has_no_data() -> None:
 
 def test_a_delivered_command_returns_the_drives_answer() -> None:
     pass_through_buffer = pass_through_buffer_for(
-        command=EJECT, data_buffer=None
+        command=EJECT,
+        data_buffer=None,
     )
     # Answer as a drive refusing the command would.
     pass_through_buffer.pass_through.ScsiStatus = ScsiStatus.CHECK_CONDITION

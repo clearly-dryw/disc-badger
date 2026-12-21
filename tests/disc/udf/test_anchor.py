@@ -44,7 +44,8 @@ def test_read_anchor_falls_back_to_the_last_sector(
     if first_copy == "bad checksum":
         sectors[256] = with_bad_checksum(sectors[256])
     source = source_for(
-        sectors, unread=(256,) if first_copy == "unread" else ()
+        sectors,
+        unread=(256,) if first_copy == "unread" else (),
     )
     assert read_anchor(source) == EXPECTED_EXTENTS
     assert source.reads == [(256, 1), (1023, 1)]
