@@ -797,7 +797,7 @@ def test_read_file_range_refuses_a_block_outside_its_partition() -> None:
 ################################################################################
 
 METADATA_PARTITION = UdfPartitionMetadata(
-    partition=PARTITION,
+    physical_partition=PARTITION,
     metadata_file_block=METADATA_FILE_BLOCK,
     mirror_file_block=MIRROR_FILE_BLOCK,
     mirror_has_own_copy=True,

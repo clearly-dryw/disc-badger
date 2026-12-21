@@ -303,7 +303,7 @@ class UdfFileSystem:
         self._metadata_files_reading[partition] = file_type
         try:
             metadata_file = self._read_metadata_file(
-                partition.partition,
+                partition.physical_partition,
                 block=block,
                 file_type=file_type,
             )

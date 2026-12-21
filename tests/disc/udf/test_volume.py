@@ -306,7 +306,7 @@ def test_read_volume_reads_the_partitions_in_map_order() -> None:
     assert read_volume(source_for(sectors)).partitions == (
         PARTITION,
         UdfPartitionMetadata(
-            partition=PARTITION,
+            physical_partition=PARTITION,
             metadata_file_block=64,
             mirror_file_block=96,
             mirror_has_own_copy=True,

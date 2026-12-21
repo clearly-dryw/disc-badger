@@ -113,21 +113,22 @@ class UdfPartitionMetadata:
     """A metadata partition: one whose blocks are those of the metadata file.
 
     Its block m is the m-th block of the metadata file, whose File Entry is in
-    `partition`. The mirror file maps the same blocks, so it can stand in where
-    the metadata file can't be read.
+    `physical_partition`. The mirror file maps the same blocks, so it can stand
+    in where the metadata file can't be read.
 
     Attributes:
-        partition: The partition holding the metadata file and its mirror.
-        metadata_file_block: The block of `partition` holding the metadata
+        physical_partition: The partition holding the metadata file and its
+            mirror.
+        metadata_file_block: The block of `physical_partition` holding the
+            metadata file's File Entry.
+        mirror_file_block: The block of `physical_partition` holding the mirror
             file's File Entry.
-        mirror_file_block: The block of `partition` holding the mirror file's
-            File Entry.
         mirror_has_own_copy: Whether the mirror file's data is a copy in other
             sectors. If not, the mirror file lists the metadata file's own
             sectors, and only its File Entry is a second copy.
     """
 
-    partition: UdfPartitionPhysical
+    physical_partition: UdfPartitionPhysical
     metadata_file_block: int
     mirror_file_block: int
     mirror_has_own_copy: bool
@@ -242,7 +243,7 @@ def parse_partition_map(
     # partition the map numbers holds.
     flags = partition_map[_METADATA_FLAGS_BYTE]
     return UdfPartitionMetadata(
-        partition=partition,
+        physical_partition=partition,
         metadata_file_block=parse_uint(
             partition_map[_METADATA_FILE_LOCATION_BYTES],
         ),
