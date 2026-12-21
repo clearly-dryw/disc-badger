@@ -207,6 +207,24 @@ class _Section:
     lines: tuple[str, ...]
 
 
+def _split_lines(text: str) -> list[str]:
+    """Return a text's lines, split only at newlines.
+
+    Args:
+        text: The text, its lines separated by newlines.
+    """
+    # Split as Python's parser does, so line numbers match those `ast`,
+    # `tokenize`, and editors give. `str.splitlines` also splits at other
+    # characters, such as Unicode's line separator, which would then vanish
+    # unchecked, and every line after one would be numbered wrong.
+    lines = text.split("\n")
+
+    # The last newline ends the last line, rather than starting another.
+    if lines[-1] == "":
+        del lines[-1]
+    return lines
+
+
 def _is_pinned_action(line: str) -> bool:
     """Return whether a line pins an action, and fits up to its comment.
 
@@ -448,7 +466,7 @@ def _comment_regions(source: str) -> list[list[Line]]:
         SyntaxError: If the file isn't valid Python.
         tokenize.TokenError: If the file isn't valid Python.
     """
-    lines = source.splitlines()
+    lines = _split_lines(source)
     tokens = tokenize.generate_tokens(io.StringIO(source).readline)
     starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
     at_end = [
@@ -512,7 +530,7 @@ def _docstrings(source: str) -> Iterator[list[Line]]:
     Raises:
         SyntaxError: If the file isn't valid Python.
     """
-    lines = source.splitlines()
+    lines = _split_lines(source)
     for node in ast.walk(ast.parse(source)):
         if not isinstance(
             node,
@@ -536,7 +554,7 @@ def _sections(docstring: str) -> list[_Section]:
     """
     found: list[tuple[str, int, list[str]]] = []
     inside = False
-    for index, line in enumerate(docstring.splitlines()):
+    for index, line in enumerate(_split_lines(docstring)):
         # A line with no indentation is a heading, or text outside every
         # section.
         if line and not line[0].isspace():
@@ -850,7 +868,7 @@ def _files(paths: list[str]) -> Iterator[pathlib.Path]:
 
 
 def _read_text(path: pathlib.Path) -> str | None:
-    """Return a file's text, or None if it's binary.
+    """Return a file's text, each line ended by a newline, or None if binary.
 
     Args:
         path: The file's path.
@@ -866,7 +884,10 @@ def _read_text(path: pathlib.Path) -> str | None:
         raise UnicodeDecodeError("utf-16", data, 0, len(_UTF_16_MARKS[0]), "")
     if b"\0" in data:
         return None
-    return data.decode("utf-8").replace("\r\n", "\n")
+    # End every line with a newline, as a lone carriage return ends one in
+    # Python, Markdown, and YAML too.
+    text = data.decode("utf-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _each(
@@ -1034,7 +1055,7 @@ def regions_config(source: str) -> list[list[Line]]:
     """
     # Take each line whose text starts with # as a comment. In a YAML block of
     # text, such as a step's shell commands, it's a shell comment: prose too.
-    lines = source.splitlines()
+    lines = _split_lines(source)
     starts = [
         (number, len(line) - len(line.lstrip()))
         for number, line in enumerate(lines, start=1)
@@ -1095,7 +1116,7 @@ def non_ascii_lines(source: str) -> list[int]:
     """
     return [
         number
-        for number, line in enumerate(source.splitlines(), start=1)
+        for number, line in enumerate(_split_lines(source), start=1)
         if _NOT_ASCII.search(line)
     ]
 
@@ -1323,7 +1344,7 @@ def long_lines(source: str) -> list[int]:
     # next line wouldn't help.
     return [
         number
-        for number, line in enumerate(source.splitlines(), start=1)
+        for number, line in enumerate(_split_lines(source), start=1)
         if _could_wrap(line.rstrip())
     ]
 

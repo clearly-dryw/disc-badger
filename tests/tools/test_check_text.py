@@ -791,6 +791,83 @@ def test_each_line_that_isnt_ascii_is_found() -> None:
     assert check_text.non_ascii_lines("fine\ncaf\u00e9\nfine\n") == [2]
 
 
+@pytest.mark.parametrize(
+    ("separator", "found"),
+    [
+        ("\u2028", [1, 2]),
+        ("\u2029", [1, 2]),
+        ("\x85", [1, 2]),
+        ("\x0b", [2]),
+        ("\x0c", [2]),
+        ("\x1c", [2]),
+    ],
+)
+def test_only_newlines_end_lines(
+    separator: str,
+    found: list[int],
+) -> None:
+    # Python ends lines only at newlines; splitting at another character would
+    # number every line after it wrong. The line holding a separator that isn't
+    # ASCII is reported too, except in a string in code.
+    text = f"a{separator}b\ncaf\u00e9\n"
+    assert check_text.non_ascii_lines(text) == found
+    regions = check_text.regions_python(f'x = "a{separator}b"\n# caf\u00e9\n')
+    assert check_text.non_ascii_prose(regions) == [2]
+    regions = check_text.regions_python(f'"""A{separator}b."""\n# caf\u00e9\n')
+    assert check_text.non_ascii_prose(regions) == found
+    regions = check_text.regions_config(f"# a{separator}b\n# caf\u00e9\n")
+    assert check_text.non_ascii_prose(regions) == found
+    assert check_text.long_lines(f"a{separator}b\n{'word ' * 20}\n") == [2]
+
+    # A heading after the separator is on the same line, so isn't a heading.
+    source = (
+        "def f() -> int:\n"
+        f'    """Count the things.{separator}Returns:\n'
+        "        The count.\n"
+        '    """\n'
+    )
+    assert check_text.missing_returns(source) == [2]
+
+
+def test_a_non_ascii_line_separator_in_prose_is_found() -> None:
+    source = "# a\u2028b\n"
+    assert check_text.non_ascii_prose(check_text.regions_python(source)) == [1]
+
+
+@pytest.mark.parametrize(
+    "endings",
+    [
+        ("\n", "\n", "\n"),
+        ("\r\n", "\r\n", "\r\n"),
+        ("\r", "\r", "\r"),
+        ("\r", "\r\n", "\n"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("name", "lines"),
+    [
+        ("notes.md", ("fine", "fine", "caf\u00e9")),
+        ("notes.py", ("x = 1", "# fine", "# caf\u00e9")),
+    ],
+)
+def test_every_line_ending_ends_a_line(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    endings: tuple[str, str, str],
+    name: str,
+    lines: tuple[str, str, str],
+) -> None:
+    # A carriage return and newline, a lone carriage return, and a mix of them
+    # each end a line, as they do in Python, Markdown, and YAML.
+    text = "".join(
+        line + ending for line, ending in zip(lines, endings, strict=True)
+    )
+    path = tmp_path / name
+    _ = path.write_bytes(text.encode())
+    assert check_text.main([str(path)]) == ExitCode.PROBLEMS
+    assert f"{name}:3: write prose in ASCII" in capsys.readouterr().out
+
+
 def test_a_file_that_isnt_utf_8_is_reported(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
