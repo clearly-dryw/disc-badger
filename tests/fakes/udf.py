@@ -18,6 +18,7 @@ from disc_badger.disc import SECTOR_SIZE_BYTES
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.udf.allocation_descriptor import UdfExtentRecorded
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
+from disc_badger.disc.udf.directory import UdfDirectoryEntry
 from disc_badger.disc.udf.partition import UdfBlockAddress, UdfPartitionPhysical
 from disc_badger.disc.udf.volume import UdfVolume
 from tests.fakes.file_source import FileSourceFake
@@ -40,6 +41,10 @@ PARTITION_SECTOR_COUNT = 512
 # directory's File Entry.
 FILE_SET_BLOCK = 0
 ROOT_BLOCK = 1
+
+# The block of the physical partition holding the File Entry of a file a FID
+# lists, unless a test gives another.
+LISTED_FILE_BLOCK = 20
 
 # A volume with a metadata partition, as UDF 2.50 and later record, has
 # partition reference 1 too: the blocks of the metadata file, whose File Entry
@@ -736,6 +741,44 @@ def file_identifier_descriptor(
         TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
         tag_location,
         bytes(raw[_TAG_SIZE_BYTES:]),
+    )
+
+
+def fid(
+    name: str,
+    block: int = LISTED_FILE_BLOCK,
+    characteristics: int = 0,
+    implementation_use: bytes = b"",
+) -> bytes:
+    """Return a FID naming `name`, in 8-bit characters.
+
+    Args:
+        name: The file's name.
+        block: The block of the physical partition holding its File Entry.
+        characteristics: Its File Characteristics.
+        implementation_use: Its Implementation Use field.
+    """
+    return file_identifier_descriptor(
+        compressed_unicode(name),
+        long_ad(block, size_bytes=2048),
+        characteristics=characteristics,
+        implementation_use=implementation_use,
+    )
+
+
+def listed(
+    name: str,
+    block: int,
+) -> UdfDirectoryEntry:
+    """Return the entry `fid(name, block)` gives.
+
+    Args:
+        name: The file's name.
+        block: The block of the physical partition holding its File Entry.
+    """
+    return UdfDirectoryEntry(
+        name=name,
+        address=UdfBlockAddress(partition=PARTITION, block=block),
     )
 
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import logging
 import re
 
 import pytest
@@ -8,9 +9,12 @@ from disc_badger.disc import DiscFormatError
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
 from disc_badger.disc.udf.directory import (
     FidFields,
+    UdfDirectory,
     UdfDirectoryEntry,
+    parse_directory,
     parse_directory_entry,
     parse_fid,
+    parse_fid_list,
 )
 from disc_badger.disc.udf.partition import UdfBlockAddress
 from tests.fakes import (
@@ -18,12 +22,16 @@ from tests.fakes import (
     DELETED_CHARACTERISTIC,
     DIRECTORY_CHARACTERISTIC,
     EXISTENCE_CHARACTERISTIC,
+    LISTED_FILE_BLOCK,
     METADATA_CHARACTERISTIC,
     PARENT_CHARACTERISTIC,
     PARTITION,
+    ROOT_BLOCK,
     compressed_unicode,
     descriptor,
+    fid,
     file_identifier_descriptor,
+    listed,
     long_ad,
     with_bad_checksum,
     with_bad_crc,
@@ -65,13 +73,13 @@ def make_fid_fields(
 
 def test_parse_fid_reads_its_fields() -> None:
     # 38 bytes, 32 of Implementation Use, and a 9-byte name, padded to 80.
-    fid = file_identifier_descriptor(
+    fid_data = file_identifier_descriptor(
         compressed_unicode(NAME),
         ENTRY_ICB,
         characteristics=DIRECTORY_CHARACTERISTIC,
         implementation_use=bytes(32),
     )
-    fields = parse_fid(bytes(8) + fid + bytes(8), offset=8)
+    fields = parse_fid(bytes(8) + fid_data + bytes(8), offset=8)
     assert fields == FidFields(
         bad_crc=False,
         characteristics=DIRECTORY_CHARACTERISTIC,
@@ -82,17 +90,17 @@ def test_parse_fid_reads_its_fields() -> None:
 
 
 def test_parse_fid_doesnt_check_its_location() -> None:
-    fid = file_identifier_descriptor(
+    fid_data = file_identifier_descriptor(
         compressed_unicode(NAME),
         ENTRY_ICB,
         tag_location=12345,
     )
-    assert parse_fid(fid, offset=0).file_identifier == b"\x08VIDEO_TS"
+    assert parse_fid(fid_data, offset=0).file_identifier == b"\x08VIDEO_TS"
 
 
 def test_parse_fid_reports_a_bad_crc() -> None:
-    fid = file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB)
-    assert parse_fid(with_bad_crc(fid), offset=0).bad_crc
+    fid_data = file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB)
+    assert parse_fid(with_bad_crc(fid_data), offset=0).bad_crc
 
 
 @pytest.mark.parametrize(
@@ -260,3 +268,221 @@ def test_parse_directory_entry_refuses_one_it_cant_use(
     with pytest.raises(DiscFormatError, match=f"^{re.escape(message)}$"):
         # It raises, so there is no result to use.
         _ = parse_directory_entry(fields, (PARTITION,))
+
+
+################################################################################
+# Directories
+################################################################################
+
+DIRECTORY_PATH = "/DIR"
+
+# The FID for the parent directory, which has no name.
+PARENT_FID = file_identifier_descriptor(
+    b"",
+    long_ad(ROOT_BLOCK, size_bytes=2048),
+    characteristics=PARENT_CHARACTERISTIC | DIRECTORY_CHARACTERISTIC,
+)
+
+
+def parse_directory_data(directory_data: bytes) -> UdfDirectory:
+    """Return the directory `directory_data` records, its FIDs from the start.
+
+    Args:
+        directory_data: The directory's data.
+    """
+    fid_list = parse_fid_list(directory_data, offset=0, preceding_fid_count=0)
+    return parse_directory(
+        fid_list,
+        path=DIRECTORY_PATH,
+        partitions=(PARTITION,),
+    )
+
+
+def test_parse_directory_lists_its_entries_in_order() -> None:
+    directory = parse_directory_data(
+        PARENT_FID
+        + fid("VIDEO_TS", block=11, characteristics=DIRECTORY_CHARACTERISTIC)
+        + fid("AUDIO_TS", block=12, characteristics=DIRECTORY_CHARACTERISTIC),
+    )
+    assert directory == UdfDirectory(
+        entries=(listed("VIDEO_TS", block=11), listed("AUDIO_TS", block=12)),
+        partly_parsed=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "directory_data",
+    [b"", PARENT_FID],
+    ids=["no data", "parent only"],
+)
+def test_parse_directory_reads_an_empty_directory(
+    directory_data: bytes,
+) -> None:
+    assert parse_directory_data(directory_data) == UdfDirectory(
+        entries=(),
+        partly_parsed=False,
+    )
+
+
+def test_parse_directory_ignores_too_few_bytes_for_a_fid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 37 bytes can't hold the fields every FID has.
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(fid("VIDEO_TS", block=11) + bytes(37))
+    assert directory == UdfDirectory(
+        entries=(listed("VIDEO_TS", block=11),),
+        partly_parsed=False,
+    )
+    assert not caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("invalid", "reason"),
+    [
+        (
+            with_bad_checksum(fid("D")),
+            "no FILE_IDENTIFIER_DESCRIPTOR at byte 120",
+        ),
+        (
+            # Its Implementation Use is longer than the rest of the data.
+            fid("D", implementation_use=bytes(1000))[:40],
+            (
+                "the FILE_IDENTIFIER_DESCRIPTOR at byte 120 runs past the "
+                "directory's data"
+            ),
+        ),
+    ],
+    ids=["bad tag", "past the data"],
+)
+def test_parse_directory_ends_at_an_invalid_fid(
+    invalid: bytes,
+    reason: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Three FIDs of 40 bytes, then one that isn't valid: the rest can't be
+    # found, so the FID after it gives no entry.
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(
+            fid("A", block=11)
+            + fid("B", block=12)
+            + fid("C", block=13)
+            + invalid
+            + fid("E", block=14),
+        )
+    assert directory == UdfDirectory(
+        entries=(
+            listed("A", block=11),
+            listed("B", block=12),
+            listed("C", block=13),
+        ),
+        partly_parsed=True,
+    )
+    assert caplog.messages == [
+        f"UDF directory '/DIR' is invalid from FID 4 ({reason})",
+    ]
+
+
+def test_parse_directory_skips_fids_it_cant_use(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The parent, deleted, and metadata FIDs give no file, so aren't logged.
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(
+            PARENT_FID
+            + fid("DELETED", characteristics=DELETED_CHARACTERISTIC)
+            + fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
+            + file_identifier_descriptor(
+                b"\x07AB",
+                long_ad(LISTED_FILE_BLOCK, size_bytes=2048),
+            )
+            + fid("A/B")
+            + fid("KEPT", block=11),
+        )
+    assert directory == UdfDirectory(
+        entries=(listed("KEPT", block=11),),
+        partly_parsed=False,
+    )
+    assert caplog.messages == [
+        (
+            "UDF directory '/DIR': FID 4 skipped (Compression ID 7 is neither "
+            "8 nor 16)"
+        ),
+        "UDF directory '/DIR': FID 5 skipped (the name 'A/B' holds '/')",
+    ]
+
+
+def test_parse_directory_keeps_the_first_of_names_alike_ignoring_case(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Case folding makes "STRASSE" and the same word with an Eszett alike, as
+    # lower case wouldn't.
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(
+            fid("VIDEO_TS", block=11)
+            + fid("video_ts", block=12)
+            + fid("STRASSE", block=13)
+            + fid("straße", block=14),
+        )
+    assert directory.entries == (
+        listed("VIDEO_TS", block=11),
+        listed("STRASSE", block=13),
+    )
+    assert caplog.messages == [
+        (
+            "UDF directory '/DIR': FID 2 skipped ('video_ts' is listed "
+            "already, ignoring case)"
+        ),
+        (
+            "UDF directory '/DIR': FID 4 skipped ('stra\\xdfe' is listed "
+            "already, ignoring case)"
+        ),
+    ]
+
+
+def test_parse_directory_lists_a_name_a_deleted_fid_had(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(
+            fid("VIDEO_TS", block=11, characteristics=DELETED_CHARACTERISTIC)
+            + fid("video_ts", block=12),
+        )
+    assert directory.entries == (listed("video_ts", block=12),)
+    assert not caplog.messages
+
+
+def test_parse_directory_reads_fids_up_to_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
+        2,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(fid("A") + fid("B"))
+    assert [file.name for file in directory.entries] == ["A", "B"]
+    assert not caplog.messages
+
+
+def test_parse_directory_ignores_the_fids_past_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The parent's FID counts toward the limit, though it gives no entry. The
+    # FID after the second isn't valid, but isn't parsed, so the list isn't
+    # partly parsed.
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
+        2,
+    )
+    with caplog.at_level(logging.WARNING):
+        directory = parse_directory_data(PARENT_FID + fid("A") + bytes(40))
+    assert directory == UdfDirectory(
+        entries=(listed("A", block=LISTED_FILE_BLOCK),),
+        partly_parsed=False,
+    )
+    assert caplog.messages == [
+        "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
+    ]

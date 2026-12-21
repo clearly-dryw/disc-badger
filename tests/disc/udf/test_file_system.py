@@ -12,7 +12,7 @@ from disc_badger.disc.udf.allocation_descriptor import (
     UdfExtentRecorded,
     UdfExtentUnrecorded,
 )
-from disc_badger.disc.udf.directory import UdfDirectory, UdfDirectoryEntry
+from disc_badger.disc.udf.directory import UdfDirectory
 from disc_badger.disc.udf.file_entry import UdfFileEntry
 from disc_badger.disc.udf.file_system import UdfFileSystem
 from disc_badger.disc.udf.partition import (
@@ -21,20 +21,16 @@ from disc_badger.disc.udf.partition import (
     UdfPartitionMetadata,
 )
 from tests.fakes import (
-    DELETED_CHARACTERISTIC,
-    DIRECTORY_CHARACTERISTIC,
     DIRECTORY_FILE_TYPE,
     EXPECTED_VOLUME,
     FILE_SET_BLOCK,
     MAIN_LOGICAL_LBA,
-    METADATA_CHARACTERISTIC,
     METADATA_FILE_BLOCK,
     METADATA_FILE_EXTENTS,
     METADATA_FILE_TYPE,
     METADATA_MIRROR_FILE_TYPE,
     MIRROR_FILE_BLOCK,
     MIRROR_FILE_EXTENTS,
-    PARENT_CHARACTERISTIC,
     PARTITION,
     PARTITION_FIRST_LBA,
     PARTITION_SECTOR_COUNT,
@@ -42,11 +38,11 @@ from tests.fakes import (
     ROOT_BLOCK,
     SectorSourceFake,
     allocation_extent_descriptor,
-    compressed_unicode,
     extended_file_entry,
+    fid,
     file_entry,
-    file_identifier_descriptor,
     file_set_descriptor,
+    listed,
     long_ad,
     metadata_block_lbas,
     metadata_udf_sectors,
@@ -1471,51 +1467,6 @@ def test_metadata_refuses_metadata_files_it_cant_use(
 
 DIRECTORY_PATH = "/DIR"
 
-# The FID for the parent directory, which has no name.
-PARENT_FID = file_identifier_descriptor(
-    b"",
-    long_ad(ROOT_BLOCK, size_bytes=2048),
-    characteristics=PARENT_CHARACTERISTIC | DIRECTORY_CHARACTERISTIC,
-)
-
-
-def fid(
-    name: str,
-    block: int = DATA_BLOCK,
-    characteristics: int = 0,
-    implementation_use: bytes = b"",
-) -> bytes:
-    """Return a FID naming `name`, in 8-bit characters.
-
-    Args:
-        name: The file's name.
-        block: The block of the physical partition holding its File Entry.
-        characteristics: Its File Characteristics.
-        implementation_use: Its Implementation Use field.
-    """
-    return file_identifier_descriptor(
-        compressed_unicode(name),
-        long_ad(block, size_bytes=2048),
-        characteristics=characteristics,
-        implementation_use=implementation_use,
-    )
-
-
-def listed(
-    name: str,
-    block: int,
-) -> UdfDirectoryEntry:
-    """Return the entry `fid(name, block)` gives.
-
-    Args:
-        name: The file's name.
-        block: The block of the physical partition holding its File Entry.
-    """
-    return UdfDirectoryEntry(
-        name=name,
-        address=UdfBlockAddress(partition=PARTITION, block=block),
-    )
-
 
 def read_entry_directory(source: SectorSourceFake) -> UdfDirectory:
     """Return the directory whose File Entry is at ENTRY_BLOCK of `source`.
@@ -1543,32 +1494,6 @@ def read_directory(directory_data: bytes) -> UdfDirectory:
     return read_entry_directory(source_for(with_entry(entry)))
 
 
-def test_read_directory_lists_its_entries_in_order() -> None:
-    directory = read_directory(
-        PARENT_FID
-        + fid("VIDEO_TS", block=11, characteristics=DIRECTORY_CHARACTERISTIC)
-        + fid("AUDIO_TS", block=12, characteristics=DIRECTORY_CHARACTERISTIC),
-    )
-    assert directory == UdfDirectory(
-        entries=(listed("VIDEO_TS", block=11), listed("AUDIO_TS", block=12)),
-        partly_parsed=False,
-    )
-
-
-@pytest.mark.parametrize(
-    "directory_data",
-    [b"", PARENT_FID],
-    ids=["no data", "parent only"],
-)
-def test_read_directory_reads_an_empty_directory(
-    directory_data: bytes,
-) -> None:
-    assert read_directory(directory_data) == UdfDirectory(
-        entries=(),
-        partly_parsed=False,
-    )
-
-
 def test_read_directory_reads_its_data_from_blocks() -> None:
     # 60 FIDs of 48 bytes each: the 43rd runs from the first block into the
     # second.
@@ -1585,170 +1510,6 @@ def test_read_directory_reads_its_data_from_blocks() -> None:
     }
     directory = read_entry_directory(source_for(with_entry(entry, blocks)))
     assert [file.name for file in directory.entries] == names
-
-
-def test_read_directory_ignores_too_few_bytes_for_a_fid(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # 37 bytes can't hold the fields every FID has.
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(fid("VIDEO_TS", block=11) + bytes(37))
-    assert directory == UdfDirectory(
-        entries=(listed("VIDEO_TS", block=11),),
-        partly_parsed=False,
-    )
-    assert not caplog.messages
-
-
-@pytest.mark.parametrize(
-    ("invalid", "reason"),
-    [
-        (
-            with_bad_checksum(fid("D")),
-            "no FILE_IDENTIFIER_DESCRIPTOR at byte 120",
-        ),
-        (
-            # Its Implementation Use is longer than the rest of the data.
-            fid("D", implementation_use=bytes(1000))[:40],
-            (
-                "the FILE_IDENTIFIER_DESCRIPTOR at byte 120 runs past the "
-                "directory's data"
-            ),
-        ),
-    ],
-    ids=["bad tag", "past the data"],
-)
-def test_read_directory_ends_at_an_invalid_fid(
-    invalid: bytes,
-    reason: str,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Three FIDs of 40 bytes, then one that isn't valid: the rest can't be
-    # found, so the FID after it gives no entry.
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(
-            fid("A", block=11)
-            + fid("B", block=12)
-            + fid("C", block=13)
-            + invalid
-            + fid("E", block=14),
-        )
-    assert directory == UdfDirectory(
-        entries=(
-            listed("A", block=11),
-            listed("B", block=12),
-            listed("C", block=13),
-        ),
-        partly_parsed=True,
-    )
-    assert caplog.messages == [
-        f"UDF directory '/DIR' is invalid from FID 4 ({reason})",
-    ]
-
-
-def test_read_directory_skips_fids_it_cant_use(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # The parent, deleted, and metadata FIDs give no file, so aren't logged.
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(
-            PARENT_FID
-            + fid("DELETED", characteristics=DELETED_CHARACTERISTIC)
-            + fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
-            + file_identifier_descriptor(
-                b"\x07AB",
-                long_ad(DATA_BLOCK, size_bytes=2048),
-            )
-            + fid("A/B")
-            + fid("KEPT", block=11),
-        )
-    assert directory == UdfDirectory(
-        entries=(listed("KEPT", block=11),),
-        partly_parsed=False,
-    )
-    assert caplog.messages == [
-        (
-            "UDF directory '/DIR': FID 4 skipped (Compression ID 7 is neither "
-            "8 nor 16)"
-        ),
-        "UDF directory '/DIR': FID 5 skipped (the name 'A/B' holds '/')",
-    ]
-
-
-def test_read_directory_keeps_the_first_of_names_alike_ignoring_case(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Case folding makes "STRASSE" and the same word with an Eszett alike, as
-    # lower case wouldn't.
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(
-            fid("VIDEO_TS", block=11)
-            + fid("video_ts", block=12)
-            + fid("STRASSE", block=13)
-            + fid("straße", block=14),
-        )
-    assert directory.entries == (
-        listed("VIDEO_TS", block=11),
-        listed("STRASSE", block=13),
-    )
-    assert caplog.messages == [
-        (
-            "UDF directory '/DIR': FID 2 skipped ('video_ts' is listed "
-            "already, ignoring case)"
-        ),
-        (
-            "UDF directory '/DIR': FID 4 skipped ('stra\\xdfe' is listed "
-            "already, ignoring case)"
-        ),
-    ]
-
-
-def test_read_directory_lists_a_name_a_deleted_fid_had(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(
-            fid("VIDEO_TS", block=11, characteristics=DELETED_CHARACTERISTIC)
-            + fid("video_ts", block=12),
-        )
-    assert directory.entries == (listed("video_ts", block=12),)
-    assert not caplog.messages
-
-
-def test_read_directory_reads_fids_up_to_its_limit(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    monkeypatch.setattr(
-        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
-        2,
-    )
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(fid("A") + fid("B"))
-    assert [file.name for file in directory.entries] == ["A", "B"]
-    assert not caplog.messages
-
-
-def test_read_directory_ignores_the_fids_past_its_limit(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # The parent's FID counts toward the limit, though it gives no entry. The
-    # FID after the second isn't valid, but isn't read, so the list isn't partly
-    # parsed.
-    monkeypatch.setattr(
-        "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
-        2,
-    )
-    with caplog.at_level(logging.WARNING):
-        directory = read_directory(PARENT_FID + fid("A") + bytes(40))
-    assert directory == UdfDirectory(
-        entries=(listed("A", block=DATA_BLOCK),),
-        partly_parsed=False,
-    )
-    assert caplog.messages == [
-        "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
-    ]
 
 
 def test_read_directory_reads_data_up_to_its_limit(
