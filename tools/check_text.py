@@ -34,6 +34,7 @@ import io
 import itertools
 import pathlib
 import re
+import string
 import sys
 import tokenize
 from collections.abc import Iterator
@@ -67,6 +68,13 @@ _DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
 # keyboard. An example that needs another character names it in words: "an
 # Eszett". Strings in code aren't prose, so aren't checked.
 _NOT_ASCII = re.compile(r"[^\x00-\x7f]")
+
+# The whitespace around a line of prose, and between its words: ASCII's alone.
+# `str.strip` and `str.split` also take Unicode's, such as a no-break space,
+# which the ASCII check would then never read, or a line would seem to hold no
+# word at all.
+_ASCII_WHITESPACE = string.whitespace
+_ASCII_WHITESPACE_RUN = re.compile(f"[{re.escape(_ASCII_WHITESPACE)}]+")
 
 # A comment that switches checks off, for a line, a block, or a whole file,
 # whichever tool reads it: ruff, its formatter, pyright, or another type
@@ -178,7 +186,7 @@ class Line:
 
     Attributes:
         number: The line number, from 1.
-        length: The physical line's length, without trailing spaces.
+        length: The physical line's length, without trailing ASCII whitespace.
         column: Where its text starts; for a docstring's first line, the column
             of the opening quotes, so it lines up with the lines after it.
         text: The prose itself, without comment markers or quotes.
@@ -340,7 +348,7 @@ def _check_group(group: list[Line]) -> Iterator[int]:
         group: The paragraph's or list item's lines.
     """
     for line, after in itertools.pairwise(group):
-        next_word = after.text.split()[0]
+        next_word = _ASCII_WHITESPACE_RUN.split(after.text, maxsplit=1)[0]
         if line.length + 1 + len(next_word) <= LINE_MAX_CHARS:
             yield line.number
 
@@ -416,9 +424,9 @@ def _comment_line(
     text = line[column + 1 :]
     return Line(
         number=number,
-        length=len(line.rstrip()),
-        column=column + 1 + len(text) - len(text.lstrip()),
-        text=text.strip(),
+        length=len(line.rstrip(_ASCII_WHITESPACE)),
+        column=column + 1 + len(text) - len(text.lstrip(_ASCII_WHITESPACE)),
+        text=text.strip(_ASCII_WHITESPACE),
     )
 
 
@@ -504,15 +512,15 @@ def _docstring_lines(
     found: list[Line] = []
     for number in range(statement.lineno, end + 1):
         raw = lines[number - 1]
-        column = len(raw) - len(raw.lstrip())
-        text = raw.strip()
+        column = len(raw) - len(raw.lstrip(_ASCII_WHITESPACE))
+        text = raw.strip(_ASCII_WHITESPACE)
         if number == statement.lineno:
             text = re.sub(r'^[rRbBuU]*("""|\'\'\')', "", text)
-        text = re.sub(r'("""|\'\'\')$', "", text).strip()
+        text = re.sub(r'("""|\'\'\')$', "", text).strip(_ASCII_WHITESPACE)
         found.append(
             Line(
                 number=number,
-                length=len(raw.rstrip()),
+                length=len(raw.rstrip(_ASCII_WHITESPACE)),
                 column=column,
                 text=text,
                 in_docstring=True,

@@ -829,9 +829,50 @@ def test_only_newlines_end_lines(
     assert check_text.missing_returns(source) == [2]
 
 
-def test_a_non_ascii_line_separator_in_prose_is_found() -> None:
-    source = "# a\u2028b\n"
-    assert check_text.non_ascii_prose(check_text.regions_python(source)) == [1]
+@pytest.mark.parametrize(
+    ("source", "number"),
+    [
+        ("# a\u2028b\n", 1),
+        ("# ab\u00a0\n", 1),
+        ("#\u2028ab\n", 1),
+        ("# ab\u3000\n", 1),
+        ("x = 1  # ab\u2029\n", 1),
+        ('"""Ab.\u2028"""\n', 1),
+        ('"""\u00a0Ab."""\n', 1),
+        ('"""\x85Ab.\n"""\n', 1),
+        ('"""Ab.\u00a0\n"""\n', 1),
+        ('"""Ab.\n\u00a0Cd.\n"""\n', 2),
+    ],
+)
+def test_whitespace_that_isnt_ascii_is_found_in_prose(
+    source: str,
+    number: int,
+) -> None:
+    # Find it even at the start or end of a comment's or docstring's line, where
+    # ASCII whitespace is trimmed.
+    regions = check_text.regions_python(source)
+    assert check_text.non_ascii_prose(regions) == [number]
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("notes.py", "# Ab.\n# \u00a0\n"),
+        ("notes.py", '"""Ab.\n\u00a0\n"""\n'),
+        ("notes.toml", "# Ab.\n# \u00a0\n"),
+    ],
+)
+def test_a_line_of_whitespace_that_isnt_ascii_is_found(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    text: str,
+) -> None:
+    # A line holding only such whitespace is prose, not a blank line.
+    path = tmp_path / name
+    _ = path.write_bytes(text.encode())
+    assert check_text.main([str(path)]) == ExitCode.PROBLEMS
+    assert f"{name}:2: write prose in ASCII" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
