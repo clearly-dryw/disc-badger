@@ -22,6 +22,7 @@ from disc_badger.disc.udf.partition import (
 )
 from tests.fakes import (
     DIRECTORY_FILE_TYPE,
+    DIRECTORY_PATH,
     EXPECTED_VOLUME,
     FILE_SET_BLOCK,
     MAIN_LOGICAL_LBA,
@@ -34,6 +35,7 @@ from tests.fakes import (
     PARTITION,
     PARTITION_FIRST_LBA,
     PARTITION_SECTOR_COUNT,
+    PLAIN_FILE_TYPE,
     RESERVE_LOGICAL_LBA,
     ROOT_BLOCK,
     SectorSourceFake,
@@ -68,7 +70,6 @@ ENTRY_ADDRESS = UdfBlockAddress(partition=PARTITION, block=ENTRY_BLOCK)
 DATA_BLOCK = 20
 OTHER_DATA_BLOCK = 30
 AED_BLOCK = 50
-PLAIN_FILE_TYPE = 5  # ECMA-167 part 4 section 14.6.6, restated on purpose.
 
 
 def read_file_system(
@@ -1464,8 +1465,6 @@ def test_metadata_refuses_metadata_files_it_cant_use(
 ################################################################################
 # Directories
 ################################################################################
-
-DIRECTORY_PATH = "/DIR"
 
 
 def read_entry_directory(source: SectorSourceFake) -> UdfDirectory:

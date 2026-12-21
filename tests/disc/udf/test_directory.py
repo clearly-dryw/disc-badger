@@ -10,17 +10,16 @@ from disc_badger.disc.udf.descriptor_tag import TagIdentifier
 from disc_badger.disc.udf.directory import (
     FidFields,
     UdfDirectory,
-    UdfDirectoryEntry,
     parse_directory,
     parse_directory_entry,
     parse_fid,
     parse_fid_list,
 )
-from disc_badger.disc.udf.partition import UdfBlockAddress
 from tests.fakes import (
     COMPRESSION_ID_16_BITS,
     DELETED_CHARACTERISTIC,
     DIRECTORY_CHARACTERISTIC,
+    DIRECTORY_PATH,
     EXISTENCE_CHARACTERISTIC,
     LISTED_FILE_BLOCK,
     METADATA_CHARACTERISTIC,
@@ -37,16 +36,14 @@ from tests.fakes import (
     with_bad_crc,
 )
 
-# Where the File Entry of each entry the tests parse is.
-ENTRY_BLOCK = 10
-ENTRY_ICB = long_ad(ENTRY_BLOCK, size_bytes=2048)
-ENTRY_ADDRESS = UdfBlockAddress(partition=PARTITION, block=ENTRY_BLOCK)
+# The ICB of the file a FID lists, as `fid` records it.
+LISTED_FILE_ICB = long_ad(LISTED_FILE_BLOCK, size_bytes=2048)
 NAME = "VIDEO_TS"
 
 
 def make_fid_fields(
     file_identifier: bytes = compressed_unicode(NAME),
-    icb: bytes = ENTRY_ICB,
+    icb: bytes = LISTED_FILE_ICB,
     characteristics: int = 0,
 ) -> FidFields:
     """Return the fields of a FID with a good CRC.
@@ -73,9 +70,8 @@ def make_fid_fields(
 
 def test_parse_fid_reads_its_fields() -> None:
     # 38 bytes, 32 of Implementation Use, and a 9-byte name, padded to 80.
-    fid_data = file_identifier_descriptor(
-        compressed_unicode(NAME),
-        ENTRY_ICB,
+    fid_data = fid(
+        NAME,
         characteristics=DIRECTORY_CHARACTERISTIC,
         implementation_use=bytes(32),
     )
@@ -83,7 +79,7 @@ def test_parse_fid_reads_its_fields() -> None:
     assert fields == FidFields(
         bad_crc=False,
         characteristics=DIRECTORY_CHARACTERISTIC,
-        icb=ENTRY_ICB,
+        icb=LISTED_FILE_ICB,
         file_identifier=b"\x08VIDEO_TS",
         size_bytes=80,
     )
@@ -92,14 +88,14 @@ def test_parse_fid_reads_its_fields() -> None:
 def test_parse_fid_doesnt_check_its_location() -> None:
     fid_data = file_identifier_descriptor(
         compressed_unicode(NAME),
-        ENTRY_ICB,
+        LISTED_FILE_ICB,
         tag_location=12345,
     )
     assert parse_fid(fid_data, offset=0).file_identifier == b"\x08VIDEO_TS"
 
 
 def test_parse_fid_reports_a_bad_crc() -> None:
-    fid_data = file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB)
+    fid_data = fid(NAME)
     assert parse_fid(with_bad_crc(fid_data), offset=0).bad_crc
 
 
@@ -107,18 +103,14 @@ def test_parse_fid_reports_a_bad_crc() -> None:
     ("directory_data", "message"),
     [
         (
-            file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB)[
-                :-1
-            ],
+            fid(NAME)[:-1],
             (
                 "the FILE_IDENTIFIER_DESCRIPTOR at byte 0 runs past the "
                 "directory's data"
             ),
         ),
         (
-            with_bad_checksum(
-                file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB),
-            ),
+            with_bad_checksum(fid(NAME)),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
         (
@@ -131,11 +123,7 @@ def test_parse_fid_reports_a_bad_crc() -> None:
             descriptor(
                 TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
                 0,
-                file_identifier_descriptor(
-                    compressed_unicode("A"),
-                    ENTRY_ICB,
-                )[16:]
-                + b"NEXT",
+                fid("A")[16:] + b"NEXT",
             ),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
@@ -169,9 +157,9 @@ def test_parse_fid_refuses_an_invalid_one(
 )
 def test_parse_directory_entry_lists_a_file(characteristics: int) -> None:
     fields = make_fid_fields(characteristics=characteristics)
-    assert parse_directory_entry(fields, (PARTITION,)) == UdfDirectoryEntry(
-        name=NAME,
-        address=ENTRY_ADDRESS,
+    assert parse_directory_entry(fields, (PARTITION,)) == listed(
+        NAME,
+        block=LISTED_FILE_BLOCK,
     )
 
 
@@ -244,7 +232,7 @@ def test_parse_directory_entry_decodes_its_name(
         ),
         (
             make_fid_fields(
-                icb=long_ad(ENTRY_BLOCK, 2048, partition_reference=5)
+                icb=long_ad(LISTED_FILE_BLOCK, 2048, partition_reference=5)
             ),
             "partition reference 5 has no partition map",
         ),
@@ -273,8 +261,6 @@ def test_parse_directory_entry_refuses_one_it_cant_use(
 ################################################################################
 # Directories
 ################################################################################
-
-DIRECTORY_PATH = "/DIR"
 
 # The FID for the parent directory, which has no name.
 PARENT_FID = file_identifier_descriptor(
@@ -394,7 +380,7 @@ def test_parse_directory_skips_fids_it_cant_use(
             + fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
             + file_identifier_descriptor(
                 b"\x07AB",
-                long_ad(LISTED_FILE_BLOCK, size_bytes=2048),
+                LISTED_FILE_ICB,
             )
             + fid("A/B")
             + fid("KEPT", block=11),

@@ -33,6 +33,15 @@ RESERVE_SEQUENCE_LBA = 48
 SEQUENCE_SECTOR_COUNT = 16
 ANCHOR_LBAS = (256, UDF_SECTOR_COUNT - 1)
 
+# Where a reader looks for the anchor on that disc, in order: sector 256, the
+# last sector, 256 before the last, then 512.
+ANCHOR_SEARCH_LBAS = (
+    256,
+    UDF_SECTOR_COUNT - 1,
+    UDF_SECTOR_COUNT - 1 - 256,
+    512,
+)
+
 # The volume's one partition, between the anchors.
 PARTITION_FIRST_LBA = 272
 PARTITION_SECTOR_COUNT = 512
@@ -70,6 +79,9 @@ TERMINATING_OFFSET = 3
 
 LOGICAL_VOLUME_IDENTIFIER = "MY_DISC"
 VOLUME_IDENTIFIER = "PVD_NAME"
+
+# The path a test gives a directory it reads, which messages name.
+DIRECTORY_PATH = "/DIR"
 
 # Where each sequence `udf_sectors` builds has its Logical Volume Descriptor.
 MAIN_LOGICAL_LBA = MAIN_SEQUENCE_LBA + LOGICAL_OFFSET

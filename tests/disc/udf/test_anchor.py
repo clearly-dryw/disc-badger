@@ -9,6 +9,7 @@ from disc_badger.disc.udf.anchor import read_anchor
 from disc_badger.disc.udf.extent import Extent
 from tests.fakes import (
     ANCHOR_LBAS,
+    ANCHOR_SEARCH_LBAS,
     MAIN_SEQUENCE_LBA,
     RESERVE_SEQUENCE_LBA,
     SEQUENCE_SECTOR_COUNT,
@@ -19,11 +20,6 @@ from tests.fakes import (
     with_bad_checksum,
     with_bad_crc,
 )
-
-# Where the anchor's copies are tried, in order, on a disc of UDF_SECTOR_COUNT:
-# sector 256, the last sector, 256 before the last, then 512. Restated here on
-# purpose, so a wrong one in the reader is caught.
-ANCHOR_ORDER = [256, 1023, 767, 512]
 
 EXPECTED_EXTENTS = [
     Extent(lba=MAIN_SEQUENCE_LBA, size_bytes=SEQUENCE_SECTOR_COUNT * 2048),
@@ -58,7 +54,7 @@ def test_read_anchor_tries_every_copy_in_order() -> None:
     sectors = {512: anchor(512)}
     source = source_for(sectors)
     assert read_anchor(source) == EXPECTED_EXTENTS
-    assert source.reads == [(lba, 1) for lba in ANCHOR_ORDER]
+    assert source.reads == [(lba, 1) for lba in ANCHOR_SEARCH_LBAS]
 
 
 def test_read_anchor_prefers_a_copy_without_a_bad_crc(
@@ -99,11 +95,11 @@ def test_read_anchor_raises_when_no_copy_is_valid() -> None:
 
 
 def test_read_anchor_raises_unread_when_no_copy_was_read() -> None:
-    source = source_for({}, unread=tuple(ANCHOR_ORDER))
+    source = source_for({}, unread=ANCHOR_SEARCH_LBAS)
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = read_anchor(source)
-    assert error_info.value.lba == ANCHOR_ORDER[0]
+    assert error_info.value.lba == ANCHOR_SEARCH_LBAS[0]
 
 
 def test_read_anchor_on_a_disc_too_small_for_its_copies() -> None:

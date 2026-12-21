@@ -10,7 +10,7 @@ from disc_badger.disc import (
     UnreadError,
 )
 from tests.fakes import (
-    ANCHOR_LBAS,
+    ANCHOR_SEARCH_LBAS,
     COMPRESSION_ID_16_BITS,
     EXPECTED_VOLUME,
     ISO9660_PRIMARY_LBA,
@@ -112,7 +112,7 @@ def test_structure_needs_its_udf_volume() -> None:
         _ = structure_of(iso9660_only)
     with pytest.raises(UnreadError):
         # It raises, so there is no result to use.
-        _ = structure_of({}, unread=(*ANCHOR_LBAS, 767, 512))
+        _ = structure_of({}, unread=ANCHOR_SEARCH_LBAS)
 
 
 def test_structure_label_needs_no_iso9660_sector_when_udf_names_it(
