@@ -66,10 +66,10 @@ _NAME_FORBIDDEN_CHARACTERS = ("/", "\\", "\0")
 # Bound a directory's data and the FIDs read from it, as the disc is untrusted
 # input. A real disc's directories typically list tens of files, in a few kB.
 # The standards allow far more: a Blu-ray's directory may list 100,000 clips,
-# numbered 00000 to 99999, each in a FID of 52 bytes, about 5 MiB in all. These
-# limits allow that with room to spare, and refuse a directory far beyond any
-# real disc's, which would take too long to read and too much memory to hold.
-# The FIDs skipped count too, as each is logged.
+# numbered 00000 to 99999, each in a FID of 52 bytes or more, at least 5 MiB in
+# all. These limits allow that with room to spare, and refuse a directory far
+# beyond any real disc's, which would take too long to read and too much memory
+# to hold. The FIDs skipped count too, as each is logged.
 DIRECTORY_MAX_SIZE_BYTES = 16 * 2**20  # 16 MiB
 _DIRECTORY_MAX_FIDS = 128 * 2**10  # 131,072
 

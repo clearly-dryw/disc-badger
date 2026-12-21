@@ -18,8 +18,12 @@ from disc_badger.disc.udf.extent import Extent, parse_extent
 # (ECMA-167 part 3 section 8.4.3).
 _SEQUENCE_NUMBER_BYTES = slice(16, 20)
 
-# The bounds of a walk through one sequence: a sequence is usually 16 sectors,
-# in one or two extents.
+# Bound the walk through one sequence, as the disc is untrusted input. A
+# sequence is typically recorded in one extent of 16 sectors, the fewest UDF
+# 2.60 allows (section 2's table). It holds a few descriptors, then a
+# Terminating Descriptor. The standards don't bound its length, as it may
+# continue in any number of extents (ECMA-167 part 3 section 8.4.2). These
+# limits allow 16 times the usual sectors, and 9 extents.
 _SEQUENCE_MAX_SECTORS = 256
 _SEQUENCE_MAX_POINTERS = 8
 

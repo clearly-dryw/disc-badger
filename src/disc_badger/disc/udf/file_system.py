@@ -70,8 +70,14 @@ _AED_ALLOCATION_DESCRIPTORS_LENGTH_BYTES = slice(20, 24)
 _AED_ALLOCATION_DESCRIPTORS_OFFSET = 24
 
 # Bound the Allocation Extent Descriptors read for one file, as the disc is
-# untrusted input: a real file needs few, if any. Each fits in one block, so
-# holds at most 253 extents, which bounds the file's extents to about a million.
+# untrusted input. A real disc's file typically needs none, as its File Entry
+# holds over a hundred extents. Most files take only a few, each up to just
+# under 1 GiB (UDF 2.60 section 2's table). A file a Blu-ray interleaves with
+# another takes more, and may need tens. The standards let a file take as many
+# extents as it has blocks. Each Allocation Extent Descriptor fits in one block
+# (the same table), so holds at most 253 extents, or 126 in the longer form a
+# Blu-ray uses. The limit allows about half a million: a 100 GB file in extents
+# of about 200 kB on average.
 _FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS = 4096
 
 # The File Set Descriptor, from ECMA-167 part 4 section 14.1, figure 9::
@@ -98,13 +104,14 @@ _FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS = 4096
 #     bytes 480-511  Reserved
 #
 # Its extent holds a sequence of them, which a Terminating Descriptor or the
-# extent's end ends (part 4 section 8.3.1); UDF 2.60 section 2.3.2 allows just
-# one.
+# extent's end ends (part 4 section 8.3.1). UDF 2.60 section 2.3.2 allows just
+# one, except on some write-once media, which may record several file sets.
 _ROOT_DIRECTORY_ICB_BYTES = slice(400, 416)
 
 # Bound the blocks read looking for the File Set Descriptor, as the disc is
-# untrusted input: a disc records one, usually followed by a Terminating
-# Descriptor.
+# untrusted input. A disc typically records it in the extent's first block,
+# followed by a Terminating Descriptor. The limit leaves room for 15 blocks
+# before it that aren't File Set Descriptors.
 _FILE_SET_MAX_BLOCKS = 16
 
 
@@ -920,9 +927,9 @@ class UdfFileSystem:
             if tag.identifier != TagIdentifier.FILE_SET_DESCRIPTOR:
                 continue
 
-            # Use the first File Set Descriptor, as a disc records only one. If
-            # no other copy has a good CRC, use it even with a bad one. Check it
-            # names a root directory.
+            # Use the first File Set Descriptor, as only some write-once media
+            # record more than one. If no other copy has a good CRC, use it even
+            # with a bad one. Check it names a root directory.
             if tag.bad_crc:
                 log_bad_crc(
                     TagIdentifier.FILE_SET_DESCRIPTOR,

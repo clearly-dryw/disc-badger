@@ -87,8 +87,13 @@ _MAP_TABLE_LENGTH_BYTES = slice(264, 268)
 _NUMBER_OF_PARTITION_MAPS_BYTES = slice(268, 272)
 _PARTITION_MAPS_OFFSET = 440
 
-# Cap the maps read, as the disc is untrusted input; a real disc has a few at
-# most.
+# Bound the partition maps read, as the disc is untrusted input. A DVD's volume
+# typically has one map, and a Blu-ray's two: one for its physical partition,
+# and one for its metadata partition. UDF 2.60 allows at most 3. Each of at most
+# 2 partitions has a Type 1 or sparable map (section 2's table and section
+# 2.2.9). A virtual or metadata partition adds one more (sections 2.2.8 and
+# 2.2.10). Section 2.2.4.7 allows no other kinds. The limit allows over 5 times
+# that.
 _LVD_MAX_PARTITION_MAPS = 16
 
 
