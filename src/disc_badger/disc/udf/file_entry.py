@@ -13,7 +13,7 @@ from disc_badger.disc.udf.allocation_descriptor import (
     ALLOCATION_EMBEDDED,
     UdfExtent,
 )
-from disc_badger.disc.udf.basic_types import format_standard_name, parse_uint
+from disc_badger.disc.udf.basic_types import parse_uint
 from disc_badger.disc.udf.descriptor_tag import (
     TagIdentifier,
     log_bad_crc,
@@ -103,11 +103,6 @@ class FileType(IntEnum):
     METADATA_FILE = 250
     METADATA_MIRROR_FILE = 251
 
-    @property
-    def file_type_name(self) -> str:
-        """The file type's name, as UDF writes it."""
-        return format_standard_name(self.name)
-
 
 @dataclass(frozen=True)
 class _FileEntryLayout:
@@ -192,7 +187,7 @@ class UdfFileEntry:
         Args:
             file_type: The type the file must be.
             description: The File Entry as the message names it, such as "the
-                Metadata File in block 8 of partition 0".
+                METADATA_FILE in block 8 of partition 0".
 
         Raises:
             DiscFormatError: If the file is of another type.
@@ -213,6 +208,8 @@ class FileEntryFields:
     blocks, which the file system reads.
 
     Attributes:
+        identifier: Which kind of File Entry it is: `FILE_ENTRY` or
+            `EXTENDED_FILE_ENTRY`.
         file_type: What the file is: a `FileType`, or another number.
         size_bytes: How many bytes the file holds: its Information Length.
         allocation_type: How the entry gives its data's extents, from its ICB
@@ -222,6 +219,7 @@ class FileEntryFields:
             itself.
     """
 
+    identifier: TagIdentifier
     file_type: int
     size_bytes: int
     allocation_type: int
@@ -251,8 +249,10 @@ def parse_file_entry(
     descriptor_location = describe_block(address)
     tag = parse_tag(entry, tag_location=address.block)
     if tag is None or tag.identifier not in _FILE_ENTRY_LAYOUTS:
-        name = TagIdentifier.FILE_ENTRY.descriptor_name
-        raise DiscFormatError(f"no {name} in {descriptor_location}")
+        names = " or ".join(
+            identifier.name for identifier in _FILE_ENTRY_LAYOUTS
+        )
+        raise DiscFormatError(f"no {names} in {descriptor_location}")
     identifier = TagIdentifier(tag.identifier)
     layout = _FILE_ENTRY_LAYOUTS[identifier]
 
@@ -274,7 +274,7 @@ def parse_file_entry(
     size_bytes = parse_uint(entry[_INFORMATION_LENGTH_BYTES])
     if size_bytes > disc_size_bytes:
         message = (
-            f"the File Entry in {descriptor_location} gives a size of "
+            f"the {identifier.name} in {descriptor_location} gives a size of "
             f"{size_bytes} bytes, more than the disc holds"
         )
         raise DiscFormatError(message)
@@ -309,6 +309,7 @@ def parse_file_entry(
         raise DiscFormatError(message)
 
     return FileEntryFields(
+        identifier=identifier,
         file_type=entry[_ICB_FILE_TYPE_BYTE],
         size_bytes=size_bytes,
         allocation_type=allocation_type,

@@ -167,7 +167,7 @@ def _parse_partition(
     """
     descriptor = partition_descriptors.get(number)
     if descriptor is None:
-        name = TagIdentifier.PARTITION_DESCRIPTOR.descriptor_name
+        name = TagIdentifier.PARTITION_DESCRIPTOR.name
         raise DiscFormatError(f"no {name} for partition {number}")
     return UdfPartitionPhysical(
         number=number,

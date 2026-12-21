@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Basic types, as ECMA-167 part 1 section 7 calls them: numbers and text.
-
-It also spells out names as the standards write them, for messages.
-"""
+"""Basic types, as ECMA-167 part 1 section 7 calls them: numbers and text."""
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 
@@ -98,14 +95,3 @@ def parse_entity_identifier(entity_id: bytes) -> str:
     """
     identifier = entity_id[_ENTITY_ID_IDENTIFIER_BYTES].rstrip(b"\0")
     return identifier.decode("latin-1")
-
-
-def format_standard_name(name: str) -> str:
-    """Return an enum member's name as the standards write it.
-
-    `PRIMARY_VOLUME_DESCRIPTOR` becomes "Primary Volume Descriptor".
-
-    Args:
-        name: The member's name.
-    """
-    return name.replace("_", " ").title()

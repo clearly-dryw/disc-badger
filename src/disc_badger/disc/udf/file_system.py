@@ -230,7 +230,7 @@ class UdfFileSystem:
         # Read the File Entry, and check it's of the file expected.
         address = UdfBlockAddress(partition=partition, block=block)
         file_entry = self.read_file_entry(address)
-        name = file_type.file_type_name
+        name = file_type.name
         file_entry.check_file_type(
             file_type,
             description=f"the {name} in {describe_block(address)}",
@@ -312,7 +312,7 @@ class UdfFileSystem:
             # in.
             _LOGGER.warning(
                 "UDF %s can't be used (%s)",
-                file_type.file_type_name,
+                file_type.name,
                 error,
             )
             self._metadata_files[key] = error
@@ -348,7 +348,7 @@ class UdfFileSystem:
         # mean its descriptors lead back into the partition it maps.
         file_type_reading = self._metadata_files_reading.get(partition)
         if file_type_reading is not None:
-            name = file_type_reading.file_type_name
+            name = file_type_reading.name
             message = f"the {name}'s descriptors are in the partition it maps"
             raise DiscFormatError(message)
 
@@ -584,7 +584,7 @@ class UdfFileSystem:
             tag is None
             or tag.identifier != TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR
         ):
-            name = TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR.descriptor_name
+            name = TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR.name
             raise DiscFormatError(f"no {name} in {descriptor_location}")
 
         # Use it even with a bad CRC, as no other copy has a good one.
@@ -653,12 +653,11 @@ class UdfFileSystem:
             # If the list continues past the limit, or leads back to one already
             # read, raise.
             if len(read_addresses) == _FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS:
-                name = (
-                    TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR.descriptor_name
-                )
+                name = TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR.name
                 message = (
-                    f"the File Entry in {descriptor_location} has more than "
-                    f"{_FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS} {name}s"
+                    f"the allocation descriptors in {descriptor_location} "
+                    f"continue in more than "
+                    f"{_FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS} {name} blocks"
                 )
                 raise DiscFormatError(message)
             list_location = describe_block(next_extent.address)
@@ -943,7 +942,7 @@ class UdfFileSystem:
                 raise DiscFormatError("no root directory")
             return root_extent.address
 
-        name = TagIdentifier.FILE_SET_DESCRIPTOR.descriptor_name
+        name = TagIdentifier.FILE_SET_DESCRIPTOR.name
         raise DiscFormatError(f"no {name}")
 
     def read_file_entry(self, address: UdfBlockAddress) -> UdfFileEntry:
@@ -987,8 +986,9 @@ class UdfFileSystem:
         # Check the extents hold the whole file.
         held_size_bytes = sum(extent.size_bytes for extent in extents)
         if held_size_bytes < fields.size_bytes:
+            name = fields.identifier.name
             message = (
-                f"the File Entry in {descriptor_location} gives a size of "
+                f"the {name} in {descriptor_location} gives a size of "
                 f"{fields.size_bytes} bytes, but its extents hold "
                 f"{held_size_bytes}"
             )

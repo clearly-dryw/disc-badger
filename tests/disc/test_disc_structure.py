@@ -105,7 +105,9 @@ def test_structure_needs_its_udf_volume() -> None:
     iso9660_only = {
         ISO9660_PRIMARY_LBA: iso9660_primary_volume_descriptor("ISO_NAME"),
     }
-    with pytest.raises(DiscFormatError, match="no UDF anchor"):
+    with pytest.raises(
+        DiscFormatError, match="no UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER"
+    ):
         # It raises, so there is no result to use.
         _ = structure_of(iso9660_only)
     with pytest.raises(UnreadError):

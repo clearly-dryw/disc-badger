@@ -191,7 +191,7 @@ def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
     if volume_descriptors.unread_lba is not None:
         raise UnreadError(volume_descriptors.unread_lba)
     if volume_descriptors.logical is None:
-        name = TagIdentifier.LOGICAL_VOLUME_DESCRIPTOR.descriptor_name
+        name = TagIdentifier.LOGICAL_VOLUME_DESCRIPTOR.name
         raise DiscFormatError(f"no {name}")
     lvd = volume_descriptors.logical.data
 

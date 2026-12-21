@@ -115,7 +115,10 @@ def test_file_source_udf_raises_for_a_directory_that_isnt_valid() -> None:
     file_source = make_file_source(source_for(sectors))
     with pytest.raises(
         DiscFormatError,
-        match=r"^no File Entry in block 1 of partition 0$",
+        match=(
+            r"^no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 1 of partition "
+            r"0$"
+        ),
     ):
         # It raises, so there is no result to use.
         _ = file_source.is_directory("BDMV")
@@ -127,7 +130,7 @@ def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
     sectors = udf_sectors_with_files(FILES)
     sectors[ROOT_LBA] = file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
     file_source = make_file_source(source_for(sectors))
-    message = r"^the root directory's File Entry has file type 5, not 4$"
+    message = r"^the root directory has file type 5, not 4$"
     for path in ("", "BDMV"):
         with pytest.raises(DiscFormatError, match=message):
             # It raises, so there is no result to use.

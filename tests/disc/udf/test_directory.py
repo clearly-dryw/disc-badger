@@ -103,7 +103,7 @@ def test_parse_fid_reports_a_bad_crc() -> None:
                 :-1
             ],
             (
-                "the File Identifier Descriptor at byte 0 runs past the "
+                "the FILE_IDENTIFIER_DESCRIPTOR at byte 0 runs past the "
                 "directory's data"
             ),
         ),
@@ -111,13 +111,13 @@ def test_parse_fid_reports_a_bad_crc() -> None:
             with_bad_checksum(
                 file_identifier_descriptor(compressed_unicode(NAME), ENTRY_ICB),
             ),
-            "no File Identifier Descriptor at byte 0",
+            "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
         (
             descriptor(TagIdentifier.FILE_ENTRY, 0, bytes(24)),
-            "no File Identifier Descriptor at byte 0",
+            "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
-        (bytes(40), "no File Identifier Descriptor at byte 0"),
+        (bytes(40), "no FILE_IDENTIFIER_DESCRIPTOR at byte 0"),
         (
             # A 40-byte FID whose CRC covers 4 bytes after it.
             descriptor(
@@ -129,7 +129,7 @@ def test_parse_fid_reports_a_bad_crc() -> None:
                 )[16:]
                 + b"NEXT",
             ),
-            "no File Identifier Descriptor at byte 0",
+            "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
     ],
     ids=[

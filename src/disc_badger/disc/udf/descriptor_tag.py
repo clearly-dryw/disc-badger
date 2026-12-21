@@ -6,7 +6,7 @@ from binascii import crc_hqx
 from dataclasses import dataclass
 from enum import IntEnum, unique
 
-from disc_badger.disc.udf.basic_types import format_standard_name, parse_uint
+from disc_badger.disc.udf.basic_types import parse_uint
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,11 +49,6 @@ class TagIdentifier(IntEnum):
     ALLOCATION_EXTENT_DESCRIPTOR = 258
     FILE_ENTRY = 261
     EXTENDED_FILE_ENTRY = 266
-
-    @property
-    def descriptor_name(self) -> str:
-        """The descriptor's name, as ECMA-167 writes it."""
-        return format_standard_name(self.name)
 
 
 @dataclass(frozen=True)
@@ -131,6 +126,6 @@ def log_bad_crc(
     """
     _LOGGER.warning(
         "UDF %s in %s has a bad CRC; used anyway",
-        identifier.descriptor_name,
+        identifier.name,
         descriptor_location,
     )

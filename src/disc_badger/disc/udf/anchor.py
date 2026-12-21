@@ -117,7 +117,8 @@ def read_anchor(source: SectorSource) -> list[Extent]:
         raise UnreadError(_ANCHOR_FIRST_LBA)
     if not bad_crc_anchors:
         sectors = ", ".join(str(lba) for lba in anchor_lbas)
-        raise DiscFormatError(f"no UDF anchor in sectors {sectors}")
+        name = TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER.name
+        raise DiscFormatError(f"no UDF {name} in sectors {sectors}")
 
     # Every copy read has a bad CRC: use the first, logging it, rather than lose
     # the volume.

@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from disc_badger.disc import DiscFormatError, UnreadError
+from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
 from disc_badger.disc.udf.partition import UdfPartitionMetadata
 from disc_badger.disc.udf.volume import read_volume
@@ -152,10 +152,22 @@ def test_read_volume_uses_a_bad_crc_rather_than_nothing(
         assert read_volume(source_for(sectors)) == EXPECTED_VOLUME
     assert caplog.messages == [
         (
-            "UDF Logical Volume Descriptor in sector "
+            "UDF LOGICAL_VOLUME_DESCRIPTOR in sector "
             f"{MAIN_LOGICAL_LBA} has a bad CRC; used anyway"
         ),
     ]
+
+
+def test_read_volume_needs_a_logical_volume_descriptor() -> None:
+    sectors = udf_sectors()
+    for lba in (MAIN_LOGICAL_LBA, RESERVE_LOGICAL_LBA):
+        sectors[lba] = bytes(SECTOR_SIZE_BYTES)
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^no LOGICAL_VOLUME_DESCRIPTOR$",
+    ):
+        # It raises, so there is no result to use.
+        _ = read_volume(source_for(sectors))
 
 
 def test_read_volume_needs_a_partition_descriptor_for_each_map() -> None:
@@ -165,7 +177,7 @@ def test_read_volume_needs_a_partition_descriptor_for_each_map() -> None:
         sectors[lba] = partition_descriptor(lba, partition_number=1)
     with pytest.raises(
         DiscFormatError,
-        match="no Partition Descriptor for partition 0",
+        match="no PARTITION_DESCRIPTOR for partition 0",
     ):
         # It raises, so there is no result to use.
         _ = read_volume(source_for(sectors))
@@ -329,7 +341,7 @@ def test_read_volume_needs_a_partition_descriptor_for_a_metadata_map() -> None:
     sectors = logical_volume_sectors(partition_maps=maps)
     with pytest.raises(
         DiscFormatError,
-        match="no Partition Descriptor for partition 1",
+        match="no PARTITION_DESCRIPTOR for partition 1",
     ):
         # It raises, so there is no result to use.
         _ = read_volume(source_for(sectors))

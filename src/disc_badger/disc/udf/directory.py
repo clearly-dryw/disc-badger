@@ -230,7 +230,7 @@ def parse_fid(
     # Find the File Identifier, after the Implementation Use, and the end of the
     # FID. Check the data holds the whole FID, padding included, as its CRC
     # covers that (UDF 2.60 section 2.2.1.2).
-    descriptor_name = TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR.descriptor_name
+    descriptor_name = TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR.name
     fixed_fields = directory_data[offset : offset + FID_FIXED_SIZE_BYTES]
     identifier_start = offset + _parse_identifier_offset(fixed_fields)
     identifier_end = (

@@ -79,7 +79,7 @@ def test_read_anchor_uses_a_copy_with_a_bad_crc_rather_than_none(
         assert read_anchor(source_for(sectors)) == EXPECTED_EXTENTS
     assert caplog.messages == [
         (
-            "UDF Anchor Volume Descriptor Pointer in sector 256 has a bad CRC; "
+            "UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER in sector 256 has a bad CRC; "
             "used anyway"
         ),
     ]
@@ -89,7 +89,10 @@ def test_read_anchor_raises_when_no_copy_is_valid() -> None:
     sectors = {lba: with_bad_checksum(anchor(lba)) for lba in ANCHOR_LBAS}
     with pytest.raises(
         DiscFormatError,
-        match="no UDF anchor in sectors 256, 1023, 767, 512",
+        match=(
+            "no UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER in sectors 256, 1023, "
+            "767, 512"
+        ),
     ):
         # It raises, so there is no result to use.
         _ = read_anchor(source_for(sectors))

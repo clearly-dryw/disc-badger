@@ -78,7 +78,7 @@ class FileSourceUdf(FileSource):
         if address == self._file_system.root_address:
             file_entry.check_file_type(
                 udf.FileType.DIRECTORY,
-                description="the root directory's File Entry",
+                description="the root directory",
             )
         return file_entry
 

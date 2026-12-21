@@ -177,7 +177,7 @@ def test_file_system_stops_at_a_terminating_descriptor() -> None:
         block_count=2,
         blocks={5: terminating_descriptor(5), 6: file_set_descriptor(6)},
     )
-    with pytest.raises(DiscFormatError, match=r"^no File Set Descriptor$"):
+    with pytest.raises(DiscFormatError, match=r"^no FILE_SET_DESCRIPTOR$"):
         # It raises, so there is no result to use.
         _ = read_file_system(sectors)
 
@@ -187,7 +187,7 @@ def test_file_system_bounds_its_search_for_the_file_set() -> None:
     # read. 16 is restated on purpose, so a wrong limit is caught.
     sectors = file_set_sectors(first_block=5, block_count=100, blocks={})
     source = source_for(sectors)
-    with pytest.raises(DiscFormatError, match=r"^no File Set Descriptor$"):
+    with pytest.raises(DiscFormatError, match=r"^no FILE_SET_DESCRIPTOR$"):
         # It raises, so there is no result to use.
         _ = UdfFileSystem(source)
     first_lba = PARTITION_FIRST_LBA + 5
@@ -218,7 +218,7 @@ def test_file_system_uses_a_file_set_descriptor_with_a_bad_crc(
         assert read_file_system(sectors).root_address.block == ROOT_BLOCK
     assert caplog.messages == [
         (
-            "UDF File Set Descriptor in block 0 of partition 0 has a bad CRC; "
+            "UDF FILE_SET_DESCRIPTOR in block 0 of partition 0 has a bad CRC; "
             "used anyway"
         ),
     ]
@@ -357,7 +357,7 @@ def test_read_file_entry_uses_one_with_a_bad_crc(
     with caplog.at_level(logging.WARNING):
         assert file_system.read_file_entry(ENTRY_ADDRESS).size_bytes == 0
     assert caplog.messages == [
-        "UDF File Entry in block 10 of partition 0 has a bad CRC; used anyway",
+        "UDF FILE_ENTRY in block 10 of partition 0 has a bad CRC; used anyway",
     ]
 
 
@@ -385,7 +385,7 @@ def test_read_file_entry_uses_an_allocation_extent_descriptor_with_a_bad_crc(
         )
     assert caplog.messages == [
         (
-            "UDF Allocation Extent Descriptor in block 50 of partition 0 has a "
+            "UDF ALLOCATION_EXTENT_DESCRIPTOR in block 50 of partition 0 has a "
             "bad CRC; used anyway"
         ),
     ]
@@ -413,11 +413,11 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
     [
         (
             with_entry(file_set_descriptor(ENTRY_BLOCK)),
-            "no File Entry in block 10 of partition 0",
+            "no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 10 of partition 0",
         ),
         (
             with_entry(file_entry(ENTRY_BLOCK + 1)),
-            "no File Entry in block 10 of partition 0",
+            "no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 10 of partition 0",
         ),
         (
             with_entry(
@@ -434,7 +434,7 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
                 file_entry(ENTRY_BLOCK, size_bytes=1024 * 2048 + 1),
             ),
             (
-                "the File Entry in block 10 of partition 0 gives a size of "
+                "the FILE_ENTRY in block 10 of partition 0 gives a size of "
                 "2097153 bytes, more than the disc holds"
             ),
         ),
@@ -483,7 +483,7 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
                 ),
             ),
             (
-                "the File Entry in block 10 of partition 0 gives a size of "
+                "the FILE_ENTRY in block 10 of partition 0 gives a size of "
                 "5000 bytes, but its extents hold 2048"
             ),
         ),
@@ -503,7 +503,7 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
         ),
         (
             continued_entry(file_entry(AED_BLOCK)),
-            "no Allocation Extent Descriptor in block 50 of partition 0",
+            "no ALLOCATION_EXTENT_DESCRIPTOR in block 50 of partition 0",
         ),
         (
             with_entry(
@@ -635,8 +635,8 @@ def test_read_file_entry_bounds_the_allocation_extent_descriptors(
     with pytest.raises(
         DiscFormatError,
         match=(
-            r"^the File Entry in block 10 of partition 0 has more than 1 "
-            r"Allocation Extent Descriptors$"
+            r"^the allocation descriptors in block 10 of partition 0 continue "
+            r"in more than 1 ALLOCATION_EXTENT_DESCRIPTOR blocks$"
         ),
     ):
         # It raises, so there is no result to use.
@@ -848,7 +848,7 @@ def test_metadata_uses_the_mirror_if_the_metadata_file_is_unread(
     assert source.reads.count((METADATA_FILE_LBA, 1)) == 1
     assert caplog.messages == [
         (
-            f"UDF Metadata File can't be used (sector {METADATA_FILE_LBA} "
+            f"UDF METADATA_FILE can't be used (sector {METADATA_FILE_LBA} "
             "wasn't read)"
         ),
     ]
@@ -873,7 +873,7 @@ def test_metadata_uses_the_mirror_if_the_metadata_file_is_invalid(
     # needed it.
     assert caplog.messages == [
         (
-            "UDF Metadata File can't be used (the Metadata File in block 8 of "
+            "UDF METADATA_FILE can't be used (the METADATA_FILE in block 8 of "
             "partition 0 has file type 5, not 250)"
         ),
     ]
@@ -943,7 +943,7 @@ def test_metadata_reads_the_mirror_only_when_needed(
     assert error_info.value.lba == METADATA_LBAS[ROOT_BLOCK]
     assert caplog.messages == [
         (
-            "UDF Metadata Mirror File can't be used (the Metadata Mirror File "
+            "UDF METADATA_MIRROR_FILE can't be used (the METADATA_MIRROR_FILE "
             "in block 200 of partition 0 has file type 5, not 251)"
         ),
     ]
@@ -1093,7 +1093,7 @@ def test_metadata_uses_a_bad_crc_if_the_mirror_has_no_good_copy(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF File Entry in block 1 of the metadata partition has a bad "
+            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
             "CRC; used anyway"
         ),
     ]
@@ -1115,7 +1115,7 @@ def test_metadata_keeps_a_bad_crc_over_a_terminating_descriptor(
     assert file_system.root_address == ROOT_ADDRESS
     assert caplog.messages == [
         (
-            "UDF File Set Descriptor in block 0 of the metadata partition has "
+            "UDF FILE_SET_DESCRIPTOR in block 0 of the metadata partition has "
             "a bad CRC; used anyway"
         ),
     ]
@@ -1196,7 +1196,7 @@ def test_metadata_uses_a_bad_crc_in_the_mirror_if_the_tag_isnt_valid(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF File Entry in block 1 of the metadata partition has a bad "
+            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
             "CRC; used anyway"
         ),
     ]
@@ -1227,7 +1227,10 @@ def test_metadata_refuses_a_descriptor_no_copy_has_a_valid_tag_for(
     file_system = UdfFileSystem(source)
     with pytest.raises(
         DiscFormatError,
-        match=r"^no File Entry in block 1 of the metadata partition$",
+        match=(
+            r"^no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 1 of the metadata "
+            r"partition$"
+        ),
     ):
         # It raises, so there is no result to use.
         _ = file_system.read_file_entry(ROOT_ADDRESS)
@@ -1293,7 +1296,7 @@ def test_metadata_uses_a_bad_crc_if_only_the_mirror_was_read(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF File Entry in block 1 of the metadata partition has a bad "
+            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
             "CRC; used anyway"
         ),
     ]
@@ -1387,7 +1390,7 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
                 lambda block, _: file_entry(block, file_type=PLAIN_FILE_TYPE),
             ),
             (
-                "the Metadata File in block 8 of partition 0 has file type 5, "
+                "the METADATA_FILE in block 8 of partition 0 has file type 5, "
                 "not 250"
             ),
         ),
@@ -1401,7 +1404,7 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
                     allocation_type=1,
                 ),
             ),
-            "the Metadata File's data isn't in blocks of its partition",
+            "the METADATA_FILE's data isn't in blocks of its partition",
         ),
         (
             with_metadata_entries(
@@ -1413,7 +1416,7 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
                     allocation_type=3,
                 ),
             ),
-            "the Metadata File's data isn't in blocks of its partition",
+            "the METADATA_FILE's data isn't in blocks of its partition",
         ),
         (
             with_metadata_entries(
@@ -1429,7 +1432,7 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
                     allocation_type=1,
                 ),
             ),
-            "the Metadata File's descriptors are in the partition it maps",
+            "the METADATA_FILE's descriptors are in the partition it maps",
         ),
         (
             with_metadata_entries(
@@ -1602,13 +1605,13 @@ def test_read_directory_ignores_too_few_bytes_for_a_fid(
     [
         (
             with_bad_checksum(fid("D")),
-            "no File Identifier Descriptor at byte 120",
+            "no FILE_IDENTIFIER_DESCRIPTOR at byte 120",
         ),
         (
             # Its Implementation Use is longer than the rest of the data.
             fid("D", implementation_use=bytes(1000))[:40],
             (
-                "the File Identifier Descriptor at byte 120 runs past the "
+                "the FILE_IDENTIFIER_DESCRIPTOR at byte 120 runs past the "
                 "directory's data"
             ),
         ),
@@ -1789,7 +1792,7 @@ def test_read_directory_raises_unread_for_unread_data() -> None:
 
 
 BAD_CRC_MESSAGE = (
-    "UDF File Identifier Descriptor in directory '/DIR' (FID 2) has a bad "
+    "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 2) has a bad "
     "CRC; used anyway"
 )
 
@@ -1931,7 +1934,7 @@ def test_read_directory_tries_an_unread_mirror_sector_once(
     assert directory.entries == (listed("A", block=11), listed("B", block=12))
     assert caplog.messages == [
         (
-            "UDF File Identifier Descriptor in directory '/DIR' (FID 1) has a "
+            "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 1) has a "
             "bad CRC; used anyway"
         ),
         BAD_CRC_MESSAGE,
@@ -2026,7 +2029,7 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_cant_be_used(
     assert directory.entries == (listed("A", block=11), listed("B", block=12))
     assert caplog.messages == [
         (
-            "UDF Metadata Mirror File can't be used (the Metadata Mirror File "
+            "UDF METADATA_MIRROR_FILE can't be used (the METADATA_MIRROR_FILE "
             "in block 200 of partition 0 has file type 5, not 251)"
         ),
         BAD_CRC_MESSAGE,
@@ -2069,7 +2072,7 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_doesnt_record_it(
             True,
             [
                 (
-                    "UDF Metadata File can't be used (the Metadata File in "
+                    "UDF METADATA_FILE can't be used (the METADATA_FILE in "
                     "block 8 of partition 0 has file type 5, not 250)"
                 ),
                 BAD_CRC_MESSAGE,
@@ -2270,8 +2273,9 @@ def test_read_directory_ends_at_a_fid_no_copy_is_valid_for(
     )
     assert caplog.messages == [
         (
-            "UDF directory '/DIR' is invalid from FID 2 (the File Identifier "
-            "Descriptor at byte 40 runs past the directory's data)"
+            "UDF directory '/DIR' is invalid from FID 2 (the "
+            "FILE_IDENTIFIER_DESCRIPTOR at byte 40 runs past the directory's "
+            "data)"
         ),
     ]
 
