@@ -39,19 +39,19 @@ from tests.fakes import (
     RESERVE_LOGICAL_LBA,
     ROOT_BLOCK,
     SectorSourceFake,
-    allocation_extent_descriptor,
-    extended_file_entry,
-    fid,
-    file_entry,
-    file_set_descriptor,
-    listed,
-    long_ad,
-    metadata_block_lbas,
-    metadata_udf_sectors,
-    short_ad,
-    source_for,
-    terminating_descriptor,
-    udf_sectors,
+    list_metadata_block_lbas,
+    make_allocation_extent_descriptor,
+    make_directory_entry,
+    make_extended_file_entry,
+    make_fid,
+    make_file_entry,
+    make_file_set_descriptor,
+    make_long_ad,
+    make_metadata_udf_sectors,
+    make_sector_source,
+    make_short_ad,
+    make_terminating_descriptor,
+    make_udf_sectors,
     with_bad_checksum,
     with_bad_crc,
     with_bytes,
@@ -76,16 +76,16 @@ def read_file_system(
     sectors: dict[int, bytes],
     unread: tuple[int, ...] = (),
 ) -> UdfFileSystem:
-    """Return the file system in `sectors`, as `source_for` holds them.
+    """Return the file system in `sectors`, as `make_sector_source` holds them.
 
     Args:
         sectors: Each sector's data, by its address.
         unread: The addresses of the sectors that weren't read.
     """
-    return UdfFileSystem(source_for(sectors, unread=unread))
+    return UdfFileSystem(make_sector_source(sectors, unread=unread))
 
 
-def with_entry(
+def make_entry_sectors(
     entry: bytes,
     blocks: dict[int, bytes] | None = None,
 ) -> dict[int, bytes]:
@@ -96,14 +96,14 @@ def with_entry(
         blocks: Other blocks' data, by block of the physical partition, or None
             for none.
     """
-    sectors = udf_sectors()
+    sectors = make_udf_sectors()
     sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = entry
     for block, data in (blocks or {}).items():
         sectors[PARTITION_FIRST_LBA + block] = data
     return sectors
 
 
-def recorded(
+def make_recorded_extent(
     block: int,
     size_bytes: int,
     partition: UdfPartition = PARTITION,
@@ -122,7 +122,7 @@ def recorded(
 
 
 def test_file_system_finds_the_root_directory() -> None:
-    file_system = read_file_system(udf_sectors())
+    file_system = read_file_system(make_udf_sectors())
     assert file_system.volume == EXPECTED_VOLUME
     assert file_system.root_address == UdfBlockAddress(
         partition=PARTITION,
@@ -132,7 +132,7 @@ def test_file_system_finds_the_root_directory() -> None:
     assert root.file_type == DIRECTORY_FILE_TYPE
 
 
-def file_set_sectors(
+def make_file_set_sectors(
     first_block: int,
     block_count: int,
     blocks: dict[int, bytes],
@@ -144,13 +144,13 @@ def file_set_sectors(
         block_count: How many blocks the extent has.
         blocks: The blocks' data, by block of the physical partition.
     """
-    sectors = udf_sectors()
+    sectors = make_udf_sectors()
     del sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK]
     for lba in (MAIN_LOGICAL_LBA, RESERVE_LOGICAL_LBA):
         sectors[lba] = with_bytes(
             sectors[lba],
             offset=248,  # Logical Volume Contents Use
-            data=long_ad(first_block, size_bytes=block_count * 2048),
+            data=make_long_ad(first_block, size_bytes=block_count * 2048),
         )
     for block, data in blocks.items():
         sectors[PARTITION_FIRST_LBA + block] = data
@@ -159,20 +159,23 @@ def file_set_sectors(
 
 def test_file_system_skips_blocks_before_the_file_set_descriptor() -> None:
     # Block 5 has no descriptor, and block 6 a descriptor of another kind.
-    sectors = file_set_sectors(
+    sectors = make_file_set_sectors(
         first_block=5,
         block_count=3,
-        blocks={6: file_entry(6), 7: file_set_descriptor(7)},
+        blocks={6: make_file_entry(6), 7: make_file_set_descriptor(7)},
     )
     file_system = read_file_system(sectors)
     assert file_system.root_address.block == ROOT_BLOCK
 
 
 def test_file_system_stops_at_a_terminating_descriptor() -> None:
-    sectors = file_set_sectors(
+    sectors = make_file_set_sectors(
         first_block=5,
         block_count=2,
-        blocks={5: terminating_descriptor(5), 6: file_set_descriptor(6)},
+        blocks={
+            5: make_terminating_descriptor(5),
+            6: make_file_set_descriptor(6),
+        },
     )
     with pytest.raises(DiscFormatError, match=r"^no FILE_SET_DESCRIPTOR$"):
         # It raises, so there is no result to use.
@@ -182,8 +185,8 @@ def test_file_system_stops_at_a_terminating_descriptor() -> None:
 def test_file_system_bounds_its_search_for_the_file_set() -> None:
     # An extent of 100 blocks with no File Set Descriptor: only the first 16 are
     # read. 16 is restated on purpose, so a wrong limit is caught.
-    sectors = file_set_sectors(first_block=5, block_count=100, blocks={})
-    source = source_for(sectors)
+    sectors = make_file_set_sectors(first_block=5, block_count=100, blocks={})
+    source = make_sector_source(sectors)
     with pytest.raises(DiscFormatError, match=r"^no FILE_SET_DESCRIPTOR$"):
         # It raises, so there is no result to use.
         _ = UdfFileSystem(source)
@@ -195,10 +198,10 @@ def test_file_system_bounds_its_search_for_the_file_set() -> None:
 
 
 def test_file_system_needs_a_root_directory() -> None:
-    sectors = udf_sectors()
-    sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK] = file_set_descriptor(
+    sectors = make_udf_sectors()
+    sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK] = make_file_set_descriptor(
         FILE_SET_BLOCK,
-        root_location=long_ad(ROOT_BLOCK, size_bytes=0),
+        root_location=make_long_ad(ROOT_BLOCK, size_bytes=0),
     )
     with pytest.raises(DiscFormatError, match=r"^no root directory$"):
         # It raises, so there is no result to use.
@@ -208,7 +211,7 @@ def test_file_system_needs_a_root_directory() -> None:
 def test_file_system_uses_a_file_set_descriptor_with_a_bad_crc(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = udf_sectors()
+    sectors = make_udf_sectors()
     lba = PARTITION_FIRST_LBA + FILE_SET_BLOCK
     sectors[lba] = with_bad_crc(sectors[lba])
     with caplog.at_level(logging.WARNING):
@@ -225,75 +228,75 @@ def test_file_system_raises_unread_for_an_unread_file_set() -> None:
     lba = PARTITION_FIRST_LBA + FILE_SET_BLOCK
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
-        _ = read_file_system(udf_sectors(), unread=(lba,))
+        _ = read_file_system(make_udf_sectors(), unread=(lba,))
     assert error_info.value.lba == lba
 
 
 def test_read_file_entry_reads_short_ads() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=4096)
-        + short_ad(OTHER_DATA_BLOCK, size_bytes=100),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=4096)
+        + make_short_ad(OTHER_DATA_BLOCK, size_bytes=100),
         size_bytes=4196,
         file_type=PLAIN_FILE_TYPE,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     assert file_system.read_file_entry(ENTRY_ADDRESS) == UdfFileEntry(
         file_type=PLAIN_FILE_TYPE,
         size_bytes=4196,
         extents=(
-            recorded(DATA_BLOCK, size_bytes=4096),
-            recorded(OTHER_DATA_BLOCK, size_bytes=100),
+            make_recorded_extent(DATA_BLOCK, size_bytes=4096),
+            make_recorded_extent(OTHER_DATA_BLOCK, size_bytes=100),
         ),
     )
 
 
 def test_read_file_entry_reads_an_extended_file_entrys_long_ads() -> None:
     # The second extent is allocated but not recorded.
-    entry = extended_file_entry(
+    entry = make_extended_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=long_ad(DATA_BLOCK, size_bytes=2048)
-        + long_ad(0, size_bytes=1000, extent_type=1),
+        allocation_descriptors=make_long_ad(DATA_BLOCK, size_bytes=2048)
+        + make_long_ad(0, size_bytes=1000, extent_type=1),
         size_bytes=3048,
         allocation_type=1,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
-        recorded(DATA_BLOCK, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK, size_bytes=2048),
         UdfExtentUnrecorded(size_bytes=1000),
     )
 
 
 def test_read_file_entry_reads_embedded_data() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=b"hello",
         size_bytes=5,
         allocation_type=3,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
         UdfExtentEmbedded(data=b"hello"),
     )
 
 
 def test_read_file_entry_ends_the_list_at_a_length_of_0() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=2048)
-        + short_ad(0, size_bytes=0)
-        + short_ad(OTHER_DATA_BLOCK, size_bytes=2048),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=2048)
+        + make_short_ad(0, size_bytes=0)
+        + make_short_ad(OTHER_DATA_BLOCK, size_bytes=2048),
         size_bytes=2048,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
-        recorded(DATA_BLOCK, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK, size_bytes=2048),
     )
 
 
 @pytest.mark.parametrize(
     ("make_entry", "lengths_offset"),
-    [(file_entry, 168), (extended_file_entry, 208)],
+    [(make_file_entry, 168), (make_extended_file_entry, 208)],
     ids=["File Entry", "Extended File Entry"],
 )
 def test_read_file_entry_skips_the_extended_attributes(
@@ -305,7 +308,8 @@ def test_read_file_entry_skips_the_extended_attributes(
     # then its Length of Allocation Descriptors.
     entry = make_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=bytes(8) + short_ad(DATA_BLOCK, size_bytes=2048),
+        allocation_descriptors=bytes(8)
+        + make_short_ad(DATA_BLOCK, size_bytes=2048),
         size_bytes=2048,
     )
     entry = with_bytes(
@@ -313,44 +317,50 @@ def test_read_file_entry_skips_the_extended_attributes(
         offset=lengths_offset,
         data=(8).to_bytes(length=4, byteorder="little") * 2,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
-        recorded(DATA_BLOCK, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK, size_bytes=2048),
     )
 
 
 def test_read_file_entry_follows_allocation_extent_descriptors() -> None:
     # The list continues in one descriptor, which continues in another.
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=2048)
-        + short_ad(AED_BLOCK, size_bytes=2048, extent_type=3),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=2048)
+        + make_short_ad(AED_BLOCK, size_bytes=2048, extent_type=3),
         size_bytes=3 * 2048,
     )
     blocks = {
-        AED_BLOCK: allocation_extent_descriptor(
+        AED_BLOCK: make_allocation_extent_descriptor(
             AED_BLOCK,
-            allocation_descriptors=short_ad(DATA_BLOCK + 1, size_bytes=2048)
-            + short_ad(AED_BLOCK + 1, size_bytes=2048, extent_type=3),
+            allocation_descriptors=make_short_ad(
+                DATA_BLOCK + 1,
+                size_bytes=2048,
+            )
+            + make_short_ad(AED_BLOCK + 1, size_bytes=2048, extent_type=3),
         ),
-        AED_BLOCK + 1: allocation_extent_descriptor(
+        AED_BLOCK + 1: make_allocation_extent_descriptor(
             AED_BLOCK + 1,
-            allocation_descriptors=short_ad(DATA_BLOCK + 2, size_bytes=2048),
+            allocation_descriptors=make_short_ad(
+                DATA_BLOCK + 2,
+                size_bytes=2048,
+            ),
         ),
     }
-    file_system = read_file_system(with_entry(entry, blocks=blocks))
+    file_system = read_file_system(make_entry_sectors(entry, blocks=blocks))
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
-        recorded(DATA_BLOCK, size_bytes=2048),
-        recorded(DATA_BLOCK + 1, size_bytes=2048),
-        recorded(DATA_BLOCK + 2, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK + 1, size_bytes=2048),
+        make_recorded_extent(DATA_BLOCK + 2, size_bytes=2048),
     )
 
 
 def test_read_file_entry_uses_one_with_a_bad_crc(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    entry = with_bad_crc(file_entry(ENTRY_BLOCK))
-    file_system = read_file_system(with_entry(entry))
+    entry = with_bad_crc(make_file_entry(ENTRY_BLOCK))
+    file_system = read_file_system(make_entry_sectors(entry))
     with caplog.at_level(logging.WARNING):
         assert file_system.read_file_entry(ENTRY_ADDRESS).size_bytes == 0
     assert caplog.messages == [
@@ -361,24 +371,24 @@ def test_read_file_entry_uses_one_with_a_bad_crc(
 def test_read_file_entry_uses_an_allocation_extent_descriptor_with_a_bad_crc(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(
+        allocation_descriptors=make_short_ad(
             AED_BLOCK,
             size_bytes=2048,
             extent_type=3,
         ),
         size_bytes=2048,
     )
-    aed = allocation_extent_descriptor(
+    aed = make_allocation_extent_descriptor(
         AED_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=2048),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=2048),
     )
-    sectors = with_entry(entry, blocks={AED_BLOCK: with_bad_crc(aed)})
+    sectors = make_entry_sectors(entry, blocks={AED_BLOCK: with_bad_crc(aed)})
     file_system = read_file_system(sectors)
     with caplog.at_level(logging.WARNING):
         assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
-            recorded(DATA_BLOCK, size_bytes=2048),
+            make_recorded_extent(DATA_BLOCK, size_bytes=2048),
         )
     assert caplog.messages == [
         (
@@ -388,38 +398,38 @@ def test_read_file_entry_uses_an_allocation_extent_descriptor_with_a_bad_crc(
     ]
 
 
-def continued_entry(aed: bytes) -> dict[int, bytes]:
+def make_continued_entry_sectors(aed: bytes) -> dict[int, bytes]:
     """Return a volume whose entry's list continues in `aed`, at AED_BLOCK.
 
     Args:
         aed: The Allocation Extent Descriptor's block.
     """
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(
+        allocation_descriptors=make_short_ad(
             AED_BLOCK,
             size_bytes=2048,
             extent_type=3,
         ),
     )
-    return with_entry(entry, blocks={AED_BLOCK: aed})
+    return make_entry_sectors(entry, blocks={AED_BLOCK: aed})
 
 
 @pytest.mark.parametrize(
     ("sectors", "message"),
     [
         (
-            with_entry(file_set_descriptor(ENTRY_BLOCK)),
+            make_entry_sectors(make_file_set_descriptor(ENTRY_BLOCK)),
             "no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 10 of partition 0",
         ),
         (
-            with_entry(file_entry(ENTRY_BLOCK + 1)),
+            make_entry_sectors(make_file_entry(ENTRY_BLOCK + 1)),
             "no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 10 of partition 0",
         ),
         (
-            with_entry(
+            make_entry_sectors(
                 with_bytes(
-                    file_entry(ENTRY_BLOCK),
+                    make_file_entry(ENTRY_BLOCK),
                     offset=20,  # Strategy Type
                     data=(4096).to_bytes(length=2, byteorder="little"),
                 ),
@@ -427,8 +437,8 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             "unsupported ICB strategy type 4096 in block 10 of partition 0",
         ),
         (
-            with_entry(
-                file_entry(ENTRY_BLOCK, size_bytes=1024 * 2048 + 1),
+            make_entry_sectors(
+                make_file_entry(ENTRY_BLOCK, size_bytes=1024 * 2048 + 1),
             ),
             (
                 "the FILE_ENTRY in block 10 of partition 0 gives a size of "
@@ -436,9 +446,9 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             ),
         ),
         (
-            with_entry(
+            make_entry_sectors(
                 with_bytes(
-                    file_entry(ENTRY_BLOCK),
+                    make_file_entry(ENTRY_BLOCK),
                     offset=172,  # Length of Allocation Descriptors
                     data=(2048).to_bytes(length=4, byteorder="little"),
                 ),
@@ -449,17 +459,20 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             ),
         ),
         (
-            with_entry(file_entry(ENTRY_BLOCK, allocation_type=2)),
+            make_entry_sectors(make_file_entry(ENTRY_BLOCK, allocation_type=2)),
             (
                 "unsupported allocation descriptor type 2 in block 10 of "
                 "partition 0"
             ),
         ),
         (
-            with_entry(
-                file_entry(
+            make_entry_sectors(
+                make_file_entry(
                     ENTRY_BLOCK,
-                    allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=2048)
+                    allocation_descriptors=make_short_ad(
+                        DATA_BLOCK,
+                        size_bytes=2048,
+                    )
                     + bytes(3),
                 ),
             ),
@@ -469,10 +482,10 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             ),
         ),
         (
-            with_entry(
-                file_entry(
+            make_entry_sectors(
+                make_file_entry(
                     ENTRY_BLOCK,
-                    allocation_descriptors=short_ad(
+                    allocation_descriptors=make_short_ad(
                         DATA_BLOCK,
                         size_bytes=2048,
                     ),
@@ -485,10 +498,10 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             ),
         ),
         (
-            with_entry(
-                file_entry(
+            make_entry_sectors(
+                make_file_entry(
                     ENTRY_BLOCK,
-                    allocation_descriptors=long_ad(
+                    allocation_descriptors=make_long_ad(
                         DATA_BLOCK,
                         size_bytes=2048,
                         partition_reference=5,
@@ -499,23 +512,23 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             "partition reference 5 has no partition map",
         ),
         (
-            continued_entry(file_entry(AED_BLOCK)),
+            make_continued_entry_sectors(make_file_entry(AED_BLOCK)),
             "no ALLOCATION_EXTENT_DESCRIPTOR in block 50 of partition 0",
         ),
         (
-            with_entry(
-                file_entry(
+            make_entry_sectors(
+                make_file_entry(
                     ENTRY_BLOCK,
-                    allocation_descriptors=short_ad(
+                    allocation_descriptors=make_short_ad(
                         AED_BLOCK,
                         size_bytes=30,
                         extent_type=3,
                     ),
                 ),
                 {
-                    AED_BLOCK: allocation_extent_descriptor(
+                    AED_BLOCK: make_allocation_extent_descriptor(
                         AED_BLOCK,
-                        allocation_descriptors=short_ad(
+                        allocation_descriptors=make_short_ad(
                             DATA_BLOCK,
                             size_bytes=2048,
                         ),
@@ -528,10 +541,10 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             ),
         ),
         (
-            continued_entry(
-                allocation_extent_descriptor(
+            make_continued_entry_sectors(
+                make_allocation_extent_descriptor(
                     AED_BLOCK,
-                    allocation_descriptors=short_ad(
+                    allocation_descriptors=make_short_ad(
                         AED_BLOCK,
                         size_bytes=2048,
                         extent_type=3,
@@ -541,27 +554,27 @@ def continued_entry(aed: bytes) -> dict[int, bytes]:
             "allocation descriptors lead back to block 50 of partition 0",
         ),
         (
-            with_entry(
-                file_entry(
+            make_entry_sectors(
+                make_file_entry(
                     ENTRY_BLOCK,
-                    allocation_descriptors=short_ad(
+                    allocation_descriptors=make_short_ad(
                         AED_BLOCK,
                         size_bytes=2048,
                         extent_type=3,
                     ),
                 ),
                 {
-                    AED_BLOCK: allocation_extent_descriptor(
+                    AED_BLOCK: make_allocation_extent_descriptor(
                         AED_BLOCK,
-                        allocation_descriptors=short_ad(
+                        allocation_descriptors=make_short_ad(
                             AED_BLOCK + 1,
                             size_bytes=2048,
                             extent_type=3,
                         ),
                     ),
-                    AED_BLOCK + 1: allocation_extent_descriptor(
+                    AED_BLOCK + 1: make_allocation_extent_descriptor(
                         AED_BLOCK + 1,
-                        allocation_descriptors=short_ad(
+                        allocation_descriptors=make_short_ad(
                             AED_BLOCK,
                             size_bytes=2048,
                             extent_type=3,
@@ -600,7 +613,7 @@ def test_read_file_entry_refuses_an_invalid_one(
 
 
 def test_read_file_entry_refuses_a_block_outside_its_partition() -> None:
-    file_system = read_file_system(udf_sectors())
+    file_system = read_file_system(make_udf_sectors())
     address = UdfBlockAddress(partition=PARTITION, block=PARTITION_SECTOR_COUNT)
     with pytest.raises(
         DiscFormatError,
@@ -618,10 +631,10 @@ def test_read_file_entry_bounds_the_allocation_extent_descriptors(
         "disc_badger.disc.udf.file_system._FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS",
         1,
     )
-    sectors = continued_entry(
-        allocation_extent_descriptor(
+    sectors = make_continued_entry_sectors(
+        make_allocation_extent_descriptor(
             AED_BLOCK,
-            allocation_descriptors=short_ad(
+            allocation_descriptors=make_short_ad(
                 AED_BLOCK + 1,
                 size_bytes=2048,
                 extent_type=3,
@@ -649,26 +662,26 @@ def test_read_file_entry_bounds_the_allocation_extent_descriptors(
 SPREAD_SIZE_BYTES = 2048 + 100 + 1000
 
 
-def spread_file() -> tuple[UdfFileSystem, UdfFileEntry, SectorSourceFake]:
+def make_spread_file() -> tuple[UdfFileSystem, UdfFileEntry, SectorSourceFake]:
     """Return a file system, the spread file's entry, and their source."""
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=2048)
-        + short_ad(0, size_bytes=100, extent_type=2)
-        + short_ad(OTHER_DATA_BLOCK, size_bytes=2048),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=2048)
+        + make_short_ad(0, size_bytes=100, extent_type=2)
+        + make_short_ad(OTHER_DATA_BLOCK, size_bytes=2048),
         size_bytes=SPREAD_SIZE_BYTES,
     )
-    sectors = with_entry(
+    sectors = make_entry_sectors(
         entry,
         {DATA_BLOCK: b"A" * 2048, OTHER_DATA_BLOCK: b"B" * 2048},
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     return file_system, file_system.read_file_entry(ENTRY_ADDRESS), source
 
 
 def test_read_file_range_reads_every_kind_of_extent() -> None:
-    file_system, entry, _ = spread_file()
+    file_system, entry, _ = make_spread_file()
     assert file_system.read_file_range(
         entry,
         offset=0,
@@ -677,7 +690,7 @@ def test_read_file_range_reads_every_kind_of_extent() -> None:
 
 
 def test_read_file_range_reads_only_the_blocks_it_needs() -> None:
-    file_system, entry, source = spread_file()
+    file_system, entry, source = make_spread_file()
     source.reads.clear()
     data = file_system.read_file_range(entry, offset=2000, size_bytes=200)
     assert data == b"A" * 48 + bytes(100) + b"B" * 52
@@ -688,7 +701,7 @@ def test_read_file_range_reads_only_the_blocks_it_needs() -> None:
 
 
 def test_read_file_range_skips_the_extents_before_the_range() -> None:
-    file_system, entry, source = spread_file()
+    file_system, entry, source = make_spread_file()
     source.reads.clear()
     data = file_system.read_file_range(entry, offset=2158, size_bytes=20)
     assert data == b"B" * 20
@@ -696,7 +709,7 @@ def test_read_file_range_skips_the_extents_before_the_range() -> None:
 
 
 def test_read_file_range_stops_at_the_end_of_the_range() -> None:
-    file_system, entry, source = spread_file()
+    file_system, entry, source = make_spread_file()
     source.reads.clear()
     data = file_system.read_file_range(entry, offset=0, size_bytes=2048)
     assert data == b"A" * 2048
@@ -704,13 +717,13 @@ def test_read_file_range_stops_at_the_end_of_the_range() -> None:
 
 
 def test_read_file_range_reads_consecutive_blocks_at_once() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=3 * 2048),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=3 * 2048),
         size_bytes=3 * 2048,
     )
     blocks = {DATA_BLOCK + index: bytes([index]) * 2048 for index in range(3)}
-    source = source_for(with_entry(entry, blocks=blocks))
+    source = make_sector_source(make_entry_sectors(entry, blocks=blocks))
     file_system = UdfFileSystem(source)
     file = file_system.read_file_entry(ENTRY_ADDRESS)
     source.reads.clear()
@@ -720,19 +733,19 @@ def test_read_file_range_reads_consecutive_blocks_at_once() -> None:
 
 
 def test_read_file_range_reads_embedded_data() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=b"hello",
         size_bytes=4,
         allocation_type=3,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     file = file_system.read_file_entry(ENTRY_ADDRESS)
     assert file_system.read_file_range(file, offset=1, size_bytes=3) == b"ell"
 
 
 def test_read_file_range_reads_nothing_for_no_bytes() -> None:
-    file_system, entry, source = spread_file()
+    file_system, entry, source = make_spread_file()
     source.reads.clear()
     assert file_system.read_file_range(entry, offset=0, size_bytes=0) == b""
     assert not source.reads
@@ -747,7 +760,7 @@ def test_read_file_range_refuses_a_range_outside_the_file(
     offset: int,
     size_bytes: int,
 ) -> None:
-    file_system, entry, _ = spread_file()
+    file_system, entry, _ = make_spread_file()
     with pytest.raises(
         ValueError,
         match=rf"in a file of {SPREAD_SIZE_BYTES} bytes$",
@@ -761,7 +774,7 @@ def test_read_file_range_refuses_a_range_outside_the_file(
 
 
 def test_read_file_range_raises_unread_for_an_unread_sector() -> None:
-    file_system, entry, source = spread_file()
+    file_system, entry, source = make_spread_file()
     source.unread.add(PARTITION_FIRST_LBA + OTHER_DATA_BLOCK)
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
@@ -774,15 +787,15 @@ def test_read_file_range_raises_unread_for_an_unread_sector() -> None:
 
 
 def test_read_file_range_refuses_a_block_outside_its_partition() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(
+        allocation_descriptors=make_short_ad(
             PARTITION_SECTOR_COUNT - 1,
             size_bytes=2 * 2048,
         ),
         size_bytes=2 * 2048,
     )
-    file_system = read_file_system(with_entry(entry))
+    file_system = read_file_system(make_entry_sectors(entry))
     file = file_system.read_file_entry(ENTRY_ADDRESS)
     with pytest.raises(
         DiscFormatError,
@@ -804,15 +817,15 @@ METADATA_PARTITION = UdfPartitionMetadata(
 )
 METADATA_FILE_LBA = PARTITION_FIRST_LBA + METADATA_FILE_BLOCK
 MIRROR_FILE_LBA = PARTITION_FIRST_LBA + MIRROR_FILE_BLOCK
-METADATA_LBAS = metadata_block_lbas(METADATA_FILE_EXTENTS)
-MIRROR_LBAS = metadata_block_lbas(MIRROR_FILE_EXTENTS)
+METADATA_LBAS = list_metadata_block_lbas(METADATA_FILE_EXTENTS)
+MIRROR_LBAS = list_metadata_block_lbas(MIRROR_FILE_EXTENTS)
 ROOT_ADDRESS = UdfBlockAddress(partition=METADATA_PARTITION, block=ROOT_BLOCK)
 
 
 def test_file_system_reads_the_file_set_in_the_metadata_partition() -> None:
-    source = source_for(metadata_udf_sectors())
+    source = make_sector_source(make_metadata_udf_sectors())
     file_system = UdfFileSystem(source)
-    assert file_system.volume.file_set_extent == recorded(
+    assert file_system.volume.file_set_extent == make_recorded_extent(
         FILE_SET_BLOCK,
         size_bytes=2048,
         partition=METADATA_PARTITION,
@@ -832,7 +845,10 @@ def test_file_system_reads_the_file_set_in_the_metadata_partition() -> None:
 def test_metadata_uses_the_mirror_if_the_metadata_file_is_unread(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    source = source_for(metadata_udf_sectors(), unread=(METADATA_FILE_LBA,))
+    source = make_sector_source(
+        make_metadata_udf_sectors(),
+        unread=(METADATA_FILE_LBA,),
+    )
     with caplog.at_level(logging.WARNING):
         file_system = UdfFileSystem(source)
         root = file_system.read_file_entry(file_system.root_address)
@@ -854,12 +870,12 @@ def test_metadata_uses_the_mirror_if_the_metadata_file_is_unread(
 def test_metadata_uses_the_mirror_if_the_metadata_file_is_invalid(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_udf_sectors()
-    sectors[METADATA_FILE_LBA] = file_entry(
+    sectors = make_metadata_udf_sectors()
+    sectors[METADATA_FILE_LBA] = make_file_entry(
         METADATA_FILE_BLOCK,
         file_type=PLAIN_FILE_TYPE,
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     with caplog.at_level(logging.WARNING):
         file_system = UdfFileSystem(source)
         root = file_system.read_file_entry(file_system.root_address)
@@ -878,16 +894,19 @@ def test_metadata_uses_the_mirror_if_the_metadata_file_is_invalid(
 
 def test_metadata_reads_a_blocks_mirror_copy_if_its_own_is_unread() -> None:
     unread = METADATA_LBAS[ROOT_BLOCK]
-    file_system = read_file_system(metadata_udf_sectors(), unread=(unread,))
+    file_system = read_file_system(
+        make_metadata_udf_sectors(),
+        unread=(unread,),
+    )
     root = file_system.read_file_entry(ROOT_ADDRESS)
     assert root.file_type == DIRECTORY_FILE_TYPE
 
 
 def test_metadata_finds_a_block_in_a_later_extent() -> None:
     # Metadata block 3 is the second block of the metadata file's second extent.
-    sectors = metadata_udf_sectors()
-    sectors[METADATA_LBAS[3]] = file_entry(3)
-    source = source_for(sectors)
+    sectors = make_metadata_udf_sectors()
+    sectors[METADATA_LBAS[3]] = make_file_entry(3)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     address = UdfBlockAddress(partition=METADATA_PARTITION, block=3)
     assert file_system.read_file_entry(address).file_type == DIRECTORY_FILE_TYPE
@@ -897,17 +916,17 @@ def test_metadata_finds_a_block_in_a_later_extent() -> None:
 def test_metadata_reads_the_mirror_for_a_block_not_recorded() -> None:
     # The metadata file's first two blocks are allocated but not recorded, so
     # the File Set Descriptor, in block 0, is read from the mirror.
-    sectors = metadata_udf_sectors()
-    sectors[METADATA_FILE_LBA] = file_entry(
+    sectors = make_metadata_udf_sectors()
+    sectors[METADATA_FILE_LBA] = make_file_entry(
         METADATA_FILE_BLOCK,
         allocation_descriptors=(
-            short_ad(16, size_bytes=2 * 2048, extent_type=1)
-            + short_ad(40, size_bytes=2 * 2048)
+            make_short_ad(16, size_bytes=2 * 2048, extent_type=1)
+            + make_short_ad(40, size_bytes=2 * 2048)
         ),
         size_bytes=4 * 2048,
         file_type=METADATA_FILE_TYPE,
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     assert UdfFileSystem(source).root_address == ROOT_ADDRESS
     assert (MIRROR_LBAS[FILE_SET_BLOCK], 1) in source.reads
     assert (METADATA_LBAS[FILE_SET_BLOCK], 1) not in source.reads
@@ -918,12 +937,12 @@ def test_metadata_reads_the_mirror_only_when_needed(
 ) -> None:
     # The mirror's File Entry isn't valid, which only matters once a block's own
     # sector can't be read.
-    sectors = metadata_udf_sectors()
-    sectors[MIRROR_FILE_LBA] = file_entry(
+    sectors = make_metadata_udf_sectors()
+    sectors[MIRROR_FILE_LBA] = make_file_entry(
         MIRROR_FILE_BLOCK,
         file_type=PLAIN_FILE_TYPE,
     )
-    source = source_for(sectors, unread=(METADATA_LBAS[ROOT_BLOCK],))
+    source = make_sector_source(sectors, unread=(METADATA_LBAS[ROOT_BLOCK],))
     with caplog.at_level(logging.WARNING):
         file_system = UdfFileSystem(source)
     assert not caplog.messages
@@ -948,7 +967,7 @@ def test_metadata_reads_the_mirror_only_when_needed(
 
 def test_metadata_raises_unread_if_neither_copy_of_a_block_was_read() -> None:
     unread = (METADATA_LBAS[ROOT_BLOCK], MIRROR_LBAS[ROOT_BLOCK])
-    file_system = read_file_system(metadata_udf_sectors(), unread=unread)
+    file_system = read_file_system(make_metadata_udf_sectors(), unread=unread)
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = file_system.read_file_entry(ROOT_ADDRESS)
@@ -959,8 +978,8 @@ def test_metadata_reads_a_shared_sector_once() -> None:
     # Without its own copy, the mirror gives the metadata file's sector: it
     # isn't read twice.
     unread = METADATA_LBAS[ROOT_BLOCK]
-    source = source_for(
-        metadata_udf_sectors(duplicate_metadata=False),
+    source = make_sector_source(
+        make_metadata_udf_sectors(duplicate_metadata=False),
         unread=(unread,),
     )
     file_system = UdfFileSystem(source)
@@ -975,7 +994,7 @@ def test_metadata_raises_a_kept_error_afresh_each_time() -> None:
     # wasn't read, so each read raises the error kept for the metadata file. Its
     # traceback doesn't grow with each raise.
     unread = (METADATA_FILE_LBA, MIRROR_LBAS[ROOT_BLOCK])
-    file_system = read_file_system(metadata_udf_sectors(), unread=unread)
+    file_system = read_file_system(make_metadata_udf_sectors(), unread=unread)
     frame_counts: list[int] = []
     for _ in range(2):
         with pytest.raises(UnreadError) as error_info:
@@ -992,14 +1011,14 @@ ENTRY_METADATA_BLOCK = 2
 AED_METADATA_BLOCK = 3
 
 
-def metadata_aed() -> bytes:
+def make_metadata_aed() -> bytes:
     """Return an Allocation Extent Descriptor at AED_METADATA_BLOCK.
 
     Its one short_ad gives the metadata partition's block 0.
     """
-    return allocation_extent_descriptor(
+    return make_allocation_extent_descriptor(
         AED_METADATA_BLOCK,
-        allocation_descriptors=short_ad(0, size_bytes=2048),
+        allocation_descriptors=make_short_ad(0, size_bytes=2048),
     )
 
 
@@ -1012,10 +1031,10 @@ def test_metadata_reads_the_mirror_for_a_descriptor_with_a_bad_crc(
     block: int,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     lba = METADATA_LBAS[block]
     sectors[lba] = with_bad_crc(sectors[lba])
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     with caplog.at_level(logging.WARNING):
         file_system = UdfFileSystem(source)
         root = file_system.read_file_entry(file_system.root_address)
@@ -1036,10 +1055,10 @@ def test_metadata_reads_the_mirror_for_an_aed_that_isnt_good(
     # A File Entry in the metadata partition, whose list continues in an
     # Allocation Extent Descriptor there. The metadata file's copy of the
     # descriptor has a bad CRC, or a tag that isn't valid; the mirror's is good.
-    sectors = metadata_udf_sectors()
-    entry = file_entry(
+    sectors = make_metadata_udf_sectors()
+    entry = make_file_entry(
         ENTRY_METADATA_BLOCK,
-        allocation_descriptors=short_ad(
+        allocation_descriptors=make_short_ad(
             AED_METADATA_BLOCK,
             size_bytes=2048,
             extent_type=3,
@@ -1048,8 +1067,8 @@ def test_metadata_reads_the_mirror_for_an_aed_that_isnt_good(
     )
     for lbas in (METADATA_LBAS, MIRROR_LBAS):
         sectors[lbas[ENTRY_METADATA_BLOCK]] = entry
-    sectors[METADATA_LBAS[AED_METADATA_BLOCK]] = spoil(metadata_aed())
-    sectors[MIRROR_LBAS[AED_METADATA_BLOCK]] = metadata_aed()
+    sectors[METADATA_LBAS[AED_METADATA_BLOCK]] = spoil(make_metadata_aed())
+    sectors[MIRROR_LBAS[AED_METADATA_BLOCK]] = make_metadata_aed()
     file_system = read_file_system(sectors)
     address = UdfBlockAddress(
         partition=METADATA_PARTITION,
@@ -1058,7 +1077,7 @@ def test_metadata_reads_the_mirror_for_an_aed_that_isnt_good(
     with caplog.at_level(logging.WARNING):
         extents = file_system.read_file_entry(address).extents
     assert extents == (
-        recorded(0, size_bytes=2048, partition=METADATA_PARTITION),
+        make_recorded_extent(0, size_bytes=2048, partition=METADATA_PARTITION),
     )
     assert not caplog.messages
 
@@ -1066,10 +1085,18 @@ def test_metadata_reads_the_mirror_for_an_aed_that_isnt_good(
 @pytest.mark.parametrize(
     ("mirror_copy", "unread"),
     [
-        (with_bad_crc(file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)), ()),
-        (file_set_descriptor(ROOT_BLOCK), ()),
-        (file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE), (MIRROR_LBAS[1],)),
-        (extended_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE), ()),
+        (
+            with_bad_crc(
+                make_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
+            ),
+            (),
+        ),
+        (make_file_set_descriptor(ROOT_BLOCK), ()),
+        (
+            make_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE),
+            (MIRROR_LBAS[1],),
+        ),
+        (make_extended_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE), ()),
     ],
     ids=["bad crc too", "another descriptor", "unread", "extended"],
 )
@@ -1080,7 +1107,7 @@ def test_metadata_uses_a_bad_crc_if_the_mirror_has_no_good_copy(
 ) -> None:
     # The metadata file's copy is used, logged: it's a directory, which the
     # mirror's isn't.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     lba = METADATA_LBAS[ROOT_BLOCK]
     sectors[lba] = with_bad_crc(sectors[lba])
     sectors[MIRROR_LBAS[ROOT_BLOCK]] = mirror_copy
@@ -1101,10 +1128,10 @@ def test_metadata_keeps_a_bad_crc_over_a_terminating_descriptor(
 ) -> None:
     # A Terminating Descriptor is expected in the File Set Descriptor's extent,
     # but isn't a copy of the File Set Descriptor.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     lba = METADATA_LBAS[FILE_SET_BLOCK]
     sectors[lba] = with_bad_crc(sectors[lba])
-    sectors[MIRROR_LBAS[FILE_SET_BLOCK]] = terminating_descriptor(
+    sectors[MIRROR_LBAS[FILE_SET_BLOCK]] = make_terminating_descriptor(
         FILE_SET_BLOCK,
     )
     with caplog.at_level(logging.WARNING):
@@ -1123,10 +1150,10 @@ def test_metadata_reads_a_shared_descriptor_with_a_bad_crc_once(
 ) -> None:
     # Without its own copy, the mirror gives the metadata file's sector: it
     # isn't read again.
-    sectors = metadata_udf_sectors(duplicate_metadata=False)
+    sectors = make_metadata_udf_sectors(duplicate_metadata=False)
     lba = METADATA_LBAS[ROOT_BLOCK]
     sectors[lba] = with_bad_crc(sectors[lba])
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     with caplog.at_level(logging.WARNING):
         root = file_system.read_file_entry(ROOT_ADDRESS)
@@ -1151,10 +1178,10 @@ def test_metadata_reads_the_mirror_for_a_descriptor_whose_tag_isnt_valid(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Zeros in block 0 make a valid tag, but of no descriptor expected there.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     lba = METADATA_LBAS[block]
     sectors[lba] = spoil(sectors[lba])
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     with caplog.at_level(logging.WARNING):
         file_system = UdfFileSystem(source)
         root = file_system.read_file_entry(file_system.root_address)
@@ -1168,8 +1195,8 @@ def test_metadata_reads_the_mirror_for_a_descriptor_of_another_kind(
 ) -> None:
     # The metadata file's copy is a valid File Set Descriptor, where the root's
     # File Entry is expected.
-    sectors = metadata_udf_sectors()
-    sectors[METADATA_LBAS[ROOT_BLOCK]] = file_set_descriptor(ROOT_BLOCK)
+    sectors = make_metadata_udf_sectors()
+    sectors[METADATA_LBAS[ROOT_BLOCK]] = make_file_set_descriptor(ROOT_BLOCK)
     file_system = read_file_system(sectors)
     with caplog.at_level(logging.WARNING):
         root = file_system.read_file_entry(ROOT_ADDRESS)
@@ -1182,7 +1209,7 @@ def test_metadata_uses_a_bad_crc_in_the_mirror_if_the_tag_isnt_valid(
 ) -> None:
     # A descriptor with a bad CRC can still be used, and one without a valid tag
     # can't.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     lba = METADATA_LBAS[ROOT_BLOCK]
     mirror_lba = MIRROR_LBAS[ROOT_BLOCK]
     sectors[lba] = with_bad_checksum(sectors[lba])
@@ -1202,8 +1229,8 @@ def test_metadata_uses_a_bad_crc_in_the_mirror_if_the_tag_isnt_valid(
 @pytest.mark.parametrize(
     ("duplicate_metadata", "mirror_copy"),
     [
-        (True, with_bad_checksum(file_entry(ROOT_BLOCK))),
-        (True, file_set_descriptor(ROOT_BLOCK)),
+        (True, with_bad_checksum(make_file_entry(ROOT_BLOCK))),
+        (True, make_file_set_descriptor(ROOT_BLOCK)),
         (False, None),
     ],
     ids=["mirror's tag not valid", "another descriptor", "no copy of its own"],
@@ -1215,12 +1242,12 @@ def test_metadata_refuses_a_descriptor_no_copy_has_a_valid_tag_for(
 ) -> None:
     # Without its own copy, the mirror gives the metadata file's sector: it
     # isn't read again.
-    sectors = metadata_udf_sectors(duplicate_metadata=duplicate_metadata)
+    sectors = make_metadata_udf_sectors(duplicate_metadata=duplicate_metadata)
     lba = METADATA_LBAS[ROOT_BLOCK]
     sectors[lba] = with_bad_checksum(sectors[lba])
     if mirror_copy is not None:
         sectors[MIRROR_LBAS[ROOT_BLOCK]] = mirror_copy
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     with pytest.raises(
         DiscFormatError,
@@ -1269,9 +1296,9 @@ def test_metadata_raises_unread_if_only_an_unread_copy_could_be_valid(
 ) -> None:
     # Another attempt may read the other copy, or the File Entry of the file
     # that says where it is.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     sectors[spoiled_lba] = with_bad_checksum(sectors[spoiled_lba])
-    source = source_for(sectors, unread=(unread_lba,))
+    source = make_sector_source(sectors, unread=(unread_lba,))
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = read_root_entry(source)
@@ -1281,7 +1308,7 @@ def test_metadata_raises_unread_if_only_an_unread_copy_could_be_valid(
 def test_metadata_uses_a_bad_crc_if_only_the_mirror_was_read(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     mirror_lba = MIRROR_LBAS[ROOT_BLOCK]
     sectors[mirror_lba] = with_bad_crc(sectors[mirror_lba])
     file_system = read_file_system(
@@ -1304,11 +1331,11 @@ def test_read_file_range_reads_blocks_across_metadata_extents() -> None:
     # the metadata file's first extent and the first of its second, so not
     # consecutive sectors. Block 1 holds the root's File Entry, which ends in
     # zeros.
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     sectors[METADATA_LBAS[2]] = b"C" * 2048
-    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(
+    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=long_ad(
+        allocation_descriptors=make_long_ad(
             1,
             size_bytes=2 * 2048,
             partition_reference=1,
@@ -1316,7 +1343,7 @@ def test_read_file_range_reads_blocks_across_metadata_extents() -> None:
         size_bytes=2 * 2048,
         allocation_type=1,
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     file = file_system.read_file_entry(ENTRY_ADDRESS)
     source.reads.clear()
@@ -1326,7 +1353,7 @@ def test_read_file_range_reads_blocks_across_metadata_extents() -> None:
 
 
 def test_metadata_refuses_a_block_past_the_metadata_file() -> None:
-    file_system = read_file_system(metadata_udf_sectors())
+    file_system = read_file_system(make_metadata_udf_sectors())
     address = UdfBlockAddress(partition=METADATA_PARTITION, block=4)
     with pytest.raises(
         DiscFormatError,
@@ -1336,7 +1363,7 @@ def test_metadata_refuses_a_block_past_the_metadata_file() -> None:
         _ = file_system.read_file_entry(address)
 
 
-def with_metadata_entries(
+def make_metadata_entry_sectors(
     make_entry: Callable[[int, int], bytes],
 ) -> dict[int, bytes]:
     """Return a metadata volume with the metadata file and mirror replaced.
@@ -1345,7 +1372,7 @@ def with_metadata_entries(
         make_entry: A function returning each one's File Entry, given its block
             and file type.
     """
-    sectors = metadata_udf_sectors()
+    sectors = make_metadata_udf_sectors()
     sectors[METADATA_FILE_LBA] = make_entry(
         METADATA_FILE_BLOCK,
         METADATA_FILE_TYPE,
@@ -1359,8 +1386,8 @@ def with_metadata_entries(
 
 def test_metadata_raises_unread_if_one_file_is_unread_and_one_invalid() -> None:
     # The unread one is reported, as another attempt might read it.
-    sectors = metadata_udf_sectors()
-    sectors[MIRROR_FILE_LBA] = file_entry(
+    sectors = make_metadata_udf_sectors()
+    sectors[MIRROR_FILE_LBA] = make_file_entry(
         MIRROR_FILE_BLOCK,
         file_type=PLAIN_FILE_TYPE,
     )
@@ -1375,7 +1402,7 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
     unread = (METADATA_FILE_LBA, MIRROR_FILE_LBA)
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
-        _ = read_file_system(metadata_udf_sectors(), unread=unread)
+        _ = read_file_system(make_metadata_udf_sectors(), unread=unread)
     assert error_info.value.lba == METADATA_FILE_LBA
 
 
@@ -1383,8 +1410,11 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
     ("sectors", "message"),
     [
         (
-            with_metadata_entries(
-                lambda block, _: file_entry(block, file_type=PLAIN_FILE_TYPE),
+            make_metadata_entry_sectors(
+                lambda block, _: make_file_entry(
+                    block,
+                    file_type=PLAIN_FILE_TYPE,
+                ),
             ),
             (
                 "the METADATA_FILE in block 8 of partition 0 has file type 5, "
@@ -1392,10 +1422,10 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
             ),
         ),
         (
-            with_metadata_entries(
-                lambda block, file_type: file_entry(
+            make_metadata_entry_sectors(
+                lambda block, file_type: make_file_entry(
                     block,
-                    long_ad(0, size_bytes=2048, partition_reference=1),
+                    make_long_ad(0, size_bytes=2048, partition_reference=1),
                     size_bytes=2048,
                     file_type=file_type,
                     allocation_type=1,
@@ -1404,8 +1434,8 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
             "the METADATA_FILE's data isn't in blocks of its partition",
         ),
         (
-            with_metadata_entries(
-                lambda block, file_type: file_entry(
+            make_metadata_entry_sectors(
+                lambda block, file_type: make_file_entry(
                     block,
                     allocation_descriptors=b"data",
                     size_bytes=4,
@@ -1416,10 +1446,10 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
             "the METADATA_FILE's data isn't in blocks of its partition",
         ),
         (
-            with_metadata_entries(
-                lambda block, file_type: file_entry(
+            make_metadata_entry_sectors(
+                lambda block, file_type: make_file_entry(
                     block,
-                    long_ad(
+                    make_long_ad(
                         0,
                         size_bytes=2048,
                         partition_reference=1,
@@ -1432,10 +1462,10 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
             "the METADATA_FILE's descriptors are in the partition it maps",
         ),
         (
-            with_metadata_entries(
-                lambda block, file_type: file_entry(
+            make_metadata_entry_sectors(
+                lambda block, file_type: make_file_entry(
                     block,
-                    short_ad(PARTITION_SECTOR_COUNT, size_bytes=2048),
+                    make_short_ad(PARTITION_SECTOR_COUNT, size_bytes=2048),
                     size_bytes=2048,
                     file_type=file_type,
                 ),
@@ -1484,30 +1514,32 @@ def read_directory(directory_data: bytes) -> UdfDirectory:
     Args:
         directory_data: The directory's data.
     """
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=directory_data,
         size_bytes=len(directory_data),
         allocation_type=3,
     )
-    return read_entry_directory(source_for(with_entry(entry)))
+    return read_entry_directory(make_sector_source(make_entry_sectors(entry)))
 
 
 def test_read_directory_reads_its_data_from_blocks() -> None:
     # 60 FIDs of 48 bytes each: the 43rd runs from the first block into the
     # second.
     names = [f"FILE{index:02}" for index in range(60)]
-    directory_data = b"".join(fid(name) for name in names)
-    entry = file_entry(
+    directory_data = b"".join(make_fid(name) for name in names)
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, len(directory_data)),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, len(directory_data)),
         size_bytes=len(directory_data),
     )
     blocks = {
         DATA_BLOCK: directory_data[:2048],
         DATA_BLOCK + 1: directory_data[2048:],
     }
-    directory = read_entry_directory(source_for(with_entry(entry, blocks)))
+    directory = read_entry_directory(
+        make_sector_source(make_entry_sectors(entry, blocks))
+    )
     assert [file.name for file in directory.entries] == names
 
 
@@ -1518,7 +1550,7 @@ def test_read_directory_reads_data_up_to_its_limit(
         "disc_badger.disc.udf.file_system.DIRECTORY_MAX_SIZE_BYTES",
         80,
     )
-    directory = read_directory(fid("A") + fid("B"))
+    directory = read_directory(make_fid("A") + make_fid("B"))
     assert [file.name for file in directory.entries] == ["A", "B"]
 
 
@@ -1534,17 +1566,17 @@ def test_read_directory_refuses_too_much_data(
         match=r"^the directory '/DIR' holds 80 bytes, more than 79$",
     ):
         # It raises, so there is no result to use.
-        _ = read_directory(fid("A") + fid("B"))
+        _ = read_directory(make_fid("A") + make_fid("B"))
 
 
 def test_read_directory_raises_unread_for_unread_data() -> None:
-    entry = file_entry(
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, size_bytes=80),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, size_bytes=80),
         size_bytes=80,
     )
     lba = PARTITION_FIRST_LBA + DATA_BLOCK
-    source = source_for(with_entry(entry), unread=(lba,))
+    source = make_sector_source(make_entry_sectors(entry), unread=(lba,))
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = read_entry_directory(source)
@@ -1562,16 +1594,23 @@ def test_read_directory_uses_a_fid_with_a_bad_crc(
 ) -> None:
     # A physical partition records each block once, so the block isn't read
     # again.
-    directory_data = fid("A", block=11) + with_bad_crc(fid("B", block=12))
-    entry = file_entry(
+    directory_data = make_fid("A", block=11) + with_bad_crc(
+        make_fid("B", block=12)
+    )
+    entry = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=short_ad(DATA_BLOCK, len(directory_data)),
+        allocation_descriptors=make_short_ad(DATA_BLOCK, len(directory_data)),
         size_bytes=len(directory_data),
     )
-    source = source_for(with_entry(entry, {DATA_BLOCK: directory_data}))
+    source = make_sector_source(
+        make_entry_sectors(entry, {DATA_BLOCK: directory_data})
+    )
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert source.reads.count((PARTITION_FIRST_LBA + DATA_BLOCK, 1)) == 1
 
@@ -1580,7 +1619,7 @@ def test_read_directory_uses_a_fid_with_a_bad_crc(
 DIRECTORY_METADATA_BLOCK = 2
 
 
-def metadata_directory_sectors(
+def make_metadata_directory_sectors(
     metadata_copy: bytes,
     mirror_copy: bytes | None,
 ) -> dict[int, bytes]:
@@ -1594,10 +1633,12 @@ def metadata_directory_sectors(
         mirror_copy: The directory's data in the mirror, or None for a mirror
             that gives the metadata file's sectors.
     """
-    sectors = metadata_udf_sectors(duplicate_metadata=mirror_copy is not None)
-    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(
+    sectors = make_metadata_udf_sectors(
+        duplicate_metadata=mirror_copy is not None
+    )
+    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = make_file_entry(
         ENTRY_BLOCK,
-        allocation_descriptors=long_ad(
+        allocation_descriptors=make_long_ad(
             DIRECTORY_METADATA_BLOCK,
             size_bytes=len(metadata_copy),
             partition_reference=1,
@@ -1623,16 +1664,20 @@ def test_read_directory_reads_the_mirror_for_fids_with_a_bad_crc(
     # The mirror's copies give other blocks, so they show which copy was used.
     # Its sector is read once for both, and the metadata file's isn't read
     # again.
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=(
-            with_bad_crc(fid("A", block=11)) + with_bad_crc(fid("B", block=12))
+            with_bad_crc(make_fid("A", block=11))
+            + with_bad_crc(make_fid("B", block=12))
         ),
-        mirror_copy=fid("A", block=13) + fid("B", block=14),
+        mirror_copy=make_fid("A", block=13) + make_fid("B", block=14),
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=13), listed("B", block=14))
+    assert directory.entries == (
+        make_directory_entry("A", block=13),
+        make_directory_entry("B", block=14),
+    )
     assert not caplog.messages
     for lbas in (METADATA_LBAS, MIRROR_LBAS):
         assert source.reads.count((lbas[DIRECTORY_METADATA_BLOCK], 1)) == 1
@@ -1640,25 +1685,28 @@ def test_read_directory_reads_the_mirror_for_fids_with_a_bad_crc(
 
 # The first FID ends 20 bytes before the first block does, so the second runs
 # into the next block.
-FIRST_OF_TWO_BLOCKS = fid("A", block=11, implementation_use=bytes(1988))
-SECOND_OF_TWO_BLOCKS = fid("B", block=12)
+FIRST_OF_TWO_BLOCKS = make_fid("A", block=11, implementation_use=bytes(1988))
+SECOND_OF_TWO_BLOCKS = make_fid("B", block=12)
 
 
 def test_read_directory_reads_the_mirror_for_a_fid_in_two_blocks(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=FIRST_OF_TWO_BLOCKS + with_bad_crc(SECOND_OF_TWO_BLOCKS),
         mirror_copy=FIRST_OF_TWO_BLOCKS + SECOND_OF_TWO_BLOCKS,
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert (
         len(FIRST_OF_TWO_BLOCKS)
         < SECTOR_SIZE_BYTES
         < len(FIRST_OF_TWO_BLOCKS + SECOND_OF_TWO_BLOCKS)
     )
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert not caplog.messages
 
 
@@ -1667,31 +1715,40 @@ def test_read_directory_uses_a_bad_crc_if_part_of_the_mirror_is_unread(
 ) -> None:
     # The mirror's second block wasn't read, so its copy of the second FID can't
     # be used, though its first block holds the part that differs.
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=FIRST_OF_TWO_BLOCKS + with_bad_crc(SECOND_OF_TWO_BLOCKS),
         mirror_copy=FIRST_OF_TWO_BLOCKS + SECOND_OF_TWO_BLOCKS,
     )
     unread = (MIRROR_LBAS[DIRECTORY_METADATA_BLOCK + 1],)
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors, unread=unread))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(
+            make_sector_source(sectors, unread=unread)
+        )
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
 
 
 def test_read_directory_tries_an_unread_mirror_sector_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=(
-            with_bad_crc(fid("A", block=11)) + with_bad_crc(fid("B", block=12))
+            with_bad_crc(make_fid("A", block=11))
+            + with_bad_crc(make_fid("B", block=12))
         ),
-        mirror_copy=fid("A", block=13) + fid("B", block=14),
+        mirror_copy=make_fid("A", block=13) + make_fid("B", block=14),
     )
     mirror_lba = MIRROR_LBAS[DIRECTORY_METADATA_BLOCK]
-    source = source_for(sectors, unread=(mirror_lba,))
+    source = make_sector_source(sectors, unread=(mirror_lba,))
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [
         (
             "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 1) has a "
@@ -1705,11 +1762,11 @@ def test_read_directory_tries_an_unread_mirror_sector_once(
 @pytest.mark.parametrize(
     ("mirror_copy", "unread"),
     [
-        (fid("A", block=11) + with_bad_crc(fid("B", block=13)), ()),
-        (fid("A", block=11) + fid("BB", block=13), ()),
-        (fid("A", block=11) + bytes(40), ()),
+        (make_fid("A", block=11) + with_bad_crc(make_fid("B", block=13)), ()),
+        (make_fid("A", block=11) + make_fid("BB", block=13), ()),
+        (make_fid("A", block=11) + bytes(40), ()),
         (
-            fid("A", block=11) + fid("B", block=13),
+            make_fid("A", block=11) + make_fid("B", block=13),
             (MIRROR_LBAS[DIRECTORY_METADATA_BLOCK],),
         ),
     ],
@@ -1720,14 +1777,18 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_has_no_good_copy(
     unread: tuple[int, ...],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
         mirror_copy=mirror_copy,
     )
-    source = source_for(sectors, unread=unread)
+    source = make_sector_source(sectors, unread=unread)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert source.reads.count((METADATA_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
 
@@ -1738,19 +1799,19 @@ def test_read_directory_reads_the_mirror_for_a_fid_in_two_extents(
     # The directory's first extent ends 8 bytes before its block does, and the
     # second starts at the next block. The second FID starts 12 bytes before the
     # first extent ends, so runs into the second.
-    first = fid("A", block=11, implementation_use=bytes(1988))
-    second = fid("B", block=12)
+    first = make_fid("A", block=11, implementation_use=bytes(1988))
+    second = make_fid("B", block=12)
     first_extent_size_bytes = len(first) + 12
-    sectors = metadata_udf_sectors()
-    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = file_entry(
+    sectors = make_metadata_udf_sectors()
+    sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = make_file_entry(
         ENTRY_BLOCK,
         allocation_descriptors=(
-            long_ad(
+            make_long_ad(
                 DIRECTORY_METADATA_BLOCK,
                 size_bytes=first_extent_size_bytes,
                 partition_reference=1,
             )
-            + long_ad(
+            + make_long_ad(
                 DIRECTORY_METADATA_BLOCK + 1,
                 size_bytes=len(second) - 12,
                 partition_reference=1,
@@ -1768,25 +1829,32 @@ def test_read_directory_reads_the_mirror_for_a_fid_in_two_extents(
             first_extent_size_bytes:
         ]
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(make_sector_source(sectors))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert not caplog.messages
 
 
 def test_read_directory_uses_a_bad_crc_if_the_mirror_cant_be_used(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
-        mirror_copy=fid("A", block=11) + fid("B", block=13),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
+        mirror_copy=make_fid("A", block=11) + make_fid("B", block=13),
     )
-    sectors[MIRROR_FILE_LBA] = file_entry(
+    sectors[MIRROR_FILE_LBA] = make_file_entry(
         MIRROR_FILE_BLOCK,
         file_type=PLAIN_FILE_TYPE,
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(make_sector_source(sectors))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [
         (
             "UDF METADATA_MIRROR_FILE can't be used (the METADATA_MIRROR_FILE "
@@ -1800,13 +1868,14 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_doesnt_record_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # The mirror records only the metadata partition's first two blocks.
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
-        mirror_copy=fid("A", block=11) + fid("B", block=13),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
+        mirror_copy=make_fid("A", block=11) + make_fid("B", block=13),
     )
-    sectors[MIRROR_FILE_LBA] = file_entry(
+    sectors[MIRROR_FILE_LBA] = make_file_entry(
         MIRROR_FILE_BLOCK,
-        allocation_descriptors=short_ad(
+        allocation_descriptors=make_short_ad(
             MIRROR_FILE_EXTENTS[0][0],
             size_bytes=2 * 2048,
         ),
@@ -1814,8 +1883,11 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_doesnt_record_it(
         file_type=METADATA_MIRROR_FILE_TYPE,
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(make_sector_source(sectors))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
 
 
@@ -1850,19 +1922,23 @@ def test_read_directory_reads_a_mirror_sector_used_already_once(
 ) -> None:
     # The block was read from the mirror, whose copy has the bad CRC, so the
     # mirror has no other copy to read.
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + fid("B", block=13),
-        mirror_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11) + make_fid("B", block=13),
+        mirror_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
     )
     if invalid_metadata_file:
-        sectors[METADATA_FILE_LBA] = file_entry(
+        sectors[METADATA_FILE_LBA] = make_file_entry(
             METADATA_FILE_BLOCK,
             file_type=PLAIN_FILE_TYPE,
         )
-    source = source_for(sectors, unread=unread)
+    source = make_sector_source(sectors, unread=unread)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == messages
     assert source.reads.count((MIRROR_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
 
@@ -1872,14 +1948,18 @@ def test_read_directory_reads_a_shared_fid_with_a_bad_crc_once(
 ) -> None:
     # Without its own copy, the mirror gives the metadata file's sector: it
     # isn't read again.
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
         mirror_copy=None,
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert source.reads.count((METADATA_LBAS[DIRECTORY_METADATA_BLOCK], 1)) == 1
 
@@ -1889,15 +1969,17 @@ def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
 ) -> None:
     # The directory's data is in its File Entry, which was read already, so the
     # mirror isn't needed.
-    directory_data = fid("A", block=11) + with_bad_crc(fid("B", block=12))
-    sectors = metadata_udf_sectors()
-    sectors[METADATA_LBAS[DIRECTORY_METADATA_BLOCK]] = file_entry(
+    directory_data = make_fid("A", block=11) + with_bad_crc(
+        make_fid("B", block=12)
+    )
+    sectors = make_metadata_udf_sectors()
+    sectors[METADATA_LBAS[DIRECTORY_METADATA_BLOCK]] = make_file_entry(
         DIRECTORY_METADATA_BLOCK,
         allocation_descriptors=directory_data,
         size_bytes=len(directory_data),
         allocation_type=3,
     )
-    source = source_for(sectors)
+    source = make_sector_source(sectors)
     file_system = UdfFileSystem(source)
     address = UdfBlockAddress(
         partition=METADATA_PARTITION,
@@ -1908,7 +1990,10 @@ def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
             file_system.read_file_entry(address),
             DIRECTORY_PATH,
         )
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert (MIRROR_FILE_LBA, 1) not in source.reads
 
@@ -1916,7 +2001,7 @@ def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
 # A FID whose tag isn't valid, and whose Implementation Use length says it takes
 # 56 bytes, though it holds the 40 a FID of a one-letter name takes.
 INVALID_FID = with_bad_checksum(
-    with_bytes(fid("B", block=12), offset=36, data=b"\x10\x00"),
+    with_bytes(make_fid("B", block=12), offset=36, data=b"\x10\x00"),
 )
 
 
@@ -1925,17 +2010,21 @@ def test_read_directory_reads_the_mirror_for_a_fid_that_isnt_valid(
 ) -> None:
     # The mirror's copy is 40 bytes, so the list continues after it there, not
     # where the metadata file's copy says it ends.
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + INVALID_FID + fid("C", block=13),
-        mirror_copy=fid("A", block=11) + fid("B", block=12) + bytes(40),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + INVALID_FID
+        + make_fid("C", block=13),
+        mirror_copy=make_fid("A", block=11)
+        + make_fid("B", block=12)
+        + bytes(40),
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert directory == UdfDirectory(
         entries=(
-            listed("A", block=11),
-            listed("B", block=12),
-            listed("C", block=13),
+            make_directory_entry("A", block=11),
+            make_directory_entry("B", block=12),
+            make_directory_entry("C", block=13),
         ),
         partly_parsed=False,
     )
@@ -1945,20 +2034,22 @@ def test_read_directory_reads_the_mirror_for_a_fid_that_isnt_valid(
 def test_read_directory_reads_the_mirror_for_each_fid_that_isnt_valid(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=(
-            with_bad_checksum(fid("A", block=11))
-            + fid("B", block=12)
-            + with_bad_checksum(fid("C", block=13))
+            with_bad_checksum(make_fid("A", block=11))
+            + make_fid("B", block=12)
+            + with_bad_checksum(make_fid("C", block=13))
         ),
-        mirror_copy=fid("A", block=11) + bytes(40) + fid("C", block=13),
+        mirror_copy=make_fid("A", block=11)
+        + bytes(40)
+        + make_fid("C", block=13),
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert directory.entries == (
-        listed("A", block=11),
-        listed("B", block=12),
-        listed("C", block=13),
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+        make_directory_entry("C", block=13),
     )
     assert not caplog.messages
 
@@ -1966,16 +2057,19 @@ def test_read_directory_reads_the_mirror_for_each_fid_that_isnt_valid(
 def test_read_directory_uses_a_bad_crc_in_the_mirror_for_a_fid_that_isnt_valid(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + INVALID_FID + fid("C", block=13),
-        mirror_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + INVALID_FID
+        + make_fid("C", block=13),
+        mirror_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert directory.entries == (
-        listed("A", block=11),
-        listed("B", block=12),
-        listed("C", block=13),
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+        make_directory_entry("C", block=13),
     )
     assert caplog.messages == [BAD_CRC_MESSAGE]
 
@@ -1985,20 +2079,24 @@ def test_read_directory_reads_the_mirror_for_a_bad_crc_after_a_mirror_fid(
 ) -> None:
     # The FID with a bad CRC starts where the mirror's copy of the FID before it
     # ends, so that's where its own mirror copy is read from.
-    sectors = metadata_directory_sectors(
+    sectors = make_metadata_directory_sectors(
         metadata_copy=(
-            fid("A", block=11) + INVALID_FID + with_bad_crc(fid("C", block=13))
+            make_fid("A", block=11)
+            + INVALID_FID
+            + with_bad_crc(make_fid("C", block=13))
         ),
         mirror_copy=(
-            fid("A", block=11) + fid("B", block=12) + fid("C", block=14)
+            make_fid("A", block=11)
+            + make_fid("B", block=12)
+            + make_fid("C", block=14)
         ),
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert directory.entries == (
-        listed("A", block=11),
-        listed("B", block=12),
-        listed("C", block=14),
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+        make_directory_entry("C", block=14),
     )
     assert not caplog.messages
 
@@ -2006,12 +2104,12 @@ def test_read_directory_reads_the_mirror_for_a_bad_crc_after_a_mirror_fid(
 @pytest.mark.parametrize(
     "mirror_copy",
     [
-        fid("A", block=11) + with_bad_checksum(fid("B", block=12)),
+        make_fid("A", block=11) + with_bad_checksum(make_fid("B", block=12)),
         # Its Implementation Use length says it takes 72 bytes, more than the 40
         # left in the directory's data.
         (
-            fid("A", block=11)
-            + with_bytes(fid("B", block=12), offset=36, data=b"\x20\x00")
+            make_fid("A", block=11)
+            + with_bytes(make_fid("B", block=12), offset=36, data=b"\x20\x00")
         ),
         None,
     ],
@@ -2021,14 +2119,14 @@ def test_read_directory_ends_at_a_fid_no_copy_is_valid_for(
     mirror_copy: bytes | None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + INVALID_FID,
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11) + INVALID_FID,
         mirror_copy=mirror_copy,
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
+        directory = read_entry_directory(make_sector_source(sectors))
     assert directory == UdfDirectory(
-        entries=(listed("A", block=11),),
+        entries=(make_directory_entry("A", block=11),),
         partly_parsed=True,
     )
     assert caplog.messages == [
@@ -2062,29 +2160,37 @@ def test_read_directory_raises_unread_if_only_an_unread_copy_could_be_valid(
 ) -> None:
     # Another attempt may read the other copy, or the File Entry of the file
     # that says where it is.
-    valid_copy = fid("A", block=11) + fid("B", block=12)
-    invalid_copy = fid("A", block=11) + INVALID_FID
-    sectors = metadata_directory_sectors(
+    valid_copy = make_fid("A", block=11) + make_fid("B", block=12)
+    invalid_copy = make_fid("A", block=11) + INVALID_FID
+    sectors = make_metadata_directory_sectors(
         metadata_copy=valid_copy if invalid_in_mirror else invalid_copy,
         mirror_copy=invalid_copy if invalid_in_mirror else valid_copy,
     )
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
-        _ = read_entry_directory(source_for(sectors, unread=(unread_lba,)))
+        _ = read_entry_directory(
+            make_sector_source(sectors, unread=(unread_lba,))
+        )
     assert error_info.value.lba == unread_lba
 
 
 def test_read_directory_uses_a_bad_crc_if_only_the_mirror_was_read(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + fid("B", block=12),
-        mirror_copy=fid("A", block=11) + with_bad_crc(fid("B", block=12)),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11) + make_fid("B", block=12),
+        mirror_copy=make_fid("A", block=11)
+        + with_bad_crc(make_fid("B", block=12)),
     )
     unread = (METADATA_LBAS[DIRECTORY_METADATA_BLOCK],)
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors, unread=unread))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(
+            make_sector_source(sectors, unread=unread)
+        )
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [BAD_CRC_MESSAGE]
 
 
@@ -2096,13 +2202,18 @@ def test_read_directory_counts_fids_from_the_mirror_toward_its_limit(
         "disc_badger.disc.udf.directory._DIRECTORY_MAX_FIDS",
         2,
     )
-    sectors = metadata_directory_sectors(
-        metadata_copy=fid("A", block=11) + INVALID_FID + fid("C", block=13),
-        mirror_copy=fid("A", block=11) + fid("B", block=12),
+    sectors = make_metadata_directory_sectors(
+        metadata_copy=make_fid("A", block=11)
+        + INVALID_FID
+        + make_fid("C", block=13),
+        mirror_copy=make_fid("A", block=11) + make_fid("B", block=12),
     )
     with caplog.at_level(logging.WARNING):
-        directory = read_entry_directory(source_for(sectors))
-    assert directory.entries == (listed("A", block=11), listed("B", block=12))
+        directory = read_entry_directory(make_sector_source(sectors))
+    assert directory.entries == (
+        make_directory_entry("A", block=11),
+        make_directory_entry("B", block=12),
+    )
     assert caplog.messages == [
         "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
     ]

@@ -23,7 +23,7 @@ from tests.fakes import (
     REFUSED,
     TransportFake,
     TransportWindowsCFake,
-    inquiry_answer_for,
+    make_inquiry_answer,
     pretend_windows,
 )
 
@@ -89,7 +89,7 @@ def test_eject_undelivered(capsys: pytest.CaptureFixture[str]) -> None:
     assert fake.disconnected
 
 
-def _connecting_through(
+def _make_connect_drive(
     c_calls: TransportWindowsCFake,
 ) -> Callable[[str], Drive]:
     """Return a way to connect through the Windows transport and `c_calls`.
@@ -115,7 +115,7 @@ def test_a_refused_connection_points_to_the_button(
         device_handle=None,
         os_error=ErrorCode.INVALID_FUNCTION,
     )
-    connect_drive = _connecting_through(stuck)
+    connect_drive = _make_connect_drive(stuck)
     exit_code = eject(drive_name="D:", connect_drive=connect_drive)
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE
     assert capsys.readouterr().err == (
@@ -126,7 +126,7 @@ def test_a_refused_connection_points_to_the_button(
 
 def test_no_such_drive(capsys: pytest.CaptureFixture[str]) -> None:
     nothing = TransportWindowsCFake(drive_type=DriveType.NO_ROOT_DIR)
-    connect_drive = _connecting_through(nothing)
+    connect_drive = _make_connect_drive(nothing)
     exit_code = eject(drive_name="Q:", connect_drive=connect_drive)
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE
     assert capsys.readouterr().err == (
@@ -142,7 +142,7 @@ def test_no_such_drive_found_on_connecting(
         device_handle=None,
         os_error=ErrorCode.FILE_NOT_FOUND,
     )
-    connect_drive = _connecting_through(missing)
+    connect_drive = _make_connect_drive(missing)
     exit_code = eject(drive_name="Q:", connect_drive=connect_drive)
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE
     expected = "There is no drive Q: (Windows error 2). Check its letter.\n"
@@ -153,7 +153,7 @@ def test_a_drive_that_isnt_optical_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     hard_disk = TransportWindowsCFake(drive_type=DriveType.FIXED)
-    connect_drive = _connecting_through(hard_disk)
+    connect_drive = _make_connect_drive(hard_disk)
     exit_code = eject(drive_name="C:", connect_drive=connect_drive)
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE
     assert capsys.readouterr().err == (
@@ -169,7 +169,7 @@ def test_unrecognized_connect_failures_name_the_error(
         device_handle=None,
         os_error=ERROR_GEN_FAILURE,
     )
-    connect_drive = _connecting_through(failing)
+    connect_drive = _make_connect_drive(failing)
     exit_code = eject(drive_name="D:", connect_drive=connect_drive)
     assert exit_code == ExitCode.SOURCE_UNAVAILABLE
     assert capsys.readouterr().err == (
@@ -178,7 +178,7 @@ def test_unrecognized_connect_failures_name_the_error(
     )
 
 
-def _eject_device_answering(
+def _eject_device(
     inquiry_answer: CommandResult,
     capsys: pytest.CaptureFixture[str],
 ) -> str:
@@ -201,8 +201,8 @@ def _eject_device_answering(
 def test_a_device_that_says_it_isnt_optical_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    disk = inquiry_answer_for(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
-    assert _eject_device_answering(disk, capsys) == (
+    disk = make_inquiry_answer(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
+    assert _eject_device(disk, capsys) == (
         "D: isn't an optical drive (SCSI device type 0x00: direct access block "
         "device, such as a magnetic disk). Check its letter.\n"
     )
@@ -211,11 +211,11 @@ def test_a_device_that_says_it_isnt_optical_is_left_alone(
 def test_a_drive_that_isnt_connected_says_to_check_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    not_connected = inquiry_answer_for(
+    not_connected = make_inquiry_answer(
         PeripheralDeviceType.CD_DVD,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
-    assert _eject_device_answering(not_connected, capsys) == (
+    assert _eject_device(not_connected, capsys) == (
         "D: has no device connected (SCSI peripheral qualifier 001b: not "
         "connected). Check that the drive is plugged in and switched on.\n"
     )
@@ -224,7 +224,7 @@ def test_a_drive_that_isnt_connected_says_to_check_it(
 def test_a_device_that_doesnt_say_what_it_is_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _eject_device_answering(OS_FAILED, capsys) == (
+    assert _eject_device(OS_FAILED, capsys) == (
         "D: didn't say what kind of device it is (Windows error 121: the drive "
         "didn't answer in time). Press its eject button.\n"
     )
@@ -234,7 +234,7 @@ def test_a_device_with_unreadable_inquiry_data_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     no_data = GOOD  # GOOD, but with no INQUIRY data
-    assert _eject_device_answering(no_data, capsys) == (
+    assert _eject_device(no_data, capsys) == (
         "D: said what kind of device it is in a form Disc Badger can't read "
         "(INQUIRY data is 0 bytes: at least 36 bytes required). Press its "
         "eject button.\n"

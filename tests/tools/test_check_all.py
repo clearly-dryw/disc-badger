@@ -10,7 +10,7 @@ from exit_code import ExitCode
 from tools import check_all
 
 
-def _git_repository(path: pathlib.Path) -> None:
+def _make_git_repository(path: pathlib.Path) -> None:
     """Make an empty git repository at `path`.
 
     Args:
@@ -26,7 +26,7 @@ def _git_repository(path: pathlib.Path) -> None:
     )
 
 
-def _fake_checks(
+def _make_fake_checks(
     results: dict[str, bool],
     ran: list[str],
 ) -> Callable[[], list[tuple[str, Callable[[], bool]]]]:
@@ -119,7 +119,7 @@ def test_the_checks_get_every_file_git_doesnt_ignore(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _git_repository(tmp_path)
+    _make_git_repository(tmp_path)
     for name, text in [
         (".gitignore", "ignored/\n"),
         ("top.py", ""),
@@ -153,7 +153,7 @@ def test_unusual_names_are_listed_exactly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # git would quote and escape these, unless asked not to.
-    _git_repository(tmp_path)
+    _make_git_repository(tmp_path)
     for name in ["café.py", "with space.txt"]:
         _ = (tmp_path / name).write_text("", encoding="utf-8")
     monkeypatch.setattr(check_all, "ROOT", tmp_path)
@@ -169,7 +169,7 @@ def test_every_check_runs_and_the_failures_are_named(
     monkeypatch.setattr(
         check_all,
         "checks",
-        _fake_checks(results=results, ran=ran),
+        _make_fake_checks(results=results, ran=ran),
     )
     assert check_all.main([]) == ExitCode.PROBLEMS
     assert ran == ["Lint", "Formatting", check_all.TESTS]
@@ -185,7 +185,7 @@ def test_no_tests_skips_only_the_tests(
     monkeypatch.setattr(
         check_all,
         "checks",
-        _fake_checks(results=results, ran=ran),
+        _make_fake_checks(results=results, ran=ran),
     )
     assert check_all.main(["--no-tests"]) == ExitCode.OK
     assert ran == ["Lint"]
@@ -200,7 +200,7 @@ def test_github_actions_gets_folding_groups(
     monkeypatch.setattr(
         check_all,
         "checks",
-        _fake_checks(results={"Lint": True}, ran=ran),
+        _make_fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", True)
     assert check_all.main([]) == ExitCode.OK
@@ -215,7 +215,7 @@ def test_elsewhere_each_check_gets_a_heading(
     monkeypatch.setattr(
         check_all,
         "checks",
-        _fake_checks(results={"Lint": True}, ran=ran),
+        _make_fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", False)
     assert check_all.main([]) == ExitCode.OK

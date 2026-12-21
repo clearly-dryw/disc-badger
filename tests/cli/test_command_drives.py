@@ -51,7 +51,7 @@ def _describe(drive_name: str) -> DriveDescription:
     return FAKE_DESCRIPTION
 
 
-def _drives(drive_names: list[str]) -> ExitCode:
+def _run_drives(drive_names: list[str]) -> ExitCode:
     """Run `drives` as if the system listed these drives.
 
     Args:
@@ -73,7 +73,7 @@ def _drives(drive_names: list[str]) -> ExitCode:
 def test_each_drive_is_listed_with_its_details(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _drives(["D:", "E:"]) == ExitCode.OK
+    assert _run_drives(["D:", "E:"]) == ExitCode.OK
     assert capsys.readouterr().out == (
         "D:\n"
         "  Maker:       FAKE\n"
@@ -92,7 +92,7 @@ def test_each_drive_is_listed_with_its_details(
 def test_details_the_system_doesnt_give_are_unknown(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _drives(["G:"]) == ExitCode.OK
+    assert _run_drives(["G:"]) == ExitCode.OK
     assert capsys.readouterr().out == (
         "G:\n"
         "  Maker:       unknown\n"
@@ -105,14 +105,14 @@ def test_details_the_system_doesnt_give_are_unknown(
 def test_a_drive_that_cant_be_described_says_why(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _drives(["F:"]) == ExitCode.OK
+    assert _run_drives(["F:"]) == ExitCode.OK
     assert capsys.readouterr().out == (
         "F:\n  Couldn't get its details (Windows error 5: access denied).\n"
     )
 
 
 def test_no_drives_is_said_plainly(capsys: pytest.CaptureFixture[str]) -> None:
-    assert _drives([]) == ExitCode.OK
+    assert _run_drives([]) == ExitCode.OK
     assert capsys.readouterr().out == (
         "No optical drives found. A drive that was just plugged in can take a "
         "few seconds to appear.\n"

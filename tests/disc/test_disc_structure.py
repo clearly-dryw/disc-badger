@@ -19,15 +19,15 @@ from tests.fakes import (
     RESERVE_SEQUENCE_LBA,
     UDF_SECTOR_COUNT,
     SectorSourceFake,
-    dstring,
-    iso9660_primary_volume_descriptor,
-    logical_volume_descriptor,
-    udf_sectors,
+    encode_dstring,
+    make_iso9660_primary_volume_descriptor,
+    make_logical_volume_descriptor,
+    make_udf_sectors,
     with_bytes,
 )
 
 
-def structure_of(
+def read_structure(
     sectors: dict[int, bytes],
     unread: tuple[int, ...] = (),
 ) -> DiscStructure:
@@ -47,7 +47,7 @@ def structure_of(
 
 
 def test_structure_reads_its_udf_volume() -> None:
-    structure = structure_of(udf_sectors())
+    structure = read_structure(make_udf_sectors())
     assert structure.sector_count == UDF_SECTOR_COUNT
     assert structure.udf_volume == EXPECTED_VOLUME
 
@@ -77,49 +77,52 @@ def test_structure_label_is_its_first_name(
     iso9660_name: str | None,
     label: str,
 ) -> None:
-    sectors = udf_sectors(logical_volume_identifier, volume_identifier)
+    sectors = make_udf_sectors(logical_volume_identifier, volume_identifier)
     if iso9660_name is not None:
-        sectors[ISO9660_PRIMARY_LBA] = iso9660_primary_volume_descriptor(
+        sectors[ISO9660_PRIMARY_LBA] = make_iso9660_primary_volume_descriptor(
             iso9660_name,
         )
-    assert structure_of(sectors).label == label
+    assert read_structure(sectors).label == label
 
 
 def test_structure_label_in_16_bit_characters() -> None:
-    sectors = udf_sectors()
+    sectors = make_udf_sectors()
     for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
         lba = first_lba + LOGICAL_OFFSET
         sectors[lba] = with_bytes(
-            logical_volume_descriptor(lba),
+            make_logical_volume_descriptor(lba),
             offset=84,  # Logical Volume Identifier
-            data=dstring(
+            data=encode_dstring(
                 "Ünïcode 映画",
                 size_bytes=128,
                 compression_id=COMPRESSION_ID_16_BITS,
             ),
         )
-    assert structure_of(sectors).label == "Ünïcode 映画"
+    assert read_structure(sectors).label == "Ünïcode 映画"
 
 
 def test_structure_needs_its_udf_volume() -> None:
     iso9660_only = {
-        ISO9660_PRIMARY_LBA: iso9660_primary_volume_descriptor("ISO_NAME"),
+        ISO9660_PRIMARY_LBA: make_iso9660_primary_volume_descriptor("ISO_NAME"),
     }
     with pytest.raises(
         DiscFormatError,
         match="no UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER",
     ):
         # It raises, so there is no result to use.
-        _ = structure_of(iso9660_only)
+        _ = read_structure(iso9660_only)
     with pytest.raises(UnreadError):
         # It raises, so there is no result to use.
-        _ = structure_of({}, unread=ANCHOR_SEARCH_LBAS)
+        _ = read_structure({}, unread=ANCHOR_SEARCH_LBAS)
 
 
 def test_structure_label_needs_no_iso9660_sector_when_udf_names_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    structure = structure_of(udf_sectors(), unread=(ISO9660_PRIMARY_LBA,))
+    structure = read_structure(
+        make_udf_sectors(),
+        unread=(ISO9660_PRIMARY_LBA,),
+    )
     assert structure.label == "MY_DISC"
     assert not caplog.records
 
@@ -128,8 +131,11 @@ def test_structure_label_is_none_if_iso9660_sector_is_unread(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        structure = structure_of(
-            udf_sectors(logical_volume_identifier="", volume_identifier=""),
+        structure = read_structure(
+            make_udf_sectors(
+                logical_volume_identifier="",
+                volume_identifier="",
+            ),
             unread=(ISO9660_PRIMARY_LBA,),
         )
     assert structure.label is None

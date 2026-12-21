@@ -9,7 +9,11 @@ from disc_badger.disc import DiscFormatError
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
 from disc_badger.disc.udf import UdfFileSystem
-from tests.fakes import FileSourceFake, source_for, udf_sectors_with_files
+from tests.fakes import (
+    FileSourceFake,
+    make_sector_source,
+    make_udf_sectors_with_files,
+)
 
 # Files as a disc might hold them. The stream file takes three sectors, so
 # reading it takes more than one.
@@ -28,8 +32,8 @@ def make_file_source_udf(files: Mapping[str, bytes]) -> FileSource:
     Args:
         files: Each file's data, by its path.
     """
-    sectors = udf_sectors_with_files(files)
-    return FileSourceUdf(UdfFileSystem(source_for(sectors)))
+    sectors = make_udf_sectors_with_files(files)
+    return FileSourceUdf(UdfFileSystem(make_sector_source(sectors)))
 
 
 # Run a test with each file source, holding the same files.

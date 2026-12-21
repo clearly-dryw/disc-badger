@@ -72,7 +72,7 @@ def test_positional_placeholders_and_section_title() -> None:
     assert "positional arguments" not in help_text
 
 
-def error_text(
+def capture_error_text(
     capsys: pytest.CaptureFixture[str],
     *argv: str,
 ) -> str:
@@ -89,7 +89,7 @@ def error_text(
 
 
 def test_usage_errors_have_a_hint(capsys: pytest.CaptureFixture[str]) -> None:
-    text = error_text(capsys)
+    text = capture_error_text(capsys)
     assert text.startswith("Error: missing <first>, <second>.\n\nusage: tool ")
     assert text.endswith('Run "tool --help" for details.\n')
 
@@ -97,6 +97,6 @@ def test_usage_errors_have_a_hint(capsys: pytest.CaptureFixture[str]) -> None:
 def test_other_errors_keep_argparse_wording(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    text = error_text(capsys, "a", "b", "--level", "max")
+    text = capture_error_text(capsys, "a", "b", "--level", "max")
     assert text.startswith("Error: argument --level: invalid choice: 'max'")
     assert text.splitlines()[0].endswith(".")

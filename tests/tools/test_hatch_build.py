@@ -14,7 +14,7 @@ COMMIT = "1a2b3c4"
 CHANGED_FILE = " M src/disc_badger/cli/version.py\n"
 
 
-def _fake_git(
+def _make_fake_git(
     status: str = "",
     tags: str = "",
 ) -> Callable[[list[str]], str]:
@@ -36,7 +36,7 @@ def _fake_git(
     return run_git
 
 
-def _checkout(root: pathlib.Path) -> pathlib.Path:
+def _make_checkout(root: pathlib.Path) -> pathlib.Path:
     """Make `root` look like a checkout of version 0.1.0.
 
     Args:
@@ -128,13 +128,13 @@ def test_build_info(
     tags: str,
     expected: hatch_build.BuildInfo,
 ) -> None:
-    run_git = _fake_git(status=status, tags=tags)
+    run_git = _make_fake_git(status=status, tags=tags)
     assert hatch_build.build_info(version="0.1.0", run_git=run_git) == expected
 
 
 def test_a_checkout_gets_a_record(tmp_path: pathlib.Path) -> None:
-    record = _checkout(tmp_path)
-    hatch_build.record_build_info(root=tmp_path, run_git=_fake_git())
+    record = _make_checkout(tmp_path)
+    hatch_build.record_build_info(root=tmp_path, run_git=_make_fake_git())
     assert json.loads(record.read_text(encoding="utf-8")) == {
         "commit": COMMIT,
         "uncommitted_changes": False,
@@ -146,17 +146,17 @@ def test_without_a_checkout_the_record_is_left_alone(
     tmp_path: pathlib.Path,
 ) -> None:
     # As in a source archive, which holds the record made with it.
-    record = _checkout(tmp_path)
+    record = _make_checkout(tmp_path)
     (tmp_path / ".git").rmdir()
     _ = record.write_text("from the archive\n", encoding="utf-8")
-    hatch_build.record_build_info(root=tmp_path, run_git=_fake_git())
+    hatch_build.record_build_info(root=tmp_path, run_git=_make_fake_git())
     assert record.read_text(encoding="utf-8") == "from the archive\n"
 
 
 def test_a_git_error_in_a_checkout_fails_the_build(
     tmp_path: pathlib.Path,
 ) -> None:
-    _ = _checkout(tmp_path)
+    _ = _make_checkout(tmp_path)
 
     def failing_git(args: list[str]) -> str:
         raise subprocess.CalledProcessError(returncode=128, cmd=["git", *args])

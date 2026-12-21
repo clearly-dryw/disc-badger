@@ -8,7 +8,7 @@ import pytest
 from disc_badger import cli
 from disc_badger.cli.exit_code import ExitCode
 from disc_badger.cli.version import version_text
-from tests.fakes import CommandFake, only_command_fake
+from tests.fakes import CommandFake, use_only_command
 
 
 def test_every_command_has_a_name_help_and_options() -> None:
@@ -21,7 +21,7 @@ def test_every_command_has_a_name_help_and_options() -> None:
 
 def test_main_runs_the_named_command(monkeypatch: pytest.MonkeyPatch) -> None:
     command = CommandFake()
-    only_command_fake(monkeypatch, command)
+    use_only_command(monkeypatch, command)
     assert cli.main(["fake", "D:"]) == ExitCode.OK
     assert [args.drive for args in command.runs] == ["D:"]
 
@@ -30,7 +30,7 @@ def test_ctrl_c_stops_any_command_without_a_traceback(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    only_command_fake(monkeypatch, CommandFake(raises=KeyboardInterrupt))
+    use_only_command(monkeypatch, CommandFake(raises=KeyboardInterrupt))
     assert cli.main(["fake", "D:"]) == ExitCode.STOPPED
     assert capsys.readouterr().err == "Stopping...\n"
 
@@ -39,7 +39,7 @@ def test_a_bug_gives_the_details_then_how_to_report_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    only_command_fake(monkeypatch, CommandFake(raises=RuntimeError))
+    use_only_command(monkeypatch, CommandFake(raises=RuntimeError))
     assert cli.main(["fake", "D:"]) == ExitCode.INTERNAL_ERROR
     stderr = capsys.readouterr().err
     assert stderr.startswith(f"{version_text()}\nTraceback")
@@ -71,7 +71,7 @@ def test_no_command_prints_the_help(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    only_command_fake(monkeypatch, CommandFake())
+    use_only_command(monkeypatch, CommandFake())
     assert cli.main([]) == ExitCode.OK
     stdout = capsys.readouterr().out
     assert stdout.startswith("usage: disc-badger <command> [options]\n")
@@ -111,7 +111,7 @@ def test_missing_argument_names_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    only_command_fake(monkeypatch, CommandFake())
+    use_only_command(monkeypatch, CommandFake())
     with pytest.raises(SystemExit) as exit_info:
         # It exits, so there is no result to use.
         _ = cli.main(["fake"])

@@ -10,7 +10,7 @@ from tools import check_text
 NO_ARGS = "list every argument in an Args section"
 
 
-def words(length: int) -> str:
+def make_words(length: int) -> str:
     """Return words separated by spaces, `length` characters long.
 
     Args:
@@ -20,7 +20,7 @@ def words(length: int) -> str:
     return text[:length].rstrip() + "x" * (length - len(text[:length].rstrip()))
 
 
-def comment(
+def make_comment(
     length: int,
     indent: str = "",
 ) -> str:
@@ -30,26 +30,26 @@ def comment(
         length: How long the line is, in characters, indentation included.
         indent: The spaces before the `#`.
     """
-    return indent + "# " + words(length - len(indent) - 2)
+    return indent + "# " + make_words(length - len(indent) - 2)
 
 
 def test_filled_comments_pass() -> None:
-    source = f"{comment(78)}\n# end\n"
+    source = f"{make_comment(78)}\n# end\n"
     assert check_text.early_breaks(check_text.regions_python(source)) == []
 
 
 def test_a_comment_line_ending_early_is_found() -> None:
-    source = f"{comment(60)}\n# fits\n"
+    source = f"{make_comment(60)}\n# fits\n"
     assert check_text.early_breaks(check_text.regions_python(source)) == [1]
 
 
 def test_a_blank_comment_line_separates_notes() -> None:
-    source = f"{comment(60)}\n#\n# A separate note.\n"
+    source = f"{make_comment(60)}\n#\n# A separate note.\n"
     assert check_text.early_breaks(check_text.regions_python(source)) == []
 
 
 def test_comment_blocks_at_different_depths_are_separate() -> None:
-    source = f"{comment(60)}\n{comment(length=40, indent='    ')}\n"
+    source = f"{make_comment(60)}\n{make_comment(length=40, indent='    ')}\n"
     assert check_text.early_breaks(check_text.regions_python(source)) == []
 
 
@@ -237,7 +237,7 @@ def test_nested_lists_in_comments_wrap_by_their_own_items() -> None:
 
 def test_a_word_that_wouldnt_fit_is_fine() -> None:
     link = "https://example.com/" + "a" * 40
-    source = f"{comment(60)}\n# {link}\n"
+    source = f"{make_comment(60)}\n# {link}\n"
     assert check_text.early_breaks(check_text.regions_python(source)) == []
 
 
@@ -677,14 +677,13 @@ def test_a_nested_attributes_docstring_is_found() -> None:
 
 
 def test_filled_config_comments_pass() -> None:
-    source = f"{comment(78)}\n# end\nkey: value\n"
+    source = f"{make_comment(78)}\n# end\nkey: value\n"
     assert check_text.early_breaks(check_text.regions_config(source)) == []
 
 
 def test_a_config_comment_ending_early_is_found() -> None:
-    source = (
-        f"jobs:\n{comment(length=60, indent='  ')}\n  # fits\n  key: value\n"
-    )
+    config_comment = make_comment(length=60, indent="  ")
+    source = f"jobs:\n{config_comment}\n  # fits\n  key: value\n"
     assert check_text.early_breaks(check_text.regions_config(source)) == [2]
 
 
@@ -732,7 +731,7 @@ def test_a_run_checks_each_kind_of_file(
 ) -> None:
     # Of the checks here, settings files get their comments checked, other text
     # files only their line lengths, and binary files nothing.
-    early = f"{comment(60)}\n# fits\n"
+    early = f"{make_comment(60)}\n# fits\n"
     for name in ["ci.yml", "settings.toml", ".gitignore", "notes.txt"]:
         _ = (tmp_path / name).write_text(early, encoding="utf-8")
     long = "word " * 20 + "\n"
@@ -965,7 +964,7 @@ def test_a_run_reports_each_early_line(
     good = tmp_path / "good.py"
     bad = tmp_path / "bad.py"
     _ = good.write_text("# fine\n", encoding="utf-8")
-    _ = bad.write_text(f"{comment(60)}\n# fits\n", encoding="utf-8")
+    _ = bad.write_text(f"{make_comment(60)}\n# fits\n", encoding="utf-8")
     assert check_text.main([str(tmp_path)]) == ExitCode.PROBLEMS
     out = capsys.readouterr().out
     assert "bad.py:1:" in out
@@ -1009,7 +1008,7 @@ def test_a_byte_order_mark_is_reported_and_the_rest_still_checked(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     marked = tmp_path / "marked.py"
-    early = f"{comment(60)}\n# fits\n"
+    early = f"{make_comment(60)}\n# fits\n"
     _ = marked.write_bytes(("\ufeff" + early).encode())
     assert check_text.main([str(marked)]) == ExitCode.PROBLEMS
     out = capsys.readouterr().out
@@ -1038,7 +1037,7 @@ def test_invalid_python_is_reported_and_the_next_file_still_checked(
         encoding="utf-8",
     )
     _ = (tmp_path / "b_next.py").write_text(
-        f"{comment(60)}\n# fits\n",
+        f"{make_comment(60)}\n# fits\n",
         encoding="utf-8",
     )
     assert check_text.main([str(tmp_path)]) == ExitCode.PROBLEMS

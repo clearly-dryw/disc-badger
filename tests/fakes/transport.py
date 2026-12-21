@@ -71,7 +71,7 @@ OS_FAILED = OsFailure(
 )
 
 
-def inquiry_answer_for(
+def make_inquiry_answer(
     device_type: int,
     qualifier: int = PeripheralQualifier.CONNECTED,
 ) -> DriveAnswer:

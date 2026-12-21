@@ -58,7 +58,7 @@ class CommandFake(Command):
         return ExitCode.OK
 
 
-def only_command_fake(
+def use_only_command(
     monkeypatch: pytest.MonkeyPatch,
     command: CommandFake,
 ) -> None:

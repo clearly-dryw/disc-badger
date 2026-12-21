@@ -13,7 +13,7 @@ SDIST = f"{check_lock.PYPI_FILES}packages/source/p/pytest/pytest-9.2.0.tar.gz"
 FROM_PYPI = f'{{ registry = "{check_lock.PYPI_INDEX}" }}'
 
 
-def _lock(
+def _make_lock(
     source: str = FROM_PYPI,
     files: str = f'wheels = [{{ url = "{WHEEL}", hash = "{HASH}" }}]',
 ) -> str:
@@ -39,7 +39,7 @@ def _lock(
     )
 
 
-def _problems(lock: str) -> list[str]:
+def _find_problems(lock: str) -> list[str]:
     """Return the problems the check finds in `lock`.
 
     Args:
@@ -48,7 +48,7 @@ def _problems(lock: str) -> list[str]:
     return check_lock.outside_pypi(lock_text=lock, project=PROJECT)
 
 
-def _check_lock_with(
+def _run_lock_check(
     path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     lock: str,
@@ -84,12 +84,12 @@ def _check_lock_with(
 def test_packages_from_pypi_pass() -> None:
     sdist = f'sdist = {{ url = "{SDIST}", hash = "{HASH}" }}'
     wheel = f'wheels = [{{ url = "{WHEEL}", hash = "{HASH}" }}]'
-    assert _problems(_lock(files=f"{sdist}\n{wheel}")) == []
+    assert _find_problems(_make_lock(files=f"{sdist}\n{wheel}")) == []
 
 
 def test_the_real_lock_file_takes_everything_from_pypi() -> None:
     lock = (check_lock.ROOT / check_lock.LOCK_FILE).read_text(encoding="utf-8")
-    assert _problems(lock) == []
+    assert _find_problems(lock) == []
 
 
 @pytest.mark.parametrize(
@@ -101,7 +101,7 @@ def test_the_real_lock_file_takes_everything_from_pypi() -> None:
     ],
 )
 def test_a_package_from_elsewhere_is_reported(source: str) -> None:
-    [problem] = _problems(_lock(source=source))
+    [problem] = _find_problems(_make_lock(source=source))
     assert problem.startswith("pytest comes from")
     assert problem.endswith("not from PyPI.")
 
@@ -116,14 +116,14 @@ def test_a_package_from_elsewhere_is_reported(source: str) -> None:
 )
 def test_a_file_from_elsewhere_is_reported(url: str) -> None:
     files = f'wheels = [{{ url = "{url}", hash = "{HASH}" }}]'
-    assert _problems(_lock(files=files)) == [
+    assert _find_problems(_make_lock(files=files)) == [
         f"pytest: {url!r} isn't a file on PyPI.",
     ]
 
 
 def test_a_file_without_a_hash_is_reported() -> None:
     files = f'sdist = {{ url = "{SDIST}" }}'
-    assert _problems(_lock(files=files)) == [
+    assert _find_problems(_make_lock(files=files)) == [
         f"pytest: {SDIST!r} has no SHA-256 hash.",
     ]
 
@@ -132,10 +132,10 @@ def test_a_lock_file_from_pypi_matching_pyproject_passes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    exit_code = _check_lock_with(
+    exit_code = _run_lock_check(
         path=tmp_path,
         monkeypatch=monkeypatch,
-        lock=_lock(),
+        lock=_make_lock(),
         matches_pyproject=True,
     )
     assert exit_code == ExitCode.OK
@@ -145,10 +145,10 @@ def test_a_lock_file_not_matching_pyproject_fails(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    exit_code = _check_lock_with(
+    exit_code = _run_lock_check(
         path=tmp_path,
         monkeypatch=monkeypatch,
-        lock=_lock(),
+        lock=_make_lock(),
         matches_pyproject=False,
     )
     assert exit_code == ExitCode.PROBLEMS
@@ -159,10 +159,10 @@ def test_a_package_from_elsewhere_fails_and_says_what_to_do(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    exit_code = _check_lock_with(
+    exit_code = _run_lock_check(
         path=tmp_path,
         monkeypatch=monkeypatch,
-        lock=_lock(source='{ registry = "https://example.com/simple" }'),
+        lock=_make_lock(source='{ registry = "https://example.com/simple" }'),
         matches_pyproject=True,
     )
     assert exit_code == ExitCode.PROBLEMS

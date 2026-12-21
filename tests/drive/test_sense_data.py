@@ -29,7 +29,7 @@ TRAY_LOCKED = SenseCode(sense_key=0x5, asc=0x53, ascq=0x02)
 SENSE_KEY_NOT_LISTED = 0xC
 
 
-def _padded(sense_sent: bytes) -> bytes:
+def _pad_sense_data(sense_sent: bytes) -> bytes:
     """Return sense data as a transport reads it: at the start of a buffer.
 
     Args:
@@ -48,7 +48,7 @@ def test_no_sense_data(sense_buffer: bytes) -> None:
 
 @pytest.mark.parametrize("sense_sent", [FIXED, DESCRIPTOR])
 def test_both_formats_are_trimmed_and_read(sense_sent: bytes) -> None:
-    sense_data = SenseData.parse(_padded(sense_sent))
+    sense_data = SenseData.parse(_pad_sense_data(sense_sent))
     assert sense_data is not None
     assert sense_data.raw == sense_sent
     assert sense_data.sense_code == TRAY_LOCKED
@@ -56,7 +56,7 @@ def test_both_formats_are_trimmed_and_read(sense_sent: bytes) -> None:
 
 @pytest.mark.parametrize("sense_sent", [FIXED, DESCRIPTOR])
 def test_a_current_error_isnt_deferred(sense_sent: bytes) -> None:
-    sense_data = SenseData.parse(_padded(sense_sent))
+    sense_data = SenseData.parse(_pad_sense_data(sense_sent))
     assert sense_data is not None
     assert not sense_data.deferred
 
@@ -73,7 +73,7 @@ def test_a_current_error_isnt_deferred(sense_sent: bytes) -> None:
 def test_deferred_errors_are_read_the_same_way_and_marked(
     deferred_sent: bytes,
 ) -> None:
-    sense_data = SenseData.parse(_padded(deferred_sent))
+    sense_data = SenseData.parse(_pad_sense_data(deferred_sent))
     assert sense_data is not None
     assert sense_data.deferred
     assert sense_data.sense_code == TRAY_LOCKED
@@ -82,7 +82,7 @@ def test_deferred_errors_are_read_the_same_way_and_marked(
 
 def test_the_valid_bit_doesnt_change_the_format() -> None:
     valid = bytes([0xF0]) + FIXED[1:]  # 70h with bit 7, VALID, set
-    sense_data = SenseData.parse(_padded(valid))
+    sense_data = SenseData.parse(_pad_sense_data(valid))
     assert sense_data is not None
     assert sense_data.sense_code == TRAY_LOCKED
 
@@ -90,7 +90,7 @@ def test_the_valid_bit_doesnt_change_the_format() -> None:
 def test_sense_data_too_short_for_its_codes_has_none() -> None:
     # Fixed format whose length says 8 bytes in all: too few to hold the ASC.
     short = bytes.fromhex("70 00 05 00 00 00 00 00")
-    sense_data = SenseData.parse(_padded(short))
+    sense_data = SenseData.parse(_pad_sense_data(short))
     assert sense_data is not None
     assert sense_data.raw == short
     assert sense_data.sense_code is None
@@ -104,7 +104,7 @@ def test_a_buffer_shorter_than_its_length_field_is_kept_whole() -> None:
 
 
 def test_a_vendor_format_is_kept_whole_without_codes() -> None:
-    vendor = _padded(b"\x7f\x01\x02")
+    vendor = _pad_sense_data(b"\x7f\x01\x02")
     sense_data = SenseData.parse(vendor)
     assert sense_data is not None
     assert sense_data.raw == vendor
@@ -112,7 +112,7 @@ def test_a_vendor_format_is_kept_whole_without_codes() -> None:
 
 
 def test_the_sense_report_as_people_write_it() -> None:
-    sense_data = SenseData.parse(_padded(FIXED))
+    sense_data = SenseData.parse(_pad_sense_data(FIXED))
     assert sense_data is not None
     assert sense_data.sense_report() == "sense 5/53/02"
 
@@ -120,13 +120,14 @@ def test_the_sense_report_as_people_write_it() -> None:
 def test_the_sense_key_is_one_hex_digit() -> None:
     # Sense key Bh ABORTED COMMAND, ASC/ASCQ 00h/00h, in descriptor format.
     aborted = bytes.fromhex("72 0B 00 00 00 00 00 00")
-    sense_data = SenseData.parse(_padded(aborted))
+    sense_data = SenseData.parse(_pad_sense_data(aborted))
     assert sense_data is not None
     assert sense_data.sense_report() == "sense B/00/00"
 
 
 def test_sense_data_without_codes_has_no_sense_report() -> None:
-    sense_data = SenseData.parse(_padded(b"\x7f\x01\x02"))  # vendor format
+    # Sense data in a vendor format.
+    sense_data = SenseData.parse(_pad_sense_data(b"\x7f\x01\x02"))
     assert sense_data is not None
     assert sense_data.sense_report() is None
 
@@ -196,13 +197,14 @@ def test_each_sense_key_in_plain_words(
     meaning: str,
 ) -> None:
     sent = bytes([ResponseCode.CURRENT_DESCRIPTOR, sense_key, 0, 0, 0, 0, 0, 0])
-    sense_data = SenseData.parse(_padded(sent))
+    sense_data = SenseData.parse(_pad_sense_data(sent))
     assert sense_data is not None
     assert sense_data.sense_key_meaning() == meaning
 
 
 def test_sense_data_without_a_sense_key_has_no_meaning() -> None:
-    sense_data = SenseData.parse(_padded(b"\x7f\x01\x02"))  # vendor format
+    # Sense data in a vendor format.
+    sense_data = SenseData.parse(_pad_sense_data(b"\x7f\x01\x02"))
     assert sense_data is not None
     assert sense_data.sense_key_meaning() is None
 

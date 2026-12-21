@@ -7,7 +7,7 @@
 ISO9660_PRIMARY_LBA = 16
 
 
-def iso9660_primary_volume_descriptor(volume_identifier: str) -> bytes:
+def make_iso9660_primary_volume_descriptor(volume_identifier: str) -> bytes:
     """Return an ISO 9660 Primary Volume Descriptor with this volume name.
 
     Args:

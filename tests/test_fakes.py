@@ -16,8 +16,8 @@ from tests.fakes import (
     FileSourceFake,
     SectorSourceFake,
     TransportFake,
-    inquiry_answer_for,
-    udf_sectors_with_files,
+    make_inquiry_answer,
+    make_udf_sectors_with_files,
 )
 
 
@@ -28,8 +28,8 @@ def test_transport_fake_answers_inquiry_as_an_optical_drive() -> None:
     assert fake.sent == [(INQUIRY.cdb, INQUIRY.timeout_s)] * 2
 
 
-def test_inquiry_answer_for_sets_the_type_and_qualifier() -> None:
-    answer = inquiry_answer_for(
+def test_make_inquiry_answer_sets_the_type_and_qualifier() -> None:
+    answer = make_inquiry_answer(
         PeripheralDeviceType.PRINTER,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
@@ -124,7 +124,7 @@ def test_file_source_fake_refuses_a_path_with_dot_names() -> None:
         _ = FileSourceFake({"A/./B": b""})
 
 
-def test_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
+def test_make_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
     # Each FID naming a file here takes 44 bytes, and a File Entry has room for
     # a few dozen.
     with pytest.raises(
@@ -132,7 +132,9 @@ def test_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
         match=r"^the directory '/' has too many files for its File Entry$",
     ):
         # It raises, so there is no result to use.
-        _ = udf_sectors_with_files({f"F{index:02}": b"" for index in range(60)})
+        _ = make_udf_sectors_with_files(
+            {f"F{index:02}": b"" for index in range(60)}
+        )
 
     # A's File Entry follows the root directory's, and its data fills as many
     # blocks as the partition has.
@@ -143,6 +145,6 @@ def test_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
         rf"partition's {PARTITION_SECTOR_COUNT}$",
     ):
         # It raises, so there is no result to use.
-        _ = udf_sectors_with_files(
+        _ = make_udf_sectors_with_files(
             {"A": bytes(PARTITION_SECTOR_COUNT * SECTOR_SIZE_BYTES)},
         )

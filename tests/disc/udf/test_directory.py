@@ -26,23 +26,23 @@ from tests.fakes import (
     PARENT_CHARACTERISTIC,
     PARTITION,
     ROOT_BLOCK,
-    compressed_unicode,
-    descriptor,
-    fid,
-    file_identifier_descriptor,
-    listed,
-    long_ad,
+    encode_compressed_unicode,
+    make_descriptor,
+    make_directory_entry,
+    make_fid,
+    make_file_identifier_descriptor,
+    make_long_ad,
     with_bad_checksum,
     with_bad_crc,
 )
 
-# The ICB of the file a FID lists, as `fid` records it.
-LISTED_FILE_ICB = long_ad(LISTED_FILE_BLOCK, size_bytes=2048)
+# The ICB of the file a FID lists, as `make_fid` records it.
+LISTED_FILE_ICB = make_long_ad(LISTED_FILE_BLOCK, size_bytes=2048)
 NAME = "VIDEO_TS"
 
 
 def make_fid_fields(
-    file_identifier: bytes = compressed_unicode(NAME),
+    file_identifier: bytes = encode_compressed_unicode(NAME),
     icb: bytes = LISTED_FILE_ICB,
     characteristics: int = 0,
 ) -> FidFields:
@@ -70,7 +70,7 @@ def make_fid_fields(
 
 def test_parse_fid_reads_its_fields() -> None:
     # 38 bytes, 32 of Implementation Use, and a 9-byte name, padded to 80.
-    fid_data = fid(
+    fid_data = make_fid(
         NAME,
         characteristics=DIRECTORY_CHARACTERISTIC,
         implementation_use=bytes(32),
@@ -86,8 +86,8 @@ def test_parse_fid_reads_its_fields() -> None:
 
 
 def test_parse_fid_doesnt_check_its_location() -> None:
-    fid_data = file_identifier_descriptor(
-        compressed_unicode(NAME),
+    fid_data = make_file_identifier_descriptor(
+        encode_compressed_unicode(NAME),
         LISTED_FILE_ICB,
         tag_location=12345,
     )
@@ -95,7 +95,7 @@ def test_parse_fid_doesnt_check_its_location() -> None:
 
 
 def test_parse_fid_reports_a_bad_crc() -> None:
-    fid_data = fid(NAME)
+    fid_data = make_fid(NAME)
     assert parse_fid(with_bad_crc(fid_data), offset=0).bad_crc
 
 
@@ -103,27 +103,27 @@ def test_parse_fid_reports_a_bad_crc() -> None:
     ("directory_data", "message"),
     [
         (
-            fid(NAME)[:-1],
+            make_fid(NAME)[:-1],
             (
                 "the FILE_IDENTIFIER_DESCRIPTOR at byte 0 runs past the "
                 "directory's data"
             ),
         ),
         (
-            with_bad_checksum(fid(NAME)),
+            with_bad_checksum(make_fid(NAME)),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
         (
-            descriptor(TagIdentifier.FILE_ENTRY, 0, bytes(24)),
+            make_descriptor(TagIdentifier.FILE_ENTRY, 0, bytes(24)),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
         (bytes(40), "no FILE_IDENTIFIER_DESCRIPTOR at byte 0"),
         (
             # A 40-byte FID whose CRC covers 4 bytes after it.
-            descriptor(
+            make_descriptor(
                 TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
                 0,
-                fid("A")[16:] + b"NEXT",
+                make_fid("A")[16:] + b"NEXT",
             ),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 0",
         ),
@@ -157,7 +157,7 @@ def test_parse_fid_refuses_an_invalid_one(
 )
 def test_parse_directory_entry_lists_a_file(characteristics: int) -> None:
     fields = make_fid_fields(characteristics=characteristics)
-    assert parse_directory_entry(fields, (PARTITION,)) == listed(
+    assert parse_directory_entry(fields, (PARTITION,)) == make_directory_entry(
         NAME,
         block=LISTED_FILE_BLOCK,
     )
@@ -183,7 +183,7 @@ def test_parse_directory_entry_skips_one_that_gives_no_file(
     ("file_identifier", "name"),
     [
         (
-            compressed_unicode("Ünïcode 映画", COMPRESSION_ID_16_BITS),
+            encode_compressed_unicode("Ünïcode 映画", COMPRESSION_ID_16_BITS),
             "Ünïcode 映画",
         ),
         # An odd byte at the end of 16-bit text has no pair, so is left out.
@@ -211,28 +211,28 @@ def test_parse_directory_entry_decodes_its_name(
         (make_fid_fields(file_identifier=b""), "the name is empty"),
         (make_fid_fields(file_identifier=b"\x08"), "the name is empty"),
         (
-            make_fid_fields(file_identifier=compressed_unicode(".")),
+            make_fid_fields(file_identifier=encode_compressed_unicode(".")),
             "the name '.' is reserved for paths",
         ),
         (
-            make_fid_fields(file_identifier=compressed_unicode("..")),
+            make_fid_fields(file_identifier=encode_compressed_unicode("..")),
             "the name '..' is reserved for paths",
         ),
         (
-            make_fid_fields(file_identifier=compressed_unicode("A/B")),
+            make_fid_fields(file_identifier=encode_compressed_unicode("A/B")),
             "the name 'A/B' holds '/'",
         ),
         (
-            make_fid_fields(file_identifier=compressed_unicode("A\\B")),
+            make_fid_fields(file_identifier=encode_compressed_unicode("A\\B")),
             r"the name 'A\\B' holds '\\'",
         ),
         (
-            make_fid_fields(file_identifier=compressed_unicode("A\0B")),
+            make_fid_fields(file_identifier=encode_compressed_unicode("A\0B")),
             r"the name 'A\x00B' holds '\x00'",
         ),
         (
             make_fid_fields(
-                icb=long_ad(LISTED_FILE_BLOCK, 2048, partition_reference=5)
+                icb=make_long_ad(LISTED_FILE_BLOCK, 2048, partition_reference=5)
             ),
             "partition reference 5 has no partition map",
         ),
@@ -263,9 +263,9 @@ def test_parse_directory_entry_refuses_one_it_cant_use(
 ################################################################################
 
 # The FID for the parent directory, which has no name.
-PARENT_FID = file_identifier_descriptor(
+PARENT_FID = make_file_identifier_descriptor(
     b"",
-    long_ad(ROOT_BLOCK, size_bytes=2048),
+    make_long_ad(ROOT_BLOCK, size_bytes=2048),
     characteristics=PARENT_CHARACTERISTIC | DIRECTORY_CHARACTERISTIC,
 )
 
@@ -287,11 +287,22 @@ def parse_directory_data(directory_data: bytes) -> UdfDirectory:
 def test_parse_directory_lists_its_entries_in_order() -> None:
     directory = parse_directory_data(
         PARENT_FID
-        + fid("VIDEO_TS", block=11, characteristics=DIRECTORY_CHARACTERISTIC)
-        + fid("AUDIO_TS", block=12, characteristics=DIRECTORY_CHARACTERISTIC),
+        + make_fid(
+            "VIDEO_TS",
+            block=11,
+            characteristics=DIRECTORY_CHARACTERISTIC,
+        )
+        + make_fid(
+            "AUDIO_TS",
+            block=12,
+            characteristics=DIRECTORY_CHARACTERISTIC,
+        ),
     )
     assert directory == UdfDirectory(
-        entries=(listed("VIDEO_TS", block=11), listed("AUDIO_TS", block=12)),
+        entries=(
+            make_directory_entry("VIDEO_TS", block=11),
+            make_directory_entry("AUDIO_TS", block=12),
+        ),
         partly_parsed=False,
     )
 
@@ -315,9 +326,11 @@ def test_parse_directory_ignores_too_few_bytes_for_a_fid(
 ) -> None:
     # 37 bytes can't hold the fields every FID has.
     with caplog.at_level(logging.WARNING):
-        directory = parse_directory_data(fid("VIDEO_TS", block=11) + bytes(37))
+        directory = parse_directory_data(
+            make_fid("VIDEO_TS", block=11) + bytes(37)
+        )
     assert directory == UdfDirectory(
-        entries=(listed("VIDEO_TS", block=11),),
+        entries=(make_directory_entry("VIDEO_TS", block=11),),
         partly_parsed=False,
     )
     assert not caplog.messages
@@ -327,12 +340,12 @@ def test_parse_directory_ignores_too_few_bytes_for_a_fid(
     ("invalid", "reason"),
     [
         (
-            with_bad_checksum(fid("D")),
+            with_bad_checksum(make_fid("D")),
             "no FILE_IDENTIFIER_DESCRIPTOR at byte 120",
         ),
         (
             # Its Implementation Use is longer than the rest of the data.
-            fid("D", implementation_use=bytes(1000))[:40],
+            make_fid("D", implementation_use=bytes(1000))[:40],
             (
                 "the FILE_IDENTIFIER_DESCRIPTOR at byte 120 runs past the "
                 "directory's data"
@@ -350,17 +363,17 @@ def test_parse_directory_ends_at_an_invalid_fid(
     # found, so the FID after it gives no entry.
     with caplog.at_level(logging.WARNING):
         directory = parse_directory_data(
-            fid("A", block=11)
-            + fid("B", block=12)
-            + fid("C", block=13)
+            make_fid("A", block=11)
+            + make_fid("B", block=12)
+            + make_fid("C", block=13)
             + invalid
-            + fid("E", block=14),
+            + make_fid("E", block=14),
         )
     assert directory == UdfDirectory(
         entries=(
-            listed("A", block=11),
-            listed("B", block=12),
-            listed("C", block=13),
+            make_directory_entry("A", block=11),
+            make_directory_entry("B", block=12),
+            make_directory_entry("C", block=13),
         ),
         partly_parsed=True,
     )
@@ -376,17 +389,17 @@ def test_parse_directory_skips_fids_it_cant_use(
     with caplog.at_level(logging.WARNING):
         directory = parse_directory_data(
             PARENT_FID
-            + fid("DELETED", characteristics=DELETED_CHARACTERISTIC)
-            + fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
-            + file_identifier_descriptor(
+            + make_fid("DELETED", characteristics=DELETED_CHARACTERISTIC)
+            + make_fid("STREAM", characteristics=METADATA_CHARACTERISTIC)
+            + make_file_identifier_descriptor(
                 b"\x07AB",
                 LISTED_FILE_ICB,
             )
-            + fid("A/B")
-            + fid("KEPT", block=11),
+            + make_fid("A/B")
+            + make_fid("KEPT", block=11),
         )
     assert directory == UdfDirectory(
-        entries=(listed("KEPT", block=11),),
+        entries=(make_directory_entry("KEPT", block=11),),
         partly_parsed=False,
     )
     assert caplog.messages == [
@@ -405,14 +418,14 @@ def test_parse_directory_keeps_the_first_of_names_alike_ignoring_case(
     # lower case wouldn't.
     with caplog.at_level(logging.WARNING):
         directory = parse_directory_data(
-            fid("VIDEO_TS", block=11)
-            + fid("video_ts", block=12)
-            + fid("STRASSE", block=13)
-            + fid("straße", block=14),
+            make_fid("VIDEO_TS", block=11)
+            + make_fid("video_ts", block=12)
+            + make_fid("STRASSE", block=13)
+            + make_fid("straße", block=14),
         )
     assert directory.entries == (
-        listed("VIDEO_TS", block=11),
-        listed("STRASSE", block=13),
+        make_directory_entry("VIDEO_TS", block=11),
+        make_directory_entry("STRASSE", block=13),
     )
     assert caplog.messages == [
         (
@@ -431,10 +444,14 @@ def test_parse_directory_lists_a_name_a_deleted_fid_had(
 ) -> None:
     with caplog.at_level(logging.WARNING):
         directory = parse_directory_data(
-            fid("VIDEO_TS", block=11, characteristics=DELETED_CHARACTERISTIC)
-            + fid("video_ts", block=12),
+            make_fid(
+                "VIDEO_TS",
+                block=11,
+                characteristics=DELETED_CHARACTERISTIC,
+            )
+            + make_fid("video_ts", block=12),
         )
-    assert directory.entries == (listed("video_ts", block=12),)
+    assert directory.entries == (make_directory_entry("video_ts", block=12),)
     assert not caplog.messages
 
 
@@ -447,7 +464,7 @@ def test_parse_directory_reads_fids_up_to_its_limit(
         2,
     )
     with caplog.at_level(logging.WARNING):
-        directory = parse_directory_data(fid("A") + fid("B"))
+        directory = parse_directory_data(make_fid("A") + make_fid("B"))
     assert [file.name for file in directory.entries] == ["A", "B"]
     assert not caplog.messages
 
@@ -464,9 +481,9 @@ def test_parse_directory_ignores_the_fids_past_its_limit(
         2,
     )
     with caplog.at_level(logging.WARNING):
-        directory = parse_directory_data(PARENT_FID + fid("A") + bytes(40))
+        directory = parse_directory_data(PARENT_FID + make_fid("A") + bytes(40))
     assert directory == UdfDirectory(
-        entries=(listed("A", block=LISTED_FILE_BLOCK),),
+        entries=(make_directory_entry("A", block=LISTED_FILE_BLOCK),),
         partly_parsed=False,
     )
     assert caplog.messages == [

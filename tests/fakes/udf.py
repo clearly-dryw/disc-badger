@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic UDF volume structures, as sectors for `SectorSourceFake`.
 
-`udf_sectors` builds a small, valid volume, `metadata_udf_sectors` one with a
-metadata partition, and `udf_sectors_with_files` one holding given files; the
-other functions build their descriptors one at a time, so a test can replace or
-alter any of them.
+`make_udf_sectors` builds a small, valid volume, `make_metadata_udf_sectors` one
+with a metadata partition, and `make_udf_sectors_with_files` one holding given
+files; the other functions build their descriptors one at a time, so a test can
+replace or alter any of them.
 """
 
 # The layouts are in `disc_badger.disc.udf`. Offsets and values are restated
@@ -83,11 +83,12 @@ VOLUME_IDENTIFIER = "PVD_NAME"
 # The path a test gives a directory it reads, which messages name.
 DIRECTORY_PATH = "/DIR"
 
-# Where each sequence `udf_sectors` builds has its Logical Volume Descriptor.
+# Where each sequence `make_udf_sectors` builds has its Logical Volume
+# Descriptor.
 MAIN_LOGICAL_LBA = MAIN_SEQUENCE_LBA + LOGICAL_OFFSET
 RESERVE_LOGICAL_LBA = RESERVE_SEQUENCE_LBA + LOGICAL_OFFSET
 
-# The volume `udf_sectors` builds, as the reader should find it.
+# The volume `make_udf_sectors` builds, as the reader should find it.
 PARTITION = UdfPartitionPhysical(
     number=0,
     first_lba=PARTITION_FIRST_LBA,
@@ -118,11 +119,11 @@ _TAG_SIZE_BYTES = 16
 _DESCRIPTOR_VERSION = 3
 
 
-def _u16(value: int) -> bytes:
+def _pack_u16(value: int) -> bytes:
     return value.to_bytes(length=2, byteorder="little")
 
 
-def _u32(value: int) -> bytes:
+def _pack_u32(value: int) -> bytes:
     return value.to_bytes(length=4, byteorder="little")
 
 
@@ -152,9 +153,9 @@ def _add_directory(
     # Start with the FID of the parent directory: every directory has exactly
     # one (ECMA-167 part 4 section 8.6), first (UDF 2.60 section 2.3.4). A
     # directory's FIDs are in its File Entry, so their tags give its block.
-    fids = file_identifier_descriptor(
+    fids = make_file_identifier_descriptor(
         b"",
-        long_ad(parent_block, SECTOR_SIZE_BYTES),
+        make_long_ad(parent_block, SECTOR_SIZE_BYTES),
         characteristics=DIRECTORY_CHARACTERISTIC | PARENT_CHARACTERISTIC,
         tag_location=block,
     )
@@ -166,9 +167,9 @@ def _add_directory(
         child_path = path.rstrip("/") + "/" + name
         child_block = free_block
         is_directory = files.is_directory(child_path)
-        fids += file_identifier_descriptor(
-            compressed_unicode(name),
-            long_ad(child_block, SECTOR_SIZE_BYTES),
+        fids += make_file_identifier_descriptor(
+            encode_compressed_unicode(name),
+            make_long_ad(child_block, SECTOR_SIZE_BYTES),
             characteristics=DIRECTORY_CHARACTERISTIC if is_directory else 0,
             tag_location=block,
         )
@@ -186,10 +187,10 @@ def _add_directory(
         data = files.read_file(child_path)
         block_count = math.ceil(len(data) / SECTOR_SIZE_BYTES)
         data_block = child_block + 1
-        sectors[PARTITION_FIRST_LBA + child_block] = file_entry(
+        sectors[PARTITION_FIRST_LBA + child_block] = make_file_entry(
             child_block,
             allocation_descriptors=(
-                short_ad(data_block, len(data)) if data else b""
+                make_short_ad(data_block, len(data)) if data else b""
             ),
             size_bytes=len(data),
             file_type=PLAIN_FILE_TYPE,
@@ -203,7 +204,7 @@ def _add_directory(
 
     # Add the directory's File Entry, holding its FIDs, which must fit in its
     # block.
-    directory_file_entry = file_entry(
+    directory_file_entry = make_file_entry(
         block,
         allocation_descriptors=fids,
         size_bytes=len(fids),
@@ -216,7 +217,7 @@ def _add_directory(
     return free_block
 
 
-def compressed_unicode(
+def encode_compressed_unicode(
     text: str,
     compression_id: int = COMPRESSION_ID_8_BITS,
 ) -> bytes:
@@ -233,7 +234,7 @@ def compressed_unicode(
     return bytes([compression_id]) + text.encode(encoding)
 
 
-def dstring(
+def encode_dstring(
     text: str,
     size_bytes: int,
     compression_id: int = COMPRESSION_ID_8_BITS,
@@ -250,11 +251,11 @@ def dstring(
     # section 2.1.3 says.
     if not text:
         return bytes(size_bytes)
-    used = compressed_unicode(text, compression_id=compression_id)
+    used = encode_compressed_unicode(text, compression_id=compression_id)
     return used.ljust(size_bytes - 1, b"\0") + bytes([len(used)])
 
 
-def entity_id(identifier: str) -> bytes:
+def make_entity_id(identifier: str) -> bytes:
     """Return an EntityID with this Identifier, and no flags or suffix.
 
     Args:
@@ -263,7 +264,7 @@ def entity_id(identifier: str) -> bytes:
     return (b"\0" + identifier.encode("ascii")).ljust(32, b"\0")
 
 
-def descriptor(
+def make_descriptor(
     identifier: int,
     tag_location: int,
     body: bytes,
@@ -276,11 +277,11 @@ def descriptor(
         body: The bytes after the tag.
     """
     tag = bytearray(_TAG_SIZE_BYTES)
-    tag[0:2] = _u16(identifier)
-    tag[2:4] = _u16(_DESCRIPTOR_VERSION)
-    tag[8:10] = _u16(crc_hqx(body, 0))
-    tag[10:12] = _u16(len(body))
-    tag[12:16] = _u32(tag_location)
+    tag[0:2] = _pack_u16(identifier)
+    tag[2:4] = _pack_u16(_DESCRIPTOR_VERSION)
+    tag[8:10] = _pack_u16(crc_hqx(body, 0))
+    tag[10:12] = _pack_u16(len(body))
+    tag[12:16] = _pack_u32(tag_location)
     tag[4] = sum(tag) % 256  # the checksum, of every byte but itself (still 0)
     return bytes(tag) + body
 
@@ -298,7 +299,7 @@ def with_bytes(
         data: The bytes to put there.
     """
     changed = sector[:offset] + data + sector[offset + len(data) :]
-    return descriptor(
+    return make_descriptor(
         int.from_bytes(sector[0:2], byteorder="little"),  # Tag Identifier
         int.from_bytes(sector[12:16], byteorder="little"),  # Tag Location
         changed[_TAG_SIZE_BYTES:],
@@ -332,7 +333,7 @@ def with_other_location(sector: bytes) -> bytes:
     Args:
         sector: The descriptor to change.
     """
-    return descriptor(
+    return make_descriptor(
         int.from_bytes(sector[0:2], byteorder="little"),  # Tag Identifier
         int.from_bytes(sector[12:16], byteorder="little") + 1,  # Tag Location
         sector[_TAG_SIZE_BYTES:],
@@ -348,7 +349,7 @@ def zeroed(sector: bytes) -> bytes:
     return bytes(len(sector))
 
 
-def extent_ad(
+def make_extent_ad(
     lba: int,
     sector_count: int,
 ) -> bytes:
@@ -358,10 +359,10 @@ def extent_ad(
         lba: The extent's first sector.
         sector_count: How many sectors it holds.
     """
-    return _u32(sector_count * SECTOR_SIZE_BYTES) + _u32(lba)
+    return _pack_u32(sector_count * SECTOR_SIZE_BYTES) + _pack_u32(lba)
 
 
-def short_ad(
+def make_short_ad(
     block: int,
     size_bytes: int,
     extent_type: int = 0,
@@ -374,10 +375,10 @@ def short_ad(
         extent_type: Its type: 0 recorded, 1 and 2 not recorded, and 3 the next
             extent of allocation descriptors.
     """
-    return _u32(extent_type << 30 | size_bytes) + _u32(block)
+    return _pack_u32(extent_type << 30 | size_bytes) + _pack_u32(block)
 
 
-def long_ad(
+def make_long_ad(
     block: int,
     size_bytes: int,
     partition_reference: int = 0,
@@ -390,16 +391,16 @@ def long_ad(
         size_bytes: How many bytes it holds.
         partition_reference: The partition's index among the volume's partition
             maps.
-        extent_type: Its type, as for `short_ad`.
+        extent_type: Its type, as for `make_short_ad`.
     """
     return (
-        short_ad(block, size_bytes, extent_type)
-        + _u16(partition_reference)
+        make_short_ad(block, size_bytes, extent_type)
+        + _pack_u16(partition_reference)
         + bytes(6)  # Implementation Use
     )
 
 
-def anchor(
+def make_anchor(
     lba: int,
     main_lba: int = MAIN_SEQUENCE_LBA,
     reserve_lba: int | None = RESERVE_SEQUENCE_LBA,
@@ -412,17 +413,17 @@ def anchor(
         reserve_lba: Where the reserve starts, or None for no reserve.
     """
     raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
-    raw[16:24] = extent_ad(main_lba, SEQUENCE_SECTOR_COUNT)
+    raw[16:24] = make_extent_ad(main_lba, SEQUENCE_SECTOR_COUNT)
     if reserve_lba is not None:
-        raw[24:32] = extent_ad(reserve_lba, SEQUENCE_SECTOR_COUNT)
-    return descriptor(
+        raw[24:32] = make_extent_ad(reserve_lba, SEQUENCE_SECTOR_COUNT)
+    return make_descriptor(
         TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER,
         lba,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def volume_descriptor_pointer(
+def make_volume_descriptor_pointer(
     lba: int,
     next_lba: int,
     next_sector_count: int = SEQUENCE_SECTOR_COUNT,
@@ -435,15 +436,15 @@ def volume_descriptor_pointer(
         next_sector_count: How many sectors the next extent has.
     """
     raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
-    raw[20:28] = extent_ad(next_lba, next_sector_count)
-    return descriptor(
+    raw[20:28] = make_extent_ad(next_lba, next_sector_count)
+    return make_descriptor(
         TagIdentifier.VOLUME_DESCRIPTOR_POINTER,
         lba,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def primary_volume_descriptor(
+def make_primary_volume_descriptor(
     lba: int,
     volume_identifier: str = VOLUME_IDENTIFIER,
     sequence_number: int = 1,
@@ -456,16 +457,16 @@ def primary_volume_descriptor(
         sequence_number: Its Volume Descriptor Sequence Number.
     """
     raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
-    raw[16:20] = _u32(sequence_number)
-    raw[24:56] = dstring(volume_identifier, size_bytes=32)
-    return descriptor(
+    raw[16:20] = _pack_u32(sequence_number)
+    raw[24:56] = encode_dstring(volume_identifier, size_bytes=32)
+    return make_descriptor(
         TagIdentifier.PRIMARY_VOLUME_DESCRIPTOR,
         lba,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def partition_descriptor(
+def make_partition_descriptor(
     lba: int,
     partition_number: int = 0,
     sequence_number: int = 1,
@@ -482,28 +483,32 @@ def partition_descriptor(
         sector_count: How many sectors the partition has.
     """
     raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
-    raw[16:20] = _u32(sequence_number)
-    raw[22:24] = _u16(partition_number)
-    raw[188:192] = _u32(first_lba)
-    raw[192:196] = _u32(sector_count)
-    return descriptor(
+    raw[16:20] = _pack_u32(sequence_number)
+    raw[22:24] = _pack_u16(partition_number)
+    raw[188:192] = _pack_u32(first_lba)
+    raw[192:196] = _pack_u32(sector_count)
+    return make_descriptor(
         TagIdentifier.PARTITION_DESCRIPTOR,
         lba,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def type_1_map(partition_number: int = 0) -> bytes:
+def make_type_1_map(partition_number: int = 0) -> bytes:
     """Return a Type 1 Partition Map, naming a partition on this disc.
 
     Args:
         partition_number: The partition's number.
     """
     volume_sequence_number = 1
-    return bytes([1, 6]) + _u16(volume_sequence_number) + _u16(partition_number)
+    return (
+        bytes([1, 6])
+        + _pack_u16(volume_sequence_number)
+        + _pack_u16(partition_number)
+    )
 
 
-def type_2_map(
+def make_type_2_map(
     identifier: str,
     partition_number: int = 0,
 ) -> bytes:
@@ -517,13 +522,13 @@ def type_2_map(
     volume_sequence_number = 1
     return (
         bytes([2, 64, 0, 0])
-        + entity_id(identifier)
-        + _u16(volume_sequence_number)
-        + _u16(partition_number)
+        + make_entity_id(identifier)
+        + _pack_u16(volume_sequence_number)
+        + _pack_u16(partition_number)
     ).ljust(64, b"\0")
 
 
-def metadata_partition_map(
+def make_metadata_partition_map(
     metadata_file_block: int,
     mirror_file_block: int,
     partition_number: int = 0,
@@ -541,19 +546,21 @@ def metadata_partition_map(
         duplicate_metadata: Whether the mirror file's data is a copy in other
             sectors, as the map's Flags say.
     """
-    raw = bytearray(type_2_map("*UDF Metadata Partition", partition_number))
-    raw[40:44] = _u32(metadata_file_block)
-    raw[44:48] = _u32(mirror_file_block)
+    raw = bytearray(
+        make_type_2_map("*UDF Metadata Partition", partition_number)
+    )
+    raw[40:44] = _pack_u32(metadata_file_block)
+    raw[44:48] = _pack_u32(mirror_file_block)
     raw[58] = 1 if duplicate_metadata else 0  # Flags
     return bytes(raw)
 
 
-def logical_volume_descriptor(
+def make_logical_volume_descriptor(
     lba: int,
     logical_volume_identifier: str = LOGICAL_VOLUME_IDENTIFIER,
     sequence_number: int = 1,
     block_size_bytes: int = SECTOR_SIZE_BYTES,
-    partition_maps: Sequence[bytes] = (type_1_map(),),
+    partition_maps: Sequence[bytes] = (make_type_1_map(),),
 ) -> bytes:
     """Return a Logical Volume Descriptor.
 
@@ -568,36 +575,36 @@ def logical_volume_descriptor(
     """
     maps = b"".join(partition_maps)
     raw = bytearray(440 + len(maps))
-    raw[16:20] = _u32(sequence_number)
-    raw[84:212] = dstring(logical_volume_identifier, size_bytes=128)
-    raw[212:216] = _u32(block_size_bytes)
-    raw[248:264] = long_ad(FILE_SET_BLOCK, SECTOR_SIZE_BYTES)
-    raw[264:268] = _u32(len(maps))
-    raw[268:272] = _u32(len(partition_maps))
+    raw[16:20] = _pack_u32(sequence_number)
+    raw[84:212] = encode_dstring(logical_volume_identifier, size_bytes=128)
+    raw[212:216] = _pack_u32(block_size_bytes)
+    raw[248:264] = make_long_ad(FILE_SET_BLOCK, SECTOR_SIZE_BYTES)
+    raw[264:268] = _pack_u32(len(maps))
+    raw[268:272] = _pack_u32(len(partition_maps))
     raw[440:] = maps
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.LOGICAL_VOLUME_DESCRIPTOR,
         lba,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def terminating_descriptor(tag_location: int) -> bytes:
+def make_terminating_descriptor(tag_location: int) -> bytes:
     """Return a Terminating Descriptor, ending a sequence, at `tag_location`.
 
     Args:
         tag_location: Its sector, or in a partition, its block.
     """
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.TERMINATING_DESCRIPTOR,
         tag_location,
         bytes(_DESCRIPTOR_SIZE_BYTES - _TAG_SIZE_BYTES),
     )
 
 
-def file_set_descriptor(
+def make_file_set_descriptor(
     block: int,
-    root_location: bytes = long_ad(ROOT_BLOCK, SECTOR_SIZE_BYTES),
+    root_location: bytes = make_long_ad(ROOT_BLOCK, SECTOR_SIZE_BYTES),
 ) -> bytes:
     """Return a File Set Descriptor, at `block` of its partition.
 
@@ -607,14 +614,14 @@ def file_set_descriptor(
     """
     raw = bytearray(_DESCRIPTOR_SIZE_BYTES)
     raw[400:416] = root_location
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.FILE_SET_DESCRIPTOR,
         block,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def _file_entry_fields(
+def _make_file_entry_fields(
     lengths_offset: int,
     allocation_descriptors: bytes,
     size_bytes: int,
@@ -635,17 +642,17 @@ def _file_entry_fields(
             long_ads, or 3 the data itself.
     """
     raw = bytearray(lengths_offset + 8)
-    raw[20:22] = _u16(4)  # Strategy Type
+    raw[20:22] = _pack_u16(4)  # Strategy Type
     raw[27] = file_type
-    raw[34:36] = _u16(allocation_type)  # Flags
+    raw[34:36] = _pack_u16(allocation_type)  # Flags
     raw[56:64] = size_bytes.to_bytes(length=8, byteorder="little")
-    raw[lengths_offset + 4 : lengths_offset + 8] = _u32(
+    raw[lengths_offset + 4 : lengths_offset + 8] = _pack_u32(
         len(allocation_descriptors),
     )
     return bytes(raw[_TAG_SIZE_BYTES:]) + allocation_descriptors
 
 
-def file_entry(
+def make_file_entry(
     block: int,
     allocation_descriptors: bytes = b"",
     size_bytes: int = 0,
@@ -663,10 +670,10 @@ def file_entry(
         allocation_type: What `allocation_descriptors` are: 0 short_ads, 1
             long_ads, or 3 the data itself.
     """
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.FILE_ENTRY,
         block,
-        _file_entry_fields(
+        _make_file_entry_fields(
             lengths_offset=168,
             allocation_descriptors=allocation_descriptors,
             size_bytes=size_bytes,
@@ -676,26 +683,26 @@ def file_entry(
     )
 
 
-def extended_file_entry(
+def make_extended_file_entry(
     block: int,
     allocation_descriptors: bytes = b"",
     size_bytes: int = 0,
     file_type: int = DIRECTORY_FILE_TYPE,
     allocation_type: int = 0,
 ) -> bytes:
-    """Return an Extended File Entry, as `file_entry` returns a File Entry.
+    """Return an Extended File Entry, as `make_file_entry` returns a File Entry.
 
     Args:
         block: Its block in its partition.
-        allocation_descriptors: As for `file_entry`.
-        size_bytes: As for `file_entry`.
-        file_type: As for `file_entry`.
-        allocation_type: As for `file_entry`.
+        allocation_descriptors: As for `make_file_entry`.
+        size_bytes: As for `make_file_entry`.
+        file_type: As for `make_file_entry`.
+        allocation_type: As for `make_file_entry`.
     """
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.EXTENDED_FILE_ENTRY,
         block,
-        _file_entry_fields(
+        _make_file_entry_fields(
             lengths_offset=208,
             allocation_descriptors=allocation_descriptors,
             size_bytes=size_bytes,
@@ -705,7 +712,7 @@ def extended_file_entry(
     )
 
 
-def allocation_extent_descriptor(
+def make_allocation_extent_descriptor(
     block: int,
     allocation_descriptors: bytes,
 ) -> bytes:
@@ -716,16 +723,16 @@ def allocation_extent_descriptor(
         allocation_descriptors: The list of allocation descriptors it holds.
     """
     raw = bytearray(24)
-    raw[20:24] = _u32(len(allocation_descriptors))
+    raw[20:24] = _pack_u32(len(allocation_descriptors))
     raw += allocation_descriptors
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,
         block,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def file_identifier_descriptor(
+def make_file_identifier_descriptor(
     file_identifier: bytes,
     icb: bytes,
     characteristics: int = 0,
@@ -743,21 +750,21 @@ def file_identifier_descriptor(
             doesn't check it.
     """
     raw = bytearray(38)
-    raw[16:18] = _u16(1)  # File Version Number
+    raw[16:18] = _pack_u16(1)  # File Version Number
     raw[18] = characteristics
     raw[19] = len(file_identifier)
     raw[20:36] = icb
-    raw[36:38] = _u16(len(implementation_use))
+    raw[36:38] = _pack_u16(len(implementation_use))
     raw += implementation_use + file_identifier
     raw += bytes(-len(raw) % 4)  # Padding
-    return descriptor(
+    return make_descriptor(
         TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
         tag_location,
         bytes(raw[_TAG_SIZE_BYTES:]),
     )
 
 
-def fid(
+def make_fid(
     name: str,
     block: int = LISTED_FILE_BLOCK,
     characteristics: int = 0,
@@ -771,19 +778,19 @@ def fid(
         characteristics: Its File Characteristics.
         implementation_use: Its Implementation Use field.
     """
-    return file_identifier_descriptor(
-        compressed_unicode(name),
-        long_ad(block, size_bytes=2048),
+    return make_file_identifier_descriptor(
+        encode_compressed_unicode(name),
+        make_long_ad(block, size_bytes=2048),
         characteristics=characteristics,
         implementation_use=implementation_use,
     )
 
 
-def listed(
+def make_directory_entry(
     name: str,
     block: int,
 ) -> UdfDirectoryEntry:
-    """Return the entry `fid(name, block)` gives.
+    """Return the entry `make_fid(name, block)` gives.
 
     Args:
         name: The file's name.
@@ -795,11 +802,11 @@ def listed(
     )
 
 
-def volume_sequence(
+def make_volume_sequence(
     first_lba: int,
     logical_volume_identifier: str = LOGICAL_VOLUME_IDENTIFIER,
     volume_identifier: str = VOLUME_IDENTIFIER,
-    partition_maps: Sequence[bytes] = (type_1_map(),),
+    partition_maps: Sequence[bytes] = (make_type_1_map(),),
 ) -> dict[int, bytes]:
     """Return a Volume Descriptor Sequence starting at `first_lba`, by sector.
 
@@ -816,25 +823,25 @@ def volume_sequence(
             order.
     """
     return {
-        first_lba + PRIMARY_OFFSET: primary_volume_descriptor(
+        first_lba + PRIMARY_OFFSET: make_primary_volume_descriptor(
             first_lba + PRIMARY_OFFSET,
             volume_identifier,
         ),
-        first_lba + PARTITION_OFFSET: partition_descriptor(
+        first_lba + PARTITION_OFFSET: make_partition_descriptor(
             first_lba + PARTITION_OFFSET,
         ),
-        first_lba + LOGICAL_OFFSET: logical_volume_descriptor(
+        first_lba + LOGICAL_OFFSET: make_logical_volume_descriptor(
             first_lba + LOGICAL_OFFSET,
             logical_volume_identifier,
             partition_maps=partition_maps,
         ),
-        first_lba + TERMINATING_OFFSET: terminating_descriptor(
+        first_lba + TERMINATING_OFFSET: make_terminating_descriptor(
             first_lba + TERMINATING_OFFSET,
         ),
     }
 
 
-def udf_sectors(
+def make_udf_sectors(
     logical_volume_identifier: str = LOGICAL_VOLUME_IDENTIFIER,
     volume_identifier: str = VOLUME_IDENTIFIER,
 ) -> dict[int, bytes]:
@@ -850,21 +857,21 @@ def udf_sectors(
         volume_identifier: The name its Primary Volume Descriptors give the
             volume.
     """
-    sectors = {lba: anchor(lba) for lba in ANCHOR_LBAS}
+    sectors = {lba: make_anchor(lba) for lba in ANCHOR_LBAS}
     for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
-        sectors |= volume_sequence(
+        sectors |= make_volume_sequence(
             first_lba,
             logical_volume_identifier,
             volume_identifier,
         )
-    sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK] = file_set_descriptor(
+    sectors[PARTITION_FIRST_LBA + FILE_SET_BLOCK] = make_file_set_descriptor(
         FILE_SET_BLOCK,
     )
-    sectors[PARTITION_FIRST_LBA + ROOT_BLOCK] = file_entry(ROOT_BLOCK)
+    sectors[PARTITION_FIRST_LBA + ROOT_BLOCK] = make_file_entry(ROOT_BLOCK)
     return sectors
 
 
-def udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:
+def make_udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:
     """Return the sectors of a valid UDF volume holding `files`.
 
     The directories on the way are made, each listing its names in the order
@@ -884,7 +891,7 @@ def udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:
 
     # Add them to a volume, from the root directory, whose File Entry is at
     # ROOT_BLOCK, and which is its own parent (ECMA-167 part 4 section 8.6).
-    sectors = udf_sectors()
+    sectors = make_udf_sectors()
     first_free_block = _add_directory(
         sectors,
         files=file_source,
@@ -899,7 +906,7 @@ def udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:
     return sectors
 
 
-def metadata_block_lbas(
+def list_metadata_block_lbas(
     extents: Sequence[tuple[int, int]] = METADATA_FILE_EXTENTS,
 ) -> list[int]:
     """Return the sectors of a metadata file's blocks, in block order.
@@ -915,7 +922,7 @@ def metadata_block_lbas(
     ]
 
 
-def metadata_udf_sectors(
+def make_metadata_udf_sectors(
     *,
     duplicate_metadata: bool = True,
 ) -> dict[int, bytes]:
@@ -931,21 +938,21 @@ def metadata_udf_sectors(
     # The volume, whose second partition map is the metadata partition's, and
     # whose File Set Descriptor is there.
     maps = (
-        type_1_map(),
-        metadata_partition_map(
+        make_type_1_map(),
+        make_metadata_partition_map(
             METADATA_FILE_BLOCK,
             MIRROR_FILE_BLOCK,
             duplicate_metadata=duplicate_metadata,
         ),
     )
-    sectors = {lba: anchor(lba) for lba in ANCHOR_LBAS}
+    sectors = {lba: make_anchor(lba) for lba in ANCHOR_LBAS}
     for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
-        sectors |= volume_sequence(first_lba, partition_maps=maps)
+        sectors |= make_volume_sequence(first_lba, partition_maps=maps)
         logical_lba = first_lba + LOGICAL_OFFSET
         sectors[logical_lba] = with_bytes(
             sectors[logical_lba],
             offset=248,  # Logical Volume Contents Use
-            data=long_ad(
+            data=make_long_ad(
                 FILE_SET_BLOCK,
                 SECTOR_SIZE_BYTES,
                 partition_reference=1,
@@ -962,29 +969,29 @@ def metadata_udf_sectors(
         (METADATA_FILE_BLOCK, METADATA_FILE_TYPE, METADATA_FILE_EXTENTS),
         (MIRROR_FILE_BLOCK, METADATA_MIRROR_FILE_TYPE, mirror_extents),
     ):
-        lbas = metadata_block_lbas(extents)
-        sectors[PARTITION_FIRST_LBA + block] = file_entry(
+        lbas = list_metadata_block_lbas(extents)
+        sectors[PARTITION_FIRST_LBA + block] = make_file_entry(
             block,
             allocation_descriptors=b"".join(
-                short_ad(first_block, block_count * SECTOR_SIZE_BYTES)
+                make_short_ad(first_block, block_count * SECTOR_SIZE_BYTES)
                 for first_block, block_count in extents
             ),
             size_bytes=len(lbas) * SECTOR_SIZE_BYTES,
             file_type=file_type,
         )
-        sectors[lbas[FILE_SET_BLOCK]] = file_set_descriptor(
+        sectors[lbas[FILE_SET_BLOCK]] = make_file_set_descriptor(
             FILE_SET_BLOCK,
-            root_location=long_ad(
+            root_location=make_long_ad(
                 ROOT_BLOCK,
                 SECTOR_SIZE_BYTES,
                 partition_reference=1,
             ),
         )
-        sectors[lbas[ROOT_BLOCK]] = file_entry(ROOT_BLOCK)
+        sectors[lbas[ROOT_BLOCK]] = make_file_entry(ROOT_BLOCK)
     return sectors
 
 
-def source_for(
+def make_sector_source(
     sectors: dict[int, bytes],
     unread: tuple[int, ...] = (),
 ) -> SectorSourceFake:

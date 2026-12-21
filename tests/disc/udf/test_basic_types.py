@@ -9,7 +9,7 @@ from disc_badger.disc.udf.basic_types import (
 )
 from tests.fakes import (
     COMPRESSION_ID_16_BITS,
-    dstring,
+    encode_dstring,
 )
 
 
@@ -29,9 +29,9 @@ def test_decode_compressed_unicode_refuses_an_unknown_compression() -> None:
 @pytest.mark.parametrize(
     ("raw", "text"),
     [
-        (dstring("MY_DISC", size_bytes=32), "MY_DISC"),
+        (encode_dstring("MY_DISC", size_bytes=32), "MY_DISC"),
         (
-            dstring(
+            encode_dstring(
                 "Ünïcode 映画",
                 size_bytes=32,
                 compression_id=COMPRESSION_ID_16_BITS,

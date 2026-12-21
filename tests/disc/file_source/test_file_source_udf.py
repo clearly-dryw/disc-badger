@@ -10,17 +10,17 @@ from tests.fakes import (
     PLAIN_FILE_TYPE,
     ROOT_BLOCK,
     SectorSourceFake,
-    file_entry,
-    source_for,
-    udf_sectors_with_files,
+    make_file_entry,
+    make_sector_source,
+    make_udf_sectors_with_files,
     with_bad_checksum,
     with_bytes,
 )
 
-# `udf_sectors_with_files` gives each file's File Entry the next free block, and
-# its data the blocks after it, depth first. So the root directory's File Entry
-# is at ROOT_BLOCK, BDMV's at 2, PLAYLIST's at 3, the playlist file's at 4 and
-# its data at 5, STREAM's at 6, and the stream file's at 7.
+# `make_udf_sectors_with_files` gives each file's File Entry the next free
+# block, and its data the blocks after it, depth first. So the root directory's
+# File Entry is at ROOT_BLOCK, BDMV's at 2, PLAYLIST's at 3, the playlist file's
+# at 4 and its data at 5, STREAM's at 6, and the stream file's at 7.
 FILES = {
     "BDMV/PLAYLIST/00000.mpls": b"MPLS0200",
     "BDMV/STREAM/00000.m2ts": b"",
@@ -47,7 +47,7 @@ def make_file_source(source: SectorSourceFake) -> FileSourceUdf:
 def test_file_source_udf_reads_each_directory_once() -> None:
     # Both paths go through the root directory and BDMV, so the second reads
     # only STREAM's File Entry, and a directory already read needs no read.
-    source = source_for(udf_sectors_with_files(FILES))
+    source = make_sector_source(make_udf_sectors_with_files(FILES))
     file_source = make_file_source(source)
     assert file_source.list_directory("BDMV/PLAYLIST") == ("00000.mpls",)
     assert file_source.list_directory("BDMV/STREAM") == ("00000.m2ts",)
@@ -66,8 +66,8 @@ def test_file_source_udf_names_a_directory_by_its_recorded_path(
         "disc_badger.disc.udf.file_system.DIRECTORY_MAX_SIZE_BYTES",
         90,
     )
-    sectors = udf_sectors_with_files({"A/LONG_DIRECTORY_NAME/FILE": b""})
-    file_source = make_file_source(source_for(sectors))
+    sectors = make_udf_sectors_with_files({"A/LONG_DIRECTORY_NAME/FILE": b""})
+    file_source = make_file_source(make_sector_source(sectors))
     with pytest.raises(
         DiscFormatError,
         match=r"^the directory '/A' holds 100 bytes, more than 90$",
@@ -85,8 +85,10 @@ def test_file_source_udf_raises_unread_for_a_file_not_read(
     unread_lba: int,
 ) -> None:
     # A directory that wasn't read may hold the name, so it isn't missing.
-    sectors = udf_sectors_with_files(FILES)
-    file_source = make_file_source(source_for(sectors, unread=(unread_lba,)))
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors, unread=(unread_lba,))
+    )
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = file_source.read_file("BDMV/PLAYLIST/00000.mpls")
@@ -96,8 +98,10 @@ def test_file_source_udf_raises_unread_for_a_file_not_read(
 def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
     # Listing the directory, checking it's one, and finding a file in it each
     # need its File Entry.
-    sectors = udf_sectors_with_files(FILES)
-    file_source = make_file_source(source_for(sectors, unread=(PLAYLIST_LBA,)))
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors, unread=(PLAYLIST_LBA,))
+    )
     for operation in (
         lambda: file_source.list_directory("BDMV/PLAYLIST"),
         lambda: file_source.is_directory("BDMV/PLAYLIST"),
@@ -110,9 +114,9 @@ def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
 
 
 def test_file_source_udf_raises_for_a_directory_that_isnt_valid() -> None:
-    sectors = udf_sectors_with_files(FILES)
+    sectors = make_udf_sectors_with_files(FILES)
     sectors[ROOT_LBA] = with_bad_checksum(sectors[ROOT_LBA])
-    file_source = make_file_source(source_for(sectors))
+    file_source = make_file_source(make_sector_source(sectors))
     with pytest.raises(
         DiscFormatError,
         match=(
@@ -127,9 +131,9 @@ def test_file_source_udf_raises_for_a_directory_that_isnt_valid() -> None:
 def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
     # A volume whose root isn't a directory has no files, so it isn't valid,
     # rather than empty.
-    sectors = udf_sectors_with_files(FILES)
-    sectors[ROOT_LBA] = file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
-    file_source = make_file_source(source_for(sectors))
+    sectors = make_udf_sectors_with_files(FILES)
+    sectors[ROOT_LBA] = make_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
+    file_source = make_file_source(make_sector_source(sectors))
     message = r"^the root directory has file type 5, not 4$"
     for path in ("", "BDMV"):
         with pytest.raises(DiscFormatError, match=message):
@@ -149,9 +153,9 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
     # The root directory's FIDs are its parent's, A's, then B's, 40 bytes each,
     # in its File Entry from byte 176. B's has no valid tag, so the list ends
     # before it, and B may be there.
-    sectors = udf_sectors_with_files({"A/X": b"", "B/Y": b""})
+    sectors = make_udf_sectors_with_files({"A/X": b"", "B/Y": b""})
     sectors[ROOT_LBA] = with_bytes(sectors[ROOT_LBA], offset=256, data=b"\0")
-    file_source = make_file_source(source_for(sectors))
+    file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("/") == ("A",)
     assert file_source.is_directory("A")
     with pytest.raises(
@@ -172,12 +176,12 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
 
 def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     # A's File Entry is in the block after the root directory's.
-    sectors = udf_sectors_with_files({"A": b"B"})
-    sectors[ROOT_LBA + 1] = file_entry(
+    sectors = make_udf_sectors_with_files({"A": b"B"})
+    sectors[ROOT_LBA + 1] = make_file_entry(
         ROOT_BLOCK + 1,
         file_type=SYMBOLIC_LINK_FILE_TYPE,
     )
-    file_source = make_file_source(source_for(sectors))
+    file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("") == ("A",)
     with pytest.raises(
         DiscFormatError,

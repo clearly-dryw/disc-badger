@@ -28,7 +28,7 @@ _REVISION = b"1.00\0"
 _BUS_TYPE_USB = 7
 
 
-def _descriptor_field(value: int) -> bytes:
+def _pack_descriptor_field(value: int) -> bytes:
     """Return a 4-byte field of a descriptor, as Windows stores it.
 
     Args:
@@ -41,17 +41,19 @@ def _descriptor_field(value: int) -> bytes:
 # (winioctl.h, linked from `transport_windows`), then the text it points to. No
 # serial number: its offset is 0.
 STORAGE_DESCRIPTOR_OPTICAL_DRIVE = (
-    _descriptor_field(_DESCRIPTOR_TEXT_START)  # Version: the structure's size
-    + _descriptor_field(
+    _pack_descriptor_field(
+        _DESCRIPTOR_TEXT_START,
+    )  # Version: the structure's size
+    + _pack_descriptor_field(
         _DESCRIPTOR_TEXT_START + len(_VENDOR + _PRODUCT + _REVISION),
     )  # Size: the whole descriptor's
     + bytes([0x05, 0, 1, 0])  # CD/DVD, no modifier, removable, no queueing
-    + _descriptor_field(_DESCRIPTOR_TEXT_START)  # VendorIdOffset
-    + _descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR))
-    + _descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR + _PRODUCT))
-    + _descriptor_field(0)  # SerialNumberOffset: none
-    + _descriptor_field(_BUS_TYPE_USB)
-    + _descriptor_field(0)  # RawPropertiesLength
+    + _pack_descriptor_field(_DESCRIPTOR_TEXT_START)  # VendorIdOffset
+    + _pack_descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR))
+    + _pack_descriptor_field(_DESCRIPTOR_TEXT_START + len(_VENDOR + _PRODUCT))
+    + _pack_descriptor_field(0)  # SerialNumberOffset: none
+    + _pack_descriptor_field(_BUS_TYPE_USB)
+    + _pack_descriptor_field(0)  # RawPropertiesLength
     + bytes(4)  # RawDeviceProperties and padding
     + _VENDOR
     + _PRODUCT

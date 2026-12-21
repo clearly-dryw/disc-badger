@@ -32,12 +32,12 @@ from tests.fakes import (
     REFUSED,
     TransportFake,
     TransportWindowsCFake,
-    inquiry_answer_for,
+    make_inquiry_answer,
     pretend_windows,
 )
 
 
-def _refused_device(inquiry_answer: CommandResult) -> DriveConnectError:
+def _catch_connect_error(inquiry_answer: CommandResult) -> DriveConnectError:
     """Make a Drive whose device answers INQUIRY so, which raises.
 
     Args:
@@ -78,8 +78,8 @@ def test_a_drive_keeps_what_it_said_it_is() -> None:
 
 
 def test_a_device_that_isnt_optical_is_refused() -> None:
-    disk = inquiry_answer_for(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
-    error = _refused_device(disk)
+    disk = make_inquiry_answer(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
+    error = _catch_connect_error(disk)
     assert error.reason is DriveConnectReason.NOT_OPTICAL
     assert error.drive_name == "D:"
     assert error.report == (
@@ -89,21 +89,21 @@ def test_a_device_that_isnt_optical_is_refused() -> None:
 
 
 def test_an_optical_drive_that_isnt_connected_is_refused() -> None:
-    not_connected = inquiry_answer_for(
+    not_connected = make_inquiry_answer(
         PeripheralDeviceType.CD_DVD,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
-    error = _refused_device(not_connected)
+    error = _catch_connect_error(not_connected)
     assert error.reason is DriveConnectReason.NOT_CONNECTED
     assert error.report == "SCSI peripheral qualifier 001b: not connected"
 
 
 def test_the_device_type_is_checked_before_the_qualifier() -> None:
-    disk_not_connected = inquiry_answer_for(
+    disk_not_connected = make_inquiry_answer(
         PeripheralDeviceType.DIRECT_ACCESS_BLOCK,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
-    error = _refused_device(disk_not_connected)
+    error = _catch_connect_error(disk_not_connected)
     assert error.reason is DriveConnectReason.NOT_OPTICAL
 
 
@@ -141,7 +141,7 @@ def test_a_device_that_doesnt_say_what_it_is_is_refused(
     reason: DriveConnectReason,
     report: str,
 ) -> None:
-    error = _refused_device(inquiry_answer)
+    error = _catch_connect_error(inquiry_answer)
     assert error.reason is reason
     assert error.report == report
 

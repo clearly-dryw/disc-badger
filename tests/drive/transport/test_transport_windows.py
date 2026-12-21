@@ -262,7 +262,7 @@ def test_the_pass_through_buffer_points_at_the_data_buffer() -> None:
     assert pass_through.DataBuffer == ctypes.addressof(data_buffer)
 
 
-def _answered_inquiry(
+def _parse_inquiry_result(
     scsi_status: int,
     received_size_bytes: int,
 ) -> DriveAnswer | OsFailure:
@@ -292,7 +292,7 @@ def _answered_inquiry(
 
 def test_received_data_is_what_arrived() -> None:
     arrived_size_bytes = len(INQUIRY_DATA_OPTICAL_DRIVE)  # fewer than asked for
-    answer = _answered_inquiry(
+    answer = _parse_inquiry_result(
         scsi_status=ScsiStatus.GOOD,
         received_size_bytes=arrived_size_bytes,
     )
@@ -304,7 +304,7 @@ def test_received_data_is_what_arrived() -> None:
 
 
 def test_a_count_past_the_buffer_reads_no_further_than_it() -> None:
-    answer = _answered_inquiry(
+    answer = _parse_inquiry_result(
         scsi_status=ScsiStatus.GOOD,
         received_size_bytes=INQUIRY.data_in_size_bytes + 1,
     )
@@ -313,7 +313,7 @@ def test_a_count_past_the_buffer_reads_no_further_than_it() -> None:
 
 
 def test_a_refused_command_has_no_data() -> None:
-    answer = _answered_inquiry(
+    answer = _parse_inquiry_result(
         scsi_status=ScsiStatus.CHECK_CONDITION,
         received_size_bytes=len(INQUIRY_DATA_OPTICAL_DRIVE),
     )
