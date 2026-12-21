@@ -21,8 +21,8 @@ from disc_badger.disc.udf.partition import UdfBlockAddress, UdfPartition
 
 _LOGGER = logging.getLogger(__name__)
 
-# A FID (File Identifier Descriptor), from ECMA-167 part 4 section 14.4, figure
-# 12, with its File Characteristics from section 14.4.3, figure 13::
+# A FID, from ECMA-167 part 4 section 14.4, figure 12, with its File
+# Characteristics from section 14.4.3, figure 13::
 #
 #     bytes 0-15   Descriptor Tag
 #     bytes 16-17  File Version Number

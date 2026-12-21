@@ -13,8 +13,8 @@ from disc_badger.disc.udf.partition import (
     find_partition,
 )
 
-# A long_ad (Long Allocation Descriptor), from ECMA-167 part 4 section 14.14.2,
-# figure 43. Its location is an lb_addr, from section 7.1, figure 1::
+# A long_ad, from ECMA-167 part 4 section 14.14.2, figure 43. Its location is an
+# lb_addr, from section 7.1, figure 1::
 #
 #     bytes 0-3    Extent Length
 #                  bits 31-30: the extent's type
@@ -23,9 +23,7 @@ from disc_badger.disc.udf.partition import (
 #     bytes 8-9    Partition Reference Number
 #     bytes 10-15  Implementation Use
 #
-# A short_ad (Short Allocation Descriptor), from section 14.14.1, figure 41, is
-# the first 8 bytes alone: its extent is in the partition of the descriptor that
-# records it.
+# A short_ad, from section 14.14.1, figure 41, is the first 8 bytes alone.
 #
 # The extent's type, from section 14.14.1.1, figure 42::
 #

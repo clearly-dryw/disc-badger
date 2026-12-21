@@ -5,9 +5,9 @@ from enum import IntEnum, unique
 
 
 # The values are from T10's list of SCSI status codes:
-# https://www.t10.org/lists/2status.htm. T10 is the committee that writes the
-# SCSI standards. The codes are defined in its SCSI Architecture Model (SAM),
-# which only T10 members can read, so this public list is the source.
+# https://www.t10.org/lists/2status.htm. The codes are defined in T10's SCSI
+# Architecture Model (SAM), which only T10 members can read, so this public list
+# is the source.
 @unique
 class ScsiStatus(IntEnum):
     """How a drive says a command went: the status byte it returns.

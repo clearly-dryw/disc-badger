@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Every command Disc Badger may send to a drive, and the allowlist.
 
-The commands are SCSI commands: the command set computers use to control storage
-devices, which optical drives understand whether they connect by SATA or USB.
-`Drive._send` calls `check_allowed` on every command; anything the allowlist
-refuses never reaches the drive. Each family of commands sharing an opcode is an
-`Opcode` subclass, holding its layout, its rule, and its commands.
+The commands are SCSI commands. `Drive._send` calls `check_allowed` on every
+command; anything the allowlist refuses never reaches the drive. Each family of
+commands sharing an opcode is an `Opcode` subclass, holding its layout, its
+rule, and its commands.
 """
 
 # Everything that can reach a drive is in this file, to be reviewed in one
@@ -31,11 +30,7 @@ from disc_badger.disc import SECTOR_SIZE_BYTES
 
 @dataclass(frozen=True)
 class DriveCommand:
-    """One command for a drive, how long to wait, and how much data returns.
-
-    `cdb` is a SCSI Command Descriptor Block: the first byte (the opcode) names
-    the command, the rest are its settings.
-    """
+    """One command for a drive, how long to wait, and how much data returns."""
 
     cdb: bytes
     # Timeouts are generous: a drive spinning up a disc it struggles to read can
@@ -370,7 +365,7 @@ READ_TIMEOUT_S = 120
 # 28h, READ (10)'s; the command tables, such as table 232, give A8h::
 #
 #     byte 0     Operation Code (A8h)
-#     byte 1     bits 7-5: restricted for SBC-2
+#     byte 1     bits 7-5: restricted for SBC-2 (SCSI Block Commands, for disks)
 #                bit 4: DPO (disable page out: 0 for optical drives)
 #                bit 3: FUA (force unit access: read the disc, not the drive's
 #                       cache)

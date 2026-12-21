@@ -7,58 +7,75 @@ describe it, using another copy of each where one can't be used. A
 each directory and file's data, when asked for.
 """
 
-# DVDs and Blu-rays keep their files in UDF, the Universal Disk Format. Its
-# structures are defined in ECMA-167, and the UDF specification narrows them
-# down. Every integer in them is little-endian.
+# DVDs and Blu-rays keep their files in UDF. Its structures are defined in
+# ECMA-167, and the UDF specification narrows them down.
 #
 # The standards' terms this package uses:
 #
 # - Descriptor: a record on the disc describing part of the file system, such as
 #   where the volume's parts are, what the volume is called, or where a file's
 #   data is. Following descriptors from one to the next is how a reader finds
-#   the files. Each is usually one sector long, and starts with a tag saying
-#   what kind it is, which also lets a reader check it was recorded correctly.
-# - Extent: a run of consecutive sectors, given by the LBA of its first sector,
-#   or by its first block in a partition, and how many bytes it holds. It's how
-#   a descriptor says where something else is, such as a sequence of descriptors
-#   or a piece of a file's data.
-# - Anchor: the Anchor Volume Descriptor Pointer, a descriptor at a fixed LBA,
-#   so a reader can find it knowing nothing else about the disc. A disc records
-#   it in two or more set places, near its start and its end, every copy
-#   pointing to the same sequences, so one copy that's unread or invalid doesn't
-#   hide the volume.
-# - Volume Descriptor Sequence: a run of descriptors that together describe the
-#   volume. A disc usually records it twice: the main sequence, and a backup in
-#   other sectors, the reserve. It's recorded in one extent, or in several
-#   linked by Volume Descriptor Pointers; the anchor gives the first extent of
-#   each sequence. A descriptor may appear in a sequence more than once, as a
-#   disc that's written to again records newer versions. The version with the
-#   highest sequence number prevails: it's the newest, and the one a reader
-#   uses. "Prevailing" is ECMA-167's word for it, so the code uses it too.
-# - Logical Volume Descriptor: the descriptor of the volume the files are in. It
-#   gives the volume's name, the size of its blocks, and a partition map naming
-#   each partition the volume uses.
-# - Partition: a run of sectors holding files.
+#   the files. Each is usually one sector long.
+# - CRC (cyclic redundancy check): a number computed from a run of bytes and
+#   recorded beside them, so a reader can check they're unchanged. A descriptor
+#   whose bytes don't give its recorded CRC has a bad CRC.
+# - Tag: the start of every descriptor, saying what kind it is, with a checksum
+#   of the tag itself and the CRC of the rest of the descriptor, so a reader can
+#   check the descriptor was recorded correctly.
+# - Partition: a space where a volume keeps files.
 # - Block: a partition's unit of space, one sector on every disc this reader
 #   supports. A partition numbers its blocks from 0.
-# - Partition Descriptor: the descriptor saying where on the disc a partition
-#   is.
+# - Physical partition: a partition that's a run of the disc's sectors, its
+#   first block the first of them.
+# - Extent: a run of consecutive sectors, or of a partition's consecutive
+#   blocks, given by where it starts, as an LBA or a block, and how many bytes
+#   it holds. It's how a descriptor says where something else is, such as a run
+#   of descriptors or a piece of a file's data.
+# - Volume Descriptor Sequence: a run of descriptors that together describe the
+#   volume. A disc usually records it twice. It's recorded in one extent, or in
+#   several linked by descriptors pointing onward. A descriptor may appear in a
+#   sequence more than once, as a disc that's written to again records newer
+#   versions.
+# - Main sequence: the copy of the Volume Descriptor Sequence a reader uses
+#   first.
+# - Reserve: the other copy, in other sectors.
+# - Volume Descriptor Pointer: a descriptor in a Volume Descriptor Sequence
+#   giving the extent where the sequence continues.
+# - Prevailing: of a descriptor's versions in a sequence, the one with the
+#   highest sequence number: the newest, and the one a reader uses. It's
+#   ECMA-167's word, so the code uses it too.
+# - Anchor: the Anchor Volume Descriptor Pointer, a descriptor at a fixed LBA,
+#   so a reader can find it knowing nothing else about the disc. A disc records
+#   it in two or more set places, near its start and its end, every copy giving
+#   the extents of the main sequence and the reserve, so one copy that's unread
+#   or invalid doesn't hide the volume.
+# - Partition map: a record naming one partition a volume uses.
+# - Logical Volume Descriptor: the descriptor of the volume the files are in. It
+#   gives the volume's name, the size of its blocks, and its partition maps.
+# - Partition Descriptor: the descriptor saying where on the disc a physical
+#   partition is.
 # - Partition reference: a partition's index in the Logical Volume Descriptor's
 #   partition maps, which is how a file's location names its partition.
-# - Metadata partition: a partition whose blocks are those of a file, the
-#   metadata file, held in another partition. UDF 2.50 and later keep file
-#   entries and directories there, and a mirror file can keep a second copy.
+# - Metadata file: a file in a physical partition whose blocks UDF 2.50 and
+#   later use as a partition of their own.
+# - Metadata partition: the partition made of the metadata file's blocks, where
+#   UDF 2.50 and later keep the descriptors of files and directories.
+# - Mirror file: a second file mapping the metadata partition's blocks, which
+#   can keep a copy of them in other sectors.
 # - Primary Volume Descriptor: the descriptor of the disc as a whole, which
-#   gives it a name too.
+#   gives the disc a name too.
 # - File Set Descriptor: the descriptor saying where the root directory is.
 # - File Entry: the descriptor of one file, a directory included: what kind of
-#   file it is, its size, and where its data is. An Extended File Entry is a
-#   longer form of it, read the same way.
+#   file it is, its size, and where its data is.
+# - Extended File Entry: a longer form of a File Entry, read the same way.
 # - Allocation descriptor: one extent in a File Entry's list of where its data
-#   is. A list too long for the File Entry's block continues in an Allocation
-#   Extent Descriptor. ECMA-167 calls its two forms short_ad and long_ad: a
-#   short_ad's extent is in the partition of the list holding it, and a long_ad
-#   names its partition.
+#   is, in one of two forms.
+# - Allocation Extent Descriptor: a descriptor continuing a list of allocation
+#   descriptors too long for its File Entry's block.
+# - short_ad (Short Allocation Descriptor): an allocation descriptor whose
+#   extent is in the partition of the list holding it.
+# - long_ad (Long Allocation Descriptor): an allocation descriptor that names
+#   its extent's partition.
 # - FID (File Identifier Descriptor): one entry of a directory: a file's name,
 #   and where its File Entry is. A directory's data is a list of them.
 #

@@ -13,6 +13,17 @@ Modules outside the drive layer use `Drive` instead; only `Drive` and the
 transports use this package directly.
 """
 
+# The terms the transports use:
+#
+# - Pass-through: sending a SCSI command straight to a drive through the
+#   operating system, which passes it on unchanged and returns the drive's
+#   answer, rather than reading the disc through the system's file system.
+# - Handle: the operating system's reference to a device a program has connected
+#   to. Every request names it, and disconnecting releases it.
+# - IOCTL (input/output control): a request asking a device's driver for
+#   something other than reading or writing, such as a pass-through.
+# - Control code: the number naming what an IOCTL asks for.
+
 from dataclasses import dataclass
 from enum import Enum, unique
 from typing import Protocol

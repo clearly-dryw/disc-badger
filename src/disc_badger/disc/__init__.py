@@ -21,6 +21,21 @@ read through a source, so they work the same whichever one they're given, and
 # - ECMA-119 (ISO 9660, the file system of CDs, which many DVDs also carry), 4th
 #   edition:
 #   https://www.ecma-international.org/wp-content/uploads/ECMA-119_4th_edition_june_2019.pdf
+#
+# The terms the disc layer uses:
+#
+# - Sector: the unit a disc is read in, 2,048 bytes of data on a DVD or Blu-ray.
+# - LBA (logical block address): a sector's number, counting from 0 where the
+#   disc's data starts.
+# - Disc image: a file holding a copy of a disc's sectors.
+# - Volume: the files a disc's file system holds, under one name.
+# - Rip folder: the folder Disc Badger keeps a disc's rip in.
+# - IFO file (information file): one of a DVD's files describing its titles and
+#   menus.
+# - Playlist file: one of a Blu-ray's files describing a title: which video
+#   files it plays, in what order.
+# - Clip information file: one of a Blu-ray's files describing one of its video
+#   files.
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.disc_structure import DiscStructure

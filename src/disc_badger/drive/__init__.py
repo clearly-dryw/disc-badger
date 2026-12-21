@@ -10,6 +10,32 @@
 #   https://www.13thmonkey.org/documentation/SCSI/spc3r23.pdf
 # - MMC-3 (an earlier MultiMedia Commands), revision 10g:
 #   https://archive.org/details/mmc3r10g
+#
+# The terms the drive layer uses:
+#
+# - SCSI (Small Computer System Interface): the command set computers use to
+#   control storage devices, which optical drives understand whether they
+#   connect by SATA or USB.
+# - T10: the committee that writes the SCSI standards. It keeps public lists of
+#   their codes.
+# - A number ending in h, such as 12h: one in hexadecimal, as the drafts write
+#   it.
+# - A number ending in b, such as 010b: one in binary, as the drafts write it.
+# - Sector: `disc` defines it.
+# - LBA: `disc` defines it.
+# - CDB (Command Descriptor Block): the bytes of one command: which command it
+#   is, then its settings.
+# - Opcode (operation code): a CDB's first byte, which names the command.
+# - Status: the byte a drive answers every command with, saying how the command
+#   went, such as GOOD or CHECK CONDITION.
+# - Sense key: a number giving the kind of condition a drive reports, such as an
+#   error reading the disc.
+# - ASC (additional sense code): a number giving which condition a drive
+#   reports, within its sense key.
+# - ASCQ (additional sense code qualifier): a number giving detail on the ASC.
+# - Sense data: a drive's report of an error or other condition, sent when a
+#   command's status is CHECK CONDITION. In the standard formats, it gives the
+#   condition's sense key, ASC, and ASCQ.
 
 from typing import Self
 
@@ -90,8 +116,8 @@ class Drive:
 
         # Ask the device what it is before anything else, on every system, so
         # only an optical drive is ever sent another command. If anything stops
-        # either step, Ctrl+C included, disconnect, so the handle isn't left
-        # open.
+        # either step, Ctrl+C included, disconnect, so the drive isn't left
+        # connected.
         try:
             inquiry_data = self._request_inquiry_data()
             self._check_optical_drive(inquiry_data)

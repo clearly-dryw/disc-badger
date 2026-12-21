@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sense data: a drive's report of an error or other condition."""
+"""Sense data, read from untrusted bytes, and what each sense key means."""
 
 # The layouts of sense data, from SPC-3 section 4.5. It comes in two standard
 # formats, told apart by the response code. Response code 7Fh is vendor
@@ -158,13 +158,13 @@ class SenseCode:
     T10 lists what each key means: https://www.t10.org/lists/2sensekey.htm
     """
     asc: int
-    """The additional sense code: which condition.
+    """Which condition it is, within its sense key.
 
     T10 lists what each ASC and ASCQ pair means:
     https://www.t10.org/lists/asc-num.htm
     """
     ascq: int
-    """The additional sense code qualifier: detail on the ASC."""
+    """Detail on the ASC."""
 
 
 @dataclass(frozen=True)

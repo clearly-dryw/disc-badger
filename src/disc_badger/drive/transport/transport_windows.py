@@ -189,10 +189,9 @@ def connect_reason(os_error: int) -> DriveConnectReason:
 # Pass-through structures
 ################################################################################
 
-# Room for the drive's sense data: its report of an error or other condition. In
-# fixed format, its fields take the first 18 bytes, and a drive may add more, up
-# to 252 in all (SPC-3 section 4.5.3). Room for all 252 means none is ever cut
-# off.
+# Room for the drive's sense data. In fixed format, its fields take the first 18
+# bytes, and a drive may add more, up to 252 in all (SPC-3 section 4.5.3). Room
+# for all 252 means none is ever cut off.
 SENSE_DATA_SIZE_BYTES = 252
 
 # The structures below follow the 64-bit C headers, and a test checks their
@@ -567,11 +566,9 @@ FILE_SHARE_READ_WRITE = 1 | 2  # FILE_SHARE_READ | FILE_SHARE_WRITE
 OPEN_EXISTING = 3
 
 Handle = NewType("Handle", int)
-"""A Windows handle: the number naming a file or device a program is using.
+"""A Windows handle, as ctypes gives it to Python: an int.
 
-Windows gives one when a program asks for access to something, here a drive, for
-the program to name it in later calls. In C it's pointer-sized (HANDLE), but
-only Windows knows what it refers to; ctypes gives it to Python as an int.
+In C it's pointer-sized (HANDLE), but only Windows knows what it refers to.
 """
 
 

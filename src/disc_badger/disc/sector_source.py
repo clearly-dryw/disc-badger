@@ -6,9 +6,6 @@
 # A source never hands over bytes it doesn't have. A sector it can't supply
 # raises UnreadError, rather than reading as zeros, which a parser would take
 # for real data: an empty directory, or no file system at all.
-#
-# A sector is named by its LBA (logical block address): its number, counting
-# from 0 at the start of the disc.
 
 from typing import Protocol
 
