@@ -74,7 +74,7 @@ def _run_git(
     ).stdout
 
 
-def build_info(
+def read_build_info(
     version: str,
     run_git: Callable[[list[str]], str],
 ) -> BuildInfo:
@@ -124,7 +124,7 @@ def record_build_info(
     pyproject = tomllib.loads(
         (root / "pyproject.toml").read_text(encoding="utf-8"),
     )
-    info = build_info(
+    info = read_build_info(
         version=pyproject["project"]["version"],
         run_git=run_git,
     )

@@ -35,57 +35,86 @@ def make_comment(
 
 def test_filled_comments_pass() -> None:
     source = f"{make_comment(78)}\n# end\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_comment_line_ending_early_is_found() -> None:
     source = f"{make_comment(60)}\n# fits\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == [1]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [1]
 
 
 def test_a_blank_comment_line_separates_notes() -> None:
     source = f"{make_comment(60)}\n#\n# A separate note.\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_comment_blocks_at_different_depths_are_separate() -> None:
     source = f"{make_comment(60)}\n{make_comment(length=40, indent='    ')}\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_comments_at_the_end_of_code_are_left_alone() -> None:
     source = "x = 1  # short\ny = 2  # short\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_list_items_each_end_their_own_line() -> None:
     source = "# - one item\n# - another item\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_list_item_continuing_early_is_found() -> None:
     source = "# - an item\n#   continued\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == [1]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [1]
 
 
 def test_other_bullets_are_found_but_not_as_early_breaks() -> None:
     source = "# * one item\n# * another item\n# + a third\n"
-    assert check_text.other_bullets(check_text.regions_python(source)) == [
+    assert check_text.find_other_bullets(
+        check_text.extract_python_regions(source)
+    ) == [
         1,
         2,
         3,
     ]
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_other_bullets_in_a_docstring_are_found() -> None:
     source = '"""A list.\n\n* an item\n- a good item\n"""\n'
-    assert check_text.other_bullets(check_text.regions_python(source)) == [3]
+    assert check_text.find_other_bullets(
+        check_text.extract_python_regions(source)
+    ) == [3]
 
 
 def test_a_star_without_a_space_isnt_a_bullet() -> None:
     source = '"""Take arguments.\n\n*args are passed on.\n"""\n'
-    assert check_text.other_bullets(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_other_bullets(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_bullet_in_a_laid_out_example_is_left_alone() -> None:
@@ -97,18 +126,23 @@ def test_a_bullet_in_a_laid_out_example_is_left_alone() -> None:
         "    * a reST bullet, shown as it is\n"
         '"""\n'
     )
-    assert check_text.other_bullets(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_other_bullets(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_an_exception_in_a_laid_out_example_still_counts() -> None:
     # The tools obey it wherever it is, so it's reported even in an example.
     source = "# For example::\n#\n#   x = 1  # noqa\n"
-    assert check_text.exception_comments(source) == [3]
+    assert check_text.find_exception_comments(source) == [3]
 
 
 def test_other_bullets_in_config_comments_are_found() -> None:
     source = "# * an item\nkey: value  # * not a list\n"
-    assert check_text.other_bullets(check_text.regions_config(source)) == [1]
+    assert check_text.find_other_bullets(
+        check_text.extract_config_regions(source)
+    ) == [1]
 
 
 def test_needless_double_backticks_are_found() -> None:
@@ -121,7 +155,9 @@ def test_needless_double_backticks_are_found() -> None:
         "z = 1  # and ``this``\n"
         "# A `good` one.\n"
     )
-    assert check_text.double_backticks(check_text.regions_python(source)) == [
+    assert check_text.find_double_backticks(
+        check_text.extract_python_regions(source)
+    ) == [
         1,
         5,
         6,
@@ -130,7 +166,9 @@ def test_needless_double_backticks_are_found() -> None:
 
 def test_needless_double_backticks_in_config_comments_are_found() -> None:
     source = "# Run ``ruff``.\n# Run `ruff`.\n"
-    assert check_text.double_backticks(check_text.regions_config(source)) == [1]
+    assert check_text.find_double_backticks(
+        check_text.extract_config_regions(source)
+    ) == [1]
 
 
 @pytest.mark.parametrize(
@@ -155,7 +193,7 @@ def test_needless_double_backticks_in_config_comments_are_found() -> None:
     ],
 )
 def test_a_comment_that_switches_checks_off_is_found(line: str) -> None:
-    assert check_text.exception_comments(f"{line}\n") == [1]
+    assert check_text.find_exception_comments(f"{line}\n") == [1]
 
 
 @pytest.mark.parametrize(
@@ -166,12 +204,12 @@ def test_a_comment_that_switches_checks_off_is_found(line: str) -> None:
     ],
 )
 def test_other_comments_with_similar_words_are_fine(line: str) -> None:
-    assert check_text.exception_comments(f"{line}\n") == []
+    assert check_text.find_exception_comments(f"{line}\n") == []
 
 
 def test_the_same_words_outside_a_comment_are_fine() -> None:
     source = 'marker = "# noqa"  # a string, not a comment\n'
-    assert check_text.exception_comments(source) == []
+    assert check_text.find_exception_comments(source) == []
 
 
 def test_an_exception_counts_only_at_a_comments_start() -> None:
@@ -180,12 +218,12 @@ def test_an_exception_counts_only_at_a_comments_start() -> None:
         "x = 1  # a note  # noqa\n"
         "# See ruff's noqa comments.\n"
     )
-    assert check_text.exception_comments(source) == [1, 2]
+    assert check_text.find_exception_comments(source) == [1, 2]
 
 
 def test_a_list_straight_after_text_is_found() -> None:
     source = '"""Summary.\n\nThe kinds:\n- one\n- two\n"""\n'
-    assert check_text.lists_after_text(source) == [4]
+    assert check_text.find_lists_after_text(source) == [4]
 
 
 def test_a_list_after_a_blank_line_passes() -> None:
@@ -204,7 +242,7 @@ def test_a_list_after_a_blank_line_passes() -> None:
         "- not a list after an example\n"
         '"""\n'
     )
-    assert check_text.lists_after_text(source) == []
+    assert check_text.find_lists_after_text(source) == []
 
 
 @pytest.mark.parametrize(
@@ -221,7 +259,7 @@ def test_a_nested_list_needs_a_blank_line_before_it(
     found: list[int],
 ) -> None:
     source = f'"""Summary.\n\n{body}"""\n'
-    assert check_text.lists_after_text(source) == found
+    assert check_text.find_lists_after_text(source) == found
 
 
 def test_nested_lists_in_comments_wrap_by_their_own_items() -> None:
@@ -232,13 +270,18 @@ def test_nested_lists_in_comments_wrap_by_their_own_items() -> None:
         "#   the outer item goes on\n"
         "# - another outer item\n"
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == [2]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [2]
 
 
 def test_a_word_that_wouldnt_fit_is_fine() -> None:
     link = "https://example.com/" + "a" * 40
     source = f"{make_comment(60)}\n# {link}\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_docstring_paragraph_ending_early_is_found() -> None:
@@ -250,12 +293,16 @@ def test_a_docstring_paragraph_ending_early_is_found() -> None:
         "    More words.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == [4]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [4]
 
 
 def test_a_docstring_summary_ending_early_is_found() -> None:
     source = 'x = 1\n"""The value of x,\nfor a test."""\n'
-    assert check_text.early_breaks(check_text.regions_python(source)) == [2]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [2]
 
 
 def test_text_after_a_double_colon_is_left_as_laid_out() -> None:
@@ -268,7 +315,10 @@ def test_text_after_a_double_colon_is_left_as_laid_out() -> None:
         "    usage: disc-badger eject <drive> [options]\n"
         '"""\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_section_entries_each_end_their_own_line() -> None:
@@ -285,7 +335,10 @@ def test_section_entries_each_end_their_own_line() -> None:
         "        KeyError: If b is 0.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_section_entry_may_start_on_the_next_line() -> None:
@@ -298,7 +351,10 @@ def test_a_section_entry_may_start_on_the_next_line() -> None:
         "            One.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_dotted_name_may_stand_alone_in_raises() -> None:
@@ -311,12 +367,17 @@ def test_a_dotted_name_may_stand_alone_in_raises() -> None:
         "            If the file isn't valid Python.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_python_regions(source))
+        == []
+    )
 
 
 def test_a_heading_in_a_comment_is_prose() -> None:
     source = "# Short.\n# Returns:\n"
-    assert check_text.early_breaks(check_text.regions_python(source)) == [1]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [1]
 
 
 def test_a_section_entry_continuing_early_is_found() -> None:
@@ -329,7 +390,9 @@ def test_a_section_entry_continuing_early_is_found() -> None:
         "            Continued.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [5]
 
 
 def test_a_returns_paragraph_ending_early_is_found() -> None:
@@ -342,7 +405,9 @@ def test_a_returns_paragraph_ending_early_is_found() -> None:
         "        Continued.\n"
         '    """\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [5]
 
 
 def test_text_after_a_section_is_a_paragraph_again() -> None:
@@ -355,7 +420,9 @@ def test_text_after_a_section_is_a_paragraph_again() -> None:
         "More words.\n"
         '"""\n'
     )
-    assert check_text.early_breaks(check_text.regions_python(source)) == [5]
+    assert check_text.find_early_breaks(
+        check_text.extract_python_regions(source)
+    ) == [5]
 
 
 def test_a_one_line_returns_passes() -> None:
@@ -367,7 +434,7 @@ def test_a_one_line_returns_passes() -> None:
         "        The count, as `x: y` gives it.\n"
         '    """\n'
     )
-    assert check_text.long_returns(source) == []
+    assert check_text.find_long_returns(source) == []
 
 
 @pytest.mark.parametrize(
@@ -381,7 +448,7 @@ def test_a_one_line_returns_passes() -> None:
 )
 def test_a_long_returns_or_one_with_a_colon_is_found(section: str) -> None:
     source = f'def f() -> int:\n    """Summary.\n\n{section}    """\n'
-    assert check_text.long_returns(source) == [2]
+    assert check_text.find_long_returns(source) == [2]
 
 
 def test_colons_in_the_sections_after_returns_dont_count() -> None:
@@ -396,7 +463,7 @@ def test_colons_in_the_sections_after_returns_dont_count() -> None:
         "        ValueError: If it's 0.\n"
         '    """\n'
     )
-    assert check_text.long_returns(source) == []
+    assert check_text.find_long_returns(source) == []
 
 
 def test_a_long_returns_is_found_in_a_method() -> None:
@@ -412,7 +479,7 @@ def test_a_long_returns_is_found_in_a_method() -> None:
         "            And another.\n"
         '        """\n'
     )
-    assert check_text.long_returns(source) == [3]
+    assert check_text.find_long_returns(source) == [3]
 
 
 def test_a_documented_function_with_arguments_needs_args() -> None:
@@ -428,7 +495,7 @@ def test_a_documented_function_with_arguments_needs_args() -> None:
         "def h(a: int) -> None:\n"
         "    pass\n"
     )
-    assert check_text.args_problems(source) == [(2, NO_ARGS)]
+    assert check_text.find_args_problems(source) == [(2, NO_ARGS)]
 
 
 @pytest.mark.parametrize(
@@ -437,7 +504,7 @@ def test_a_documented_function_with_arguments_needs_args() -> None:
 )
 def test_some_parameters_need_no_args(parameters: str) -> None:
     source = f'def f({parameters}) -> None:\n    """Summary."""\n'
-    assert check_text.args_problems(source) == []
+    assert check_text.find_args_problems(source) == []
 
 
 @pytest.mark.parametrize(
@@ -452,7 +519,7 @@ def test_some_parameters_need_no_args(parameters: str) -> None:
 )
 def test_every_kind_of_parameter_needs_args(parameters: str) -> None:
     source = f'def f({parameters}) -> None:\n    """Summary."""\n'
-    assert check_text.args_problems(source) == [(2, NO_ARGS)]
+    assert check_text.find_args_problems(source) == [(2, NO_ARGS)]
 
 
 def test_nested_and_async_functions_need_args() -> None:
@@ -462,7 +529,7 @@ def test_nested_and_async_functions_need_args() -> None:
         "    async def g(a: int) -> None:\n"
         '        """Summary."""\n'
     )
-    assert check_text.args_problems(source) == [(4, NO_ARGS)]
+    assert check_text.find_args_problems(source) == [(4, NO_ARGS)]
 
 
 def test_an_args_entry_that_isnt_an_argument_is_found() -> None:
@@ -476,7 +543,7 @@ def test_an_args_entry_that_isnt_an_argument_is_found() -> None:
         "        gone: Two.\n"
         '    """\n'
     )
-    assert check_text.args_problems(source) == [
+    assert check_text.find_args_problems(source) == [
         (2, "the Args section lists gone, not an argument"),
     ]
 
@@ -508,7 +575,7 @@ def test_a_value_returned_needs_returns() -> None:
         'def n() -> "int":\n'
         '    """"""\n'
     )
-    assert check_text.missing_returns(source) == [2, 22, 24]
+    assert check_text.find_missing_returns(source) == [2, 22, 24]
 
 
 @pytest.mark.parametrize(
@@ -531,7 +598,7 @@ def test_a_value_returned_needs_returns() -> None:
 )
 def test_some_functions_need_no_returns(definition: str) -> None:
     source = f'{definition}\n    """Count the things."""\n'
-    assert check_text.missing_returns(source) == []
+    assert check_text.find_missing_returns(source) == []
 
 
 def test_each_public_attribute_is_listed() -> None:
@@ -550,7 +617,7 @@ def test_each_public_attribute_is_listed() -> None:
         "        self.assigned = 2\n"
         "        self._hidden = 3\n"
     )
-    assert check_text.attribute_problems(source) == []
+    assert check_text.find_attribute_problems(source) == []
 
 
 def test_a_missing_or_wrong_attribute_is_found() -> None:
@@ -564,7 +631,7 @@ def test_a_missing_or_wrong_attribute_is_found() -> None:
         "    def __init__(self) -> None:\n"
         "        self.assigned = 2\n"
     )
-    assert check_text.attribute_problems(source) == [
+    assert check_text.find_attribute_problems(source) == [
         (2, "list the attribute assigned in an Attributes section"),
         (2, "the Attributes section lists gone, not an attribute"),
     ]
@@ -598,7 +665,7 @@ def test_every_kind_of_assignment_to_self_counts() -> None:
         "looped",
         "handle",
     ]
-    assert check_text.attribute_problems(source) == sorted(
+    assert check_text.find_attribute_problems(source) == sorted(
         (2, f"list the attribute {name} in an Attributes section")
         for name in names
     )
@@ -614,7 +681,7 @@ def test_a_class_defined_in_a_method_keeps_its_attributes() -> None:
         "            def __init__(self) -> None:\n"
         "                self.inner = 1\n"
     )
-    assert check_text.attribute_problems(source) == [
+    assert check_text.find_attribute_problems(source) == [
         (5, "list the attribute inner in an Attributes section"),
     ]
 
@@ -623,7 +690,7 @@ def test_a_class_without_a_docstring_isnt_checked() -> None:
     source = (
         "class A:\n    def __init__(self) -> None:\n        self.assigned = 1\n"
     )
-    assert check_text.attribute_problems(source) == []
+    assert check_text.find_attribute_problems(source) == []
 
 
 def test_an_attributes_docstring_is_found() -> None:
@@ -640,7 +707,7 @@ def test_an_attributes_docstring_is_found() -> None:
         "LIMIT = 3\n"
         '"""A constant."""\n'
     )
-    assert check_text.attribute_docstrings(source) == [4, 9]
+    assert check_text.find_attribute_docstrings(source) == [4, 9]
 
 
 def test_a_nested_attributes_docstring_is_found() -> None:
@@ -673,23 +740,38 @@ def test_a_nested_attributes_docstring_is_found() -> None:
         "    self.after = 1\n"
         '    """Six."""\n'
     )
-    assert check_text.attribute_docstrings(source) == [6, 9, 15, 18, 22, 27]
+    assert check_text.find_attribute_docstrings(source) == [
+        6,
+        9,
+        15,
+        18,
+        22,
+        27,
+    ]
 
 
 def test_filled_config_comments_pass() -> None:
     source = f"{make_comment(78)}\n# end\nkey: value\n"
-    assert check_text.early_breaks(check_text.regions_config(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_config_regions(source))
+        == []
+    )
 
 
 def test_a_config_comment_ending_early_is_found() -> None:
     config_comment = make_comment(length=60, indent="  ")
     source = f"jobs:\n{config_comment}\n  # fits\n  key: value\n"
-    assert check_text.early_breaks(check_text.regions_config(source)) == [2]
+    assert check_text.find_early_breaks(
+        check_text.extract_config_regions(source)
+    ) == [2]
 
 
 def test_config_comments_at_the_end_of_a_line_are_left_alone() -> None:
     source = 'ignore = [\n    "S101",  # short\n    "T201",  # short\n]\n'
-    assert check_text.early_breaks(check_text.regions_config(source)) == []
+    assert (
+        check_text.find_early_breaks(check_text.extract_config_regions(source))
+        == []
+    )
 
 
 PINNED_ACTION = "      - uses: actions/setup-python@" + "0" * 40 + " # v7.1.0"
@@ -704,7 +786,7 @@ PINNED_ACTION = "      - uses: actions/setup-python@" + "0" * 40 + " # v7.1.0"
     ],
 )
 def test_a_line_that_could_wrap_is_too_long(line: str) -> None:
-    assert check_text.long_lines(f"{line}\n") == [1]
+    assert check_text.find_long_lines(f"{line}\n") == [1]
 
 
 @pytest.mark.parametrize(
@@ -717,12 +799,12 @@ def test_a_line_that_could_wrap_is_too_long(line: str) -> None:
     ],
 )
 def test_a_line_that_cant_wrap_may_run_over(line: str) -> None:
-    assert check_text.long_lines(f"{line}\n") == []
+    assert check_text.find_long_lines(f"{line}\n") == []
 
 
 def test_a_pinned_action_must_fit_before_its_comment() -> None:
     line = "      - uses: actions/setup-python@" + "0" * 50 + " # v7.1.0"
-    assert check_text.long_lines(f"{line}\n") == [1]
+    assert check_text.find_long_lines(f"{line}\n") == [1]
 
 
 def test_a_run_checks_each_kind_of_file(
@@ -759,8 +841,8 @@ def test_prose_that_isnt_ascii_is_found() -> None:
         "NAME = 'caf\u00e9'  # na\u00efve\n"
         "NAMED = 1  # cafe, with an acute accent on the e\n"
     )
-    regions = check_text.regions_python(source)
-    assert check_text.non_ascii_prose(regions) == [1, 5, 7, 8]
+    regions = check_text.extract_python_regions(source)
+    assert check_text.find_non_ascii_prose(regions) == [1, 5, 7, 8]
 
 
 def test_markdown_and_settings_files_must_be_ascii_throughout(
@@ -787,7 +869,7 @@ def test_markdown_and_settings_files_must_be_ascii_throughout(
 
 
 def test_each_line_that_isnt_ascii_is_found() -> None:
-    assert check_text.non_ascii_lines("fine\ncaf\u00e9\nfine\n") == [2]
+    assert check_text.find_non_ascii_lines("fine\ncaf\u00e9\nfine\n") == [2]
 
 
 @pytest.mark.parametrize(
@@ -796,12 +878,12 @@ def test_each_line_that_isnt_ascii_is_found() -> None:
 )
 def test_each_line_with_a_control_character_is_found(character: str) -> None:
     source = f"fine\na{character}b\nfine\n"
-    assert check_text.control_character_lines(source) == [2]
+    assert check_text.find_control_character_lines(source) == [2]
 
 
 def test_printable_ascii_holds_no_control_character() -> None:
     printable = "".join(map(chr, range(ord(" "), ord("~") + 1)))
-    assert check_text.control_character_lines(f"{printable}\n") == []
+    assert check_text.find_control_character_lines(f"{printable}\n") == []
 
 
 def test_a_control_character_is_found_in_every_text_file(
@@ -848,14 +930,20 @@ def test_only_newlines_end_lines(
     # number every line after it wrong. The line holding a separator that isn't
     # ASCII is reported too, except in a string in code.
     text = f"a{separator}b\ncaf\u00e9\n"
-    assert check_text.non_ascii_lines(text) == found
-    regions = check_text.regions_python(f'x = "a{separator}b"\n# caf\u00e9\n')
-    assert check_text.non_ascii_prose(regions) == [2]
-    regions = check_text.regions_python(f'"""A{separator}b."""\n# caf\u00e9\n')
-    assert check_text.non_ascii_prose(regions) == found
-    regions = check_text.regions_config(f"# a{separator}b\n# caf\u00e9\n")
-    assert check_text.non_ascii_prose(regions) == found
-    assert check_text.long_lines(f"a{separator}b\n{'word ' * 20}\n") == [2]
+    assert check_text.find_non_ascii_lines(text) == found
+    regions = check_text.extract_python_regions(
+        f'x = "a{separator}b"\n# caf\u00e9\n'
+    )
+    assert check_text.find_non_ascii_prose(regions) == [2]
+    regions = check_text.extract_python_regions(
+        f'"""A{separator}b."""\n# caf\u00e9\n'
+    )
+    assert check_text.find_non_ascii_prose(regions) == found
+    regions = check_text.extract_config_regions(
+        f"# a{separator}b\n# caf\u00e9\n"
+    )
+    assert check_text.find_non_ascii_prose(regions) == found
+    assert check_text.find_long_lines(f"a{separator}b\n{'word ' * 20}\n") == [2]
 
     # A heading after the separator is on the same line, so isn't a heading.
     source = (
@@ -864,7 +952,7 @@ def test_only_newlines_end_lines(
         "        The count.\n"
         '    """\n'
     )
-    assert check_text.missing_returns(source) == [2]
+    assert check_text.find_missing_returns(source) == [2]
 
 
 @pytest.mark.parametrize(
@@ -888,8 +976,8 @@ def test_whitespace_that_isnt_ascii_is_found_in_prose(
 ) -> None:
     # Find it even at the start or end of a comment's or docstring's line, where
     # ASCII whitespace is trimmed.
-    regions = check_text.regions_python(source)
-    assert check_text.non_ascii_prose(regions) == [number]
+    regions = check_text.extract_python_regions(source)
+    assert check_text.find_non_ascii_prose(regions) == [number]
 
 
 @pytest.mark.parametrize(

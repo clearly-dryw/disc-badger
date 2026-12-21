@@ -56,13 +56,13 @@ def _matches_pyproject() -> bool:
     return checked.returncode == 0
 
 
-def _project_name() -> str:
+def _read_project_name() -> str:
     """Return the project's name, from pyproject.toml."""
     with (ROOT / "pyproject.toml").open("rb") as settings:
         return tomllib.load(settings)["project"]["name"]
 
 
-def _files(package: dict[str, Any]) -> list[dict[str, Any]]:
+def _list_package_files(package: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the files the lock file records for a package.
 
     Args:
@@ -72,7 +72,7 @@ def _files(package: dict[str, Any]) -> list[dict[str, Any]]:
     return [*([sdist] if sdist else []), *package.get("wheels", [])]
 
 
-def outside_pypi(
+def find_lock_problems(
     lock_text: str,
     project: str,
 ) -> list[str]:
@@ -94,7 +94,7 @@ def outside_pypi(
         if source != {"registry": PYPI_INDEX}:
             problems.append(f"{name} comes from {source}, not from PyPI.")
             continue
-        for file in _files(package):
+        for file in _list_package_files(package):
             url = file.get("url", "")
             if not url.startswith(PYPI_FILES):
                 problems.append(f"{name}: {url!r} isn't a file on PyPI.")
@@ -125,9 +125,9 @@ def main(argv: list[str]) -> ExitCode:
 
     # Check that the lock file matches pyproject.toml, and names only PyPI.
     matches = _matches_pyproject()
-    problems = outside_pypi(
+    problems = find_lock_problems(
         lock_text=(ROOT / LOCK_FILE).read_text(encoding="utf-8"),
-        project=_project_name(),
+        project=_read_project_name(),
     )
 
     # Say what's wrong, and how to fix it.

@@ -39,7 +39,7 @@ _logger = logging.getLogger(__name__)
 _IN_GITHUB_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
-def _passes(run: Callable[[], bool]) -> bool:
+def _run_check(run: Callable[[], bool]) -> bool:
     """Run a check, failing it if it can't run.
 
     Args:
@@ -74,7 +74,7 @@ def _run(*command: str) -> bool:
     return subprocess.run(command, cwd=ROOT, check=False).returncode == 0
 
 
-def _python(*arguments: str) -> Callable[[], bool]:
+def _make_python_check(*arguments: str) -> Callable[[], bool]:
     """Return a check that runs this Python with these arguments.
 
     Args:
@@ -83,18 +83,18 @@ def _python(*arguments: str) -> Callable[[], bool]:
     return lambda: _run(sys.executable, *arguments)
 
 
-def _python_on_files(
-    files: Callable[[], list[str]],
+def _make_python_files_check(
+    list_files: Callable[[], list[str]],
     *arguments: str,
 ) -> Callable[[], bool]:
     """Return a check that runs this Python on some of the repository's files.
 
     Args:
-        files: Lists the files. The check calls `files` each time it runs, and
-            passes on whatever `files` raises.
+        list_files: Lists the files. The check calls `list_files` each time it
+            runs, and passes on whatever `list_files` raises.
         *arguments: The arguments to give Python, before the files.
     """
-    return lambda: _run(sys.executable, *arguments, *files())
+    return lambda: _run(sys.executable, *arguments, *list_files())
 
 
 def _start_group(name: str) -> None:
@@ -116,7 +116,7 @@ def _end_group() -> None:
         print("::endgroup::", flush=True)
 
 
-def repository_files() -> list[str]:
+def list_repository_files() -> list[str]:
     """Return the files git tracks, or would track, relative to ROOT.
 
     Ignored files are left out, and so are tracked files deleted from the
@@ -152,17 +152,19 @@ def repository_files() -> list[str]:
     return sorted({name for name in listed if (ROOT / name).is_file()})
 
 
-def python_files() -> list[str]:
+def list_python_files() -> list[str]:
     """Return the repository's Python files.
 
     Raises:
         FileNotFoundError: If git isn't installed.
         subprocess.CalledProcessError: If git fails.
     """
-    return [name for name in repository_files() if name.endswith(PYTHON_SUFFIX)]
+    return [
+        name for name in list_repository_files() if name.endswith(PYTHON_SUFFIX)
+    ]
 
 
-def text_files() -> list[str]:
+def list_text_files() -> list[str]:
     """Return the files the text check reads: all but its exceptions.
 
     Raises:
@@ -171,10 +173,10 @@ def text_files() -> list[str]:
     """
     with (ROOT / "pyproject.toml").open("rb") as settings:
         excluded = set(tomllib.load(settings)["tool"]["check-text"]["exclude"])
-    return [name for name in repository_files() if name not in excluded]
+    return [name for name in list_repository_files() if name not in excluded]
 
 
-def checks() -> list[tuple[str, Callable[[], bool]]]:
+def list_checks() -> list[tuple[str, Callable[[], bool]]]:
     """Return each check's name and the function that runs it, in order."""
     # Every file is checked unless .gitignore, or an exception in
     # pyproject.toml, leaves it out, so the checks that take files get them from
@@ -188,21 +190,24 @@ def checks() -> list[tuple[str, Callable[[], bool]]]:
         (
             "File names",
             # After --, a name starting with - is read as a name, not an option.
-            _python_on_files(
-                repository_files,
+            _make_python_files_check(
+                list_repository_files,
                 "tools/check_file_names.py",
                 "--",
             ),
         ),
-        ("Lock file", _python("tools/check_lock.py")),
-        ("Formatting", _python("-m", "ruff", "format", "--check")),
-        ("Lint", _python("-m", "ruff", "check")),
-        ("Text", _python_on_files(text_files, "tools/check_text.py")),
+        ("Lock file", _make_python_check("tools/check_lock.py")),
+        ("Formatting", _make_python_check("-m", "ruff", "format", "--check")),
+        ("Lint", _make_python_check("-m", "ruff", "check")),
+        (
+            "Text",
+            _make_python_files_check(list_text_files, "tools/check_text.py"),
+        ),
         *[
             (
                 f"Types ({name})",
-                _python_on_files(
-                    python_files,
+                _make_python_files_check(
+                    list_python_files,
                     "-m",
                     "pyright",
                     "--pythonplatform",
@@ -211,7 +216,7 @@ def checks() -> list[tuple[str, Callable[[], bool]]]:
             )
             for name, platform in PYRIGHT_PLATFORMS.items()
         ],
-        (TESTS, _python("-m", "pytest")),
+        (TESTS, _make_python_check("-m", "pytest")),
     ]
 
 
@@ -242,11 +247,11 @@ def main(argv: list[str]) -> ExitCode:
 
     # Run every check, even after one fails, so all the problems show at once.
     failed: list[str] = []
-    for name, run in checks():
+    for name, run in list_checks():
         if options.no_tests and name == TESTS:
             continue
         _start_group(name)
-        if not _passes(run):
+        if not _run_check(run):
             failed.append(name)
         _end_group()
 

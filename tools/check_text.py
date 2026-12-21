@@ -271,7 +271,7 @@ def _could_wrap(line: str) -> bool:
     return crossing > (text.end() if text else 0)
 
 
-def _prose_lines(lines: list[Line]) -> Iterator[Line]:
+def _blank_laid_out_text(lines: list[Line]) -> Iterator[Line]:
     """Yield a region's lines, blanking the text laid out after a "::" line.
 
     Args:
@@ -289,7 +289,7 @@ def _prose_lines(lines: list[Line]) -> Iterator[Line]:
             laid_out_below = line.column
 
 
-def _prose_lines_matching(
+def _find_matching_prose_lines(
     regions: list[list[Line]],
     pattern: re.Pattern[str],
 ) -> list[int]:
@@ -302,12 +302,12 @@ def _prose_lines_matching(
     return sorted(
         line.number
         for region in regions
-        for line in _prose_lines(region)
+        for line in _blank_laid_out_text(region)
         if pattern.search(line.text)
     )
 
 
-def _lines_matching(
+def _find_matching_lines(
     source: str,
     pattern: re.Pattern[str],
 ) -> list[int]:
@@ -345,7 +345,7 @@ def _close_items(
     return next_item
 
 
-def _lists_after_text_in(region: list[Line]) -> Iterator[int]:
+def _find_lists_after_text_in_docstring(region: list[Line]) -> Iterator[int]:
     """Yield the lines of a docstring that start a list straight after text.
 
     Args:
@@ -356,7 +356,7 @@ def _lists_after_text_in(region: list[Line]) -> Iterator[int]:
     # lines don't end an item, which may hold paragraphs.
     items: list[tuple[int, int]] = []
     after_blank = True
-    for line in _prose_lines(region):
+    for line in _blank_laid_out_text(region):
         if not line.text:
             after_blank = True
             continue
@@ -369,7 +369,7 @@ def _lists_after_text_in(region: list[Line]) -> Iterator[int]:
         after_blank = False
 
 
-def _check_group(group: list[Line]) -> Iterator[int]:
+def _find_early_breaks_in_group(group: list[Line]) -> Iterator[int]:
     """Yield the lines of one paragraph or list item that end early.
 
     Args:
@@ -381,7 +381,7 @@ def _check_group(group: list[Line]) -> Iterator[int]:
             yield line.number
 
 
-def _check_region(lines: list[Line]) -> Iterator[int]:
+def _find_early_breaks_in_region(lines: list[Line]) -> Iterator[int]:
     """Yield the lines of one comment block or docstring that end early.
 
     Args:
@@ -390,7 +390,7 @@ def _check_region(lines: list[Line]) -> Iterator[int]:
     group: list[Line] = []
     text_column = 0
     entry_column = -1  # in an entry section: where its entries start
-    for line in _prose_lines(lines):
+    for line in _blank_laid_out_text(lines):
         # A section's heading stands alone. A heading, or a line left of a
         # section's entries, ends the section.
         heading = (
@@ -399,7 +399,7 @@ def _check_region(lines: list[Line]) -> Iterator[int]:
         if heading or (line.text and line.column < entry_column):
             entry_column = -1
         if heading:
-            yield from _check_group(group)
+            yield from _find_early_breaks_in_group(group)
             group = []
             if heading.group(1) in _ENTRY_SECTIONS:
                 entry_column = line.column + _SECTION_INDENT_COLUMNS
@@ -417,7 +417,7 @@ def _check_region(lines: list[Line]) -> Iterator[int]:
             and line.column == text_column
         )
         if not joins_group:
-            yield from _check_group(group)
+            yield from _find_early_breaks_in_group(group)
             group = []
             text_column = (
                 line.column
@@ -432,12 +432,12 @@ def _check_region(lines: list[Line]) -> Iterator[int]:
         if line.text.endswith("::") or (
             entry and _ENTRY_NAME.fullmatch(line.text)
         ):
-            yield from _check_group(group)
+            yield from _find_early_breaks_in_group(group)
             group = []
-    yield from _check_group(group)
+    yield from _find_early_breaks_in_group(group)
 
 
-def _comment_line(
+def _extract_comment(
     line: str,
     number: int,
     column: int,
@@ -458,7 +458,7 @@ def _comment_line(
     )
 
 
-def _blocks(
+def _group_comment_blocks(
     lines: list[str],
     starts: list[tuple[int, int]],
 ) -> Iterator[list[Line]]:
@@ -485,14 +485,14 @@ def _blocks(
         if block and (number != last_number + 1 or column != block_column):
             yield block
             block = []
-        block.append(_comment_line(line, number=number, column=column))
+        block.append(_extract_comment(line, number=number, column=column))
         block_column = column
         last_number = number
     if block:
         yield block
 
 
-def _comment_regions(source: str) -> list[list[Line]]:
+def _extract_comment_regions(source: str) -> list[list[Line]]:
     """Return a Python file's comments: each block, and each end-of-line one.
 
     Args:
@@ -506,11 +506,11 @@ def _comment_regions(source: str) -> list[list[Line]]:
     tokens = tokenize.generate_tokens(io.StringIO(source).readline)
     starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
     at_end = [
-        [_comment_line(lines[number - 1], number=number, column=column)]
+        [_extract_comment(lines[number - 1], number=number, column=column)]
         for number, column in starts
         if lines[number - 1][:column].strip()
     ]
-    return [*_blocks(lines=lines, starts=starts), *at_end]
+    return [*_group_comment_blocks(lines=lines, starts=starts), *at_end]
 
 
 def _is_string(statement: ast.stmt) -> bool:
@@ -526,7 +526,7 @@ def _is_string(statement: ast.stmt) -> bool:
     )
 
 
-def _docstring_lines(
+def _extract_docstring(
     lines: list[str],
     statement: ast.stmt,
 ) -> list[Line]:
@@ -557,7 +557,7 @@ def _docstring_lines(
     return found
 
 
-def _docstrings(source: str) -> Iterator[list[Line]]:
+def _extract_docstrings(source: str) -> Iterator[list[Line]]:
     """Yield each docstring's lines, one list per docstring.
 
     Args:
@@ -579,10 +579,10 @@ def _docstrings(source: str) -> Iterator[list[Line]]:
                 ast.Assign | ast.AnnAssign,
             )
             if (index == 0 or follows_assignment) and _is_string(statement):
-                yield _docstring_lines(lines=lines, statement=statement)
+                yield _extract_docstring(lines=lines, statement=statement)
 
 
-def _sections(docstring: str) -> list[_Section]:
+def _parse_sections(docstring: str) -> list[_Section]:
     """Return a docstring's sections, in order.
 
     Args:
@@ -609,7 +609,7 @@ def _sections(docstring: str) -> list[_Section]:
     ]
 
 
-def _section_names(
+def _parse_section_names(
     docstring: str,
     heading: str,
 ) -> list[str] | None:
@@ -624,7 +624,7 @@ def _section_names(
     """
     sections = [
         section
-        for section in _sections(docstring)
+        for section in _parse_sections(docstring)
         if section.heading == heading
     ]
     if not sections:
@@ -640,7 +640,7 @@ def _section_names(
     ]
 
 
-def _parameters(
+def _list_parameters(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> list[str]:
     """Return a function's parameters, as an Args section names them.
@@ -664,7 +664,7 @@ def _parameters(
     return names
 
 
-def _listed_parameters(
+def _list_parameters_to_document(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> list[str]:
     """Return the parameters an Args section must list.
@@ -677,13 +677,13 @@ def _listed_parameters(
     """
     return [
         name
-        for name in _parameters(function)
+        for name in _list_parameters(function)
         if name not in _UNLISTED_PARAMETERS
         and not name.lstrip("*").startswith("_")
     ]
 
 
-def _target_attributes(target: ast.expr) -> Iterator[str]:
+def _list_target_attributes(target: ast.expr) -> Iterator[str]:
     """Yield the attributes of `self` an assignment's target sets.
 
     Args:
@@ -691,10 +691,10 @@ def _target_attributes(target: ast.expr) -> Iterator[str]:
     """
     if isinstance(target, ast.Tuple | ast.List):
         for element in target.elts:
-            yield from _target_attributes(element)
+            yield from _list_target_attributes(element)
         return
     if isinstance(target, ast.Starred):
-        yield from _target_attributes(target.value)
+        yield from _list_target_attributes(target.value)
         return
     if not (
         isinstance(target, ast.Attribute)
@@ -705,7 +705,7 @@ def _target_attributes(target: ast.expr) -> Iterator[str]:
     yield target.attr
 
 
-def _assigned_attributes(node: ast.AST) -> list[str]:
+def _list_assigned_attributes(node: ast.AST) -> list[str]:
     """Return the attributes of `self` a statement assigns.
 
     Args:
@@ -722,10 +722,12 @@ def _assigned_attributes(node: ast.AST) -> list[str]:
             for item in node.items
             if item.optional_vars is not None
         ]
-    return [name for target in targets for name in _target_attributes(target)]
+    return [
+        name for target in targets for name in _list_target_attributes(target)
+    ]
 
 
-def _method_nodes(
+def _list_method_nodes(
     method: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> Iterator[ast.AST]:
     """Yield the nodes in a method's body, but those of classes defined in it.
@@ -742,7 +744,7 @@ def _method_nodes(
             pending.extend(ast.iter_child_nodes(node))
 
 
-def _public_attributes(class_node: ast.ClassDef) -> list[str]:
+def _list_public_attributes(class_node: ast.ClassDef) -> list[str]:
     """Return a class's public attributes, which its Attributes section lists.
 
     These are the names its body declares with a type, then those its methods
@@ -763,8 +765,8 @@ def _public_attributes(class_node: ast.ClassDef) -> list[str]:
         name
         for statement in class_node.body
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)
-        for node in _method_nodes(statement)
-        for name in _assigned_attributes(node)
+        for node in _list_method_nodes(statement)
+        for name in _list_assigned_attributes(node)
     ]
     return [
         name
@@ -773,7 +775,7 @@ def _public_attributes(class_node: ast.ClassDef) -> list[str]:
     ]
 
 
-def _statement_lists(
+def _list_statement_lists(
     tree: ast.AST,
 ) -> Iterator[tuple[ast.AST, str, list[ast.stmt]]]:
     """Yield every list of statements in a tree, with what holds it.
@@ -803,7 +805,7 @@ def _statement_lists(
             yield node, field, statements
 
 
-def _name(expression: ast.expr) -> str | None:
+def _extract_name(expression: ast.expr) -> str | None:
     """Return the name an expression ends in, as a decorator or type gives it.
 
     Args:
@@ -826,7 +828,7 @@ def _is_property(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         function: The method's definition.
     """
     return any(
-        _name(decorator) in _PROPERTY_DECORATORS
+        _extract_name(decorator) in _PROPERTY_DECORATORS
         for decorator in function.decorator_list
     )
 
@@ -854,16 +856,16 @@ def _returns_value(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         return False
     if (
         isinstance(returns, ast.Subscript)
-        and _name(returns.value) in _GENERATOR_TYPES
+        and _extract_name(returns.value) in _GENERATOR_TYPES
     ):
         yielded = returns.slice
         if isinstance(yielded, ast.Tuple) and yielded.elts:
             yielded = yielded.elts[0]
         return not (isinstance(yielded, ast.Constant) and yielded.value is None)
-    return _name(returns) not in _NO_VALUE_TYPES
+    return _extract_name(returns) not in _NO_VALUE_TYPES
 
 
-def _documented_functions(
+def _list_documented_functions(
     source: str,
 ) -> Iterator[tuple[ast.FunctionDef | ast.AsyncFunctionDef, str]]:
     """Yield each function in a file that has a docstring.
@@ -888,7 +890,7 @@ def _documented_functions(
         yield node, docstring
 
 
-def _files(paths: list[str]) -> Iterator[pathlib.Path]:
+def _list_files(paths: list[str]) -> Iterator[pathlib.Path]:
     """Yield the files at or under the given paths.
 
     Args:
@@ -926,7 +928,7 @@ def _read_text(path: pathlib.Path) -> str | None:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _each(
+def _pair_with_message(
     numbers: list[int],
     message: str,
 ) -> list[tuple[int, str]]:
@@ -957,7 +959,7 @@ def _is_ascii_throughout(path: pathlib.Path) -> bool:
     return path.suffix in MARKDOWN_SUFFIXES or _is_config(path)
 
 
-def _prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
+def _find_prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
     """Return the problems any file's prose can have.
 
     Args:
@@ -967,22 +969,22 @@ def _prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
         Each problem's line number and message.
     """
     return [
-        *_each(
-            numbers=early_breaks(regions),
+        *_pair_with_message(
+            numbers=find_early_breaks(regions),
             message=_MESSAGE_EARLY_BREAK,
         ),
-        *_each(
-            numbers=other_bullets(regions),
+        *_pair_with_message(
+            numbers=find_other_bullets(regions),
             message=_MESSAGE_OTHER_BULLET,
         ),
-        *_each(
-            numbers=double_backticks(regions),
+        *_pair_with_message(
+            numbers=find_double_backticks(regions),
             message=_MESSAGE_DOUBLE_BACKTICKS,
         ),
     ]
 
 
-def _python_problems(source: str) -> list[tuple[int, str]]:
+def _find_python_problems(source: str) -> list[tuple[int, str]]:
     """Return the problems a Python file's text can have.
 
     Code that isn't valid Python is one problem, where it goes wrong.
@@ -997,33 +999,33 @@ def _python_problems(source: str) -> list[tuple[int, str]]:
     # where it goes wrong, and the other files are still checked. ruff and
     # pyright report it in more detail.
     try:
-        regions = regions_python(source)
+        regions = extract_python_regions(source)
         return [
-            *_prose_problems(regions),
-            *_each(
-                numbers=non_ascii_prose(regions),
+            *_find_prose_problems(regions),
+            *_pair_with_message(
+                numbers=find_non_ascii_prose(regions),
                 message=_MESSAGE_NOT_ASCII,
             ),
-            *_each(
-                numbers=lists_after_text(source),
+            *_pair_with_message(
+                numbers=find_lists_after_text(source),
                 message=_MESSAGE_LIST_AFTER_TEXT,
             ),
-            *_each(
-                numbers=exception_comments(source),
+            *_pair_with_message(
+                numbers=find_exception_comments(source),
                 message=_MESSAGE_EXCEPTION_COMMENT,
             ),
-            *args_problems(source),
-            *_each(
-                numbers=missing_returns(source),
+            *find_args_problems(source),
+            *_pair_with_message(
+                numbers=find_missing_returns(source),
                 message=_MESSAGE_NO_RETURNS,
             ),
-            *attribute_problems(source),
-            *_each(
-                numbers=long_returns(source),
+            *find_attribute_problems(source),
+            *_pair_with_message(
+                numbers=find_long_returns(source),
                 message=_MESSAGE_LONG_RETURNS,
             ),
-            *_each(
-                numbers=attribute_docstrings(source),
+            *_pair_with_message(
+                numbers=find_attribute_docstrings(source),
                 message=_MESSAGE_ATTRIBUTE_DOCSTRING,
             ),
         ]
@@ -1034,7 +1036,7 @@ def _python_problems(source: str) -> list[tuple[int, str]]:
         return [(number, f"this isn't valid Python: {reason}")]
 
 
-def _problems(
+def _find_problems(
     path: pathlib.Path,
     source: str,
 ) -> list[tuple[int, str]]:
@@ -1049,30 +1051,30 @@ def _problems(
         found.append((1, _MESSAGE_BYTE_ORDER_MARK))
         source = source.removeprefix(_BYTE_ORDER_MARK)
     # Every file's lines are checked for control characters, Python's too.
-    found += _each(
-        numbers=control_character_lines(source),
+    found += _pair_with_message(
+        numbers=find_control_character_lines(source),
         message=_MESSAGE_CONTROL_CHARACTER,
     )
     # ruff checks the lines of Python files; every other file's are checked
     # here.
     if path.suffix == ".py":
-        found += _python_problems(source)
+        found += _find_python_problems(source)
     else:
-        found += _each(
-            numbers=long_lines(source),
+        found += _pair_with_message(
+            numbers=find_long_lines(source),
             message=_MESSAGE_LONG_LINE,
         )
         if _is_config(path):
-            found += _prose_problems(regions_config(source))
+            found += _find_prose_problems(extract_config_regions(source))
         if _is_ascii_throughout(path):
-            found += _each(
-                numbers=non_ascii_lines(source),
+            found += _pair_with_message(
+                numbers=find_non_ascii_lines(source),
                 message=_MESSAGE_NOT_ASCII,
             )
     return sorted(found)
 
 
-def regions_python(source: str) -> list[list[Line]]:
+def extract_python_regions(source: str) -> list[list[Line]]:
     """Return a Python file's prose: its comments, then its docstrings.
 
     A block of whole-line comments is one region, and so is each comment at the
@@ -1085,10 +1087,10 @@ def regions_python(source: str) -> list[list[Line]]:
         SyntaxError: If the file isn't valid Python.
         tokenize.TokenError: If the file isn't valid Python.
     """
-    return [*_comment_regions(source), *_docstrings(source)]
+    return [*_extract_comment_regions(source), *_extract_docstrings(source)]
 
 
-def regions_config(source: str) -> list[list[Line]]:
+def extract_config_regions(source: str) -> list[list[Line]]:
     """Return a settings file's prose: its blocks of whole-line comments.
 
     Args:
@@ -1102,39 +1104,44 @@ def regions_config(source: str) -> list[list[Line]]:
         for number, line in enumerate(lines, start=1)
         if line.lstrip().startswith("#")
     ]
-    return list(_blocks(lines=lines, starts=starts))
+    return list(_group_comment_blocks(lines=lines, starts=starts))
 
 
-def early_breaks(regions: list[list[Line]]) -> list[int]:
+def find_early_breaks(regions: list[list[Line]]) -> list[int]:
     """Return the numbers of the lines that end before they need to.
 
     Args:
         regions: The prose to check, as regions of lines.
     """
     return sorted(
-        number for region in regions for number in _check_region(region)
+        number
+        for region in regions
+        for number in _find_early_breaks_in_region(region)
     )
 
 
-def other_bullets(regions: list[list[Line]]) -> list[int]:
+def find_other_bullets(regions: list[list[Line]]) -> list[int]:
     """Return the numbers of the list items whose bullet isn't `- `.
 
     Args:
         regions: The prose to check, as regions of lines.
     """
-    return _prose_lines_matching(regions=regions, pattern=_OTHER_BULLET)
+    return _find_matching_prose_lines(regions=regions, pattern=_OTHER_BULLET)
 
 
-def double_backticks(regions: list[list[Line]]) -> list[int]:
+def find_double_backticks(regions: list[list[Line]]) -> list[int]:
     """Return the numbers of the lines with needless double backticks.
 
     Args:
         regions: The prose to check, as regions of lines.
     """
-    return _prose_lines_matching(regions=regions, pattern=_DOUBLE_BACKTICKS)
+    return _find_matching_prose_lines(
+        regions=regions,
+        pattern=_DOUBLE_BACKTICKS,
+    )
 
 
-def non_ascii_prose(regions: list[list[Line]]) -> list[int]:
+def find_non_ascii_prose(regions: list[list[Line]]) -> list[int]:
     """Return the numbers of the prose lines with characters that aren't ASCII.
 
     Args:
@@ -1149,25 +1156,25 @@ def non_ascii_prose(regions: list[list[Line]]) -> list[int]:
     )
 
 
-def non_ascii_lines(source: str) -> list[int]:
+def find_non_ascii_lines(source: str) -> list[int]:
     """Return the lines with characters that aren't ASCII.
 
     Args:
         source: The text of a file that's prose throughout.
     """
-    return _lines_matching(source=source, pattern=_NOT_ASCII)
+    return _find_matching_lines(source=source, pattern=_NOT_ASCII)
 
 
-def control_character_lines(source: str) -> list[int]:
+def find_control_character_lines(source: str) -> list[int]:
     """Return the lines with control characters other than line ends.
 
     Args:
         source: The text of any file, each line ended by a newline.
     """
-    return _lines_matching(source=source, pattern=_CONTROL_CHARACTER)
+    return _find_matching_lines(source=source, pattern=_CONTROL_CHARACTER)
 
 
-def exception_comments(source: str) -> list[int]:
+def find_exception_comments(source: str) -> list[int]:
     """Return the numbers of the lines whose comments switch a check off.
 
     Args:
@@ -1181,13 +1188,13 @@ def exception_comments(source: str) -> list[int]:
     # wherever it is.
     return sorted(
         line.number
-        for region in _comment_regions(source)
+        for region in _extract_comment_regions(source)
         for line in region
         if _EXCEPTION_COMMENT.search(line.text)
     )
 
 
-def lists_after_text(source: str) -> list[int]:
+def find_lists_after_text(source: str) -> list[int]:
     """Return the docstring lines that start a list straight after text.
 
     A nested list starts a list too, so it needs a blank line before it.
@@ -1202,12 +1209,12 @@ def lists_after_text(source: str) -> list[int]:
     # into the paragraph before it unless a blank line separates them.
     return sorted(
         number
-        for region in _docstrings(source)
-        for number in _lists_after_text_in(region)
+        for region in _extract_docstrings(source)
+        for number in _find_lists_after_text_in_docstring(region)
     )
 
 
-def args_problems(source: str) -> list[tuple[int, str]]:
+def find_args_problems(source: str) -> list[tuple[int, str]]:
     """Return the arguments functions' Args sections get wrong.
 
     What's wrong is a documented function with arguments but no Args section, or
@@ -1226,12 +1233,12 @@ def args_problems(source: str) -> list[tuple[int, str]]:
     # section lists them all, but not that there is one, or that each name it
     # lists is an argument.
     found: list[tuple[int, str]] = []
-    for node, docstring in _documented_functions(source):
+    for node, docstring in _list_documented_functions(source):
         number = node.body[0].lineno
-        listed = _section_names(docstring, heading="Args")
-        if listed is None and _listed_parameters(node):
+        listed = _parse_section_names(docstring, heading="Args")
+        if listed is None and _list_parameters_to_document(node):
             found.append((number, _MESSAGE_NO_ARGS))
-        parameters = _parameters(node)
+        parameters = _list_parameters(node)
         found += [
             (number, f"the Args section lists {name}, not an argument")
             for name in listed or []
@@ -1240,7 +1247,7 @@ def args_problems(source: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def attribute_problems(source: str) -> list[tuple[int, str]]:
+def find_attribute_problems(source: str) -> list[tuple[int, str]]:
     """Return the public attributes classes' Attributes sections get wrong.
 
     What's wrong is an attribute the section doesn't list, or a name it lists
@@ -1263,8 +1270,8 @@ def attribute_problems(source: str) -> list[tuple[int, str]]:
         if docstring is None:
             continue
         number = node.body[0].lineno
-        attributes = _public_attributes(node)
-        listed = _section_names(docstring, heading="Attributes") or []
+        attributes = _list_public_attributes(node)
+        listed = _parse_section_names(docstring, heading="Attributes") or []
         found += [
             (number, f"list the attribute {name} in an Attributes section")
             for name in attributes
@@ -1278,7 +1285,7 @@ def attribute_problems(source: str) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def attribute_docstrings(source: str) -> list[int]:
+def find_attribute_docstrings(source: str) -> list[int]:
     """Return the docstrings of a class's attributes.
 
     Such a docstring is a string after an attribute declared with a type in a
@@ -1296,7 +1303,7 @@ def attribute_docstrings(source: str) -> list[int]:
     # Google's style guide describes a class's attributes in its docstring. A
     # string after a constant, assigned without a type, is its docstring.
     found: list[int] = []
-    for node, field, statements in _statement_lists(ast.parse(source)):
+    for node, field, statements in _list_statement_lists(ast.parse(source)):
         for before, statement in itertools.pairwise(statements):
             if not _is_string(statement):
                 continue
@@ -1308,14 +1315,14 @@ def attribute_docstrings(source: str) -> list[int]:
             assigned = isinstance(
                 before,
                 ast.Assign | ast.AnnAssign | ast.AugAssign,
-            ) and bool(_assigned_attributes(before))
+            ) and bool(_list_assigned_attributes(before))
             if not (declared or assigned):
                 continue
             found.append(statement.lineno)
     return sorted(found)
 
 
-def long_returns(source: str) -> list[int]:
+def find_long_returns(source: str) -> list[int]:
     """Return the docstrings whose Returns or Yields runs long, or has a colon.
 
     Args:
@@ -1332,19 +1339,19 @@ def long_returns(source: str) -> list[int]:
     # shows each line as a value of its own.
     return sorted(
         node.body[0].lineno
-        for node, docstring in _documented_functions(source)
+        for node, docstring in _list_documented_functions(source)
         if any(
             section.heading in _RETURNS_SECTIONS
             and (
                 len(section.lines) > 1
                 or ":" in _BACKTICKED_CODE.sub("", "".join(section.lines))
             )
-            for section in _sections(docstring)
+            for section in _parse_sections(docstring)
         )
     )
 
 
-def missing_returns(source: str) -> list[int]:
+def find_missing_returns(source: str) -> list[int]:
     """Return the docstrings of functions that don't say what they return.
 
     Such a function returns a value, by its return type, and isn't a property;
@@ -1364,7 +1371,7 @@ def missing_returns(source: str) -> list[int]:
     # None, or one whose summary starts with "Return" or "Yield" and says
     # enough. A property's docstring describes it as an attribute instead.
     found: list[int] = []
-    for node, docstring in _documented_functions(source):
+    for node, docstring in _list_documented_functions(source):
         if not _returns_value(node) or _is_property(node):
             continue
         words = docstring.split(maxsplit=1)
@@ -1372,14 +1379,14 @@ def missing_returns(source: str) -> list[int]:
             continue
         if any(
             section.heading in _RETURNS_SECTIONS
-            for section in _sections(docstring)
+            for section in _parse_sections(docstring)
         ):
             continue
         found.append(node.body[0].lineno)
     return sorted(found)
 
 
-def long_lines(source: str) -> list[int]:
+def find_long_lines(source: str) -> list[int]:
     """Return the lines that run past LINE_MAX_CHARS, though they could wrap.
 
     Args:
@@ -1411,7 +1418,7 @@ def main(argv: list[str]) -> ExitCode:
         print("usage: python tools/check_text.py PATH ...")
         return ExitCode.USAGE
     failed = False
-    for path in _files(argv):
+    for path in _list_files(argv):
         try:
             source = _read_text(path)
         except UnicodeDecodeError:
@@ -1420,7 +1427,7 @@ def main(argv: list[str]) -> ExitCode:
             continue
         if source is None:
             continue  # a binary file, such as an image, isn't text
-        for number, problem in _problems(path=path, source=source):
+        for number, problem in _find_problems(path=path, source=source):
             failed = True
             print(f"{path}:{number}: {problem}")
     return ExitCode.PROBLEMS if failed else ExitCode.OK

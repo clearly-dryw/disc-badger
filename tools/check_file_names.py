@@ -19,7 +19,7 @@ from exit_code import ExitCode
 _NAME_PART = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
 
 
-def bad_file_names(names: list[str]) -> list[str]:
+def find_bad_file_names(names: list[str]) -> list[str]:
     """Return the names that break the rule.
 
     Args:
@@ -54,7 +54,7 @@ def main(argv: list[str]) -> ExitCode:
     options = parser.parse_args(argv)
 
     # Check the names, and say which to rename.
-    bad = bad_file_names(options.paths)
+    bad = find_bad_file_names(options.paths)
     for name in bad:
         print(
             f"{name}: rename this file; names use only ASCII letters, digits, "

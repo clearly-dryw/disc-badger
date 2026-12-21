@@ -123,13 +123,16 @@ def _make_checkout(root: pathlib.Path) -> pathlib.Path:
         "other tag",
     ],
 )
-def test_build_info(
+def test_read_build_info(
     status: str,
     tags: str,
     expected: hatch_build.BuildInfo,
 ) -> None:
     run_git = _make_fake_git(status=status, tags=tags)
-    assert hatch_build.build_info(version="0.1.0", run_git=run_git) == expected
+    assert (
+        hatch_build.read_build_info(version="0.1.0", run_git=run_git)
+        == expected
+    )
 
 
 def test_a_checkout_gets_a_record(tmp_path: pathlib.Path) -> None:

@@ -45,7 +45,7 @@ def _find_problems(lock: str) -> list[str]:
     Args:
         lock: The lock file's text.
     """
-    return check_lock.outside_pypi(lock_text=lock, project=PROJECT)
+    return check_lock.find_lock_problems(lock_text=lock, project=PROJECT)
 
 
 def _run_lock_check(

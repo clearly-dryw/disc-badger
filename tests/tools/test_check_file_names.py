@@ -15,13 +15,16 @@ from tools import check_all, check_file_names
     ],
 )
 def test_a_badly_named_file_is_reported(name: str) -> None:
-    assert check_file_names.bad_file_names([name, "fine/name_1.2-3.py"]) == [
-        name
-    ]
+    assert check_file_names.find_bad_file_names(
+        [name, "fine/name_1.2-3.py"]
+    ) == [name]
 
 
 def test_the_repositorys_own_names_pass() -> None:
-    assert check_file_names.bad_file_names(check_all.repository_files()) == []
+    assert (
+        check_file_names.find_bad_file_names(check_all.list_repository_files())
+        == []
+    )
 
 
 def test_a_run_reports_each_bad_name(

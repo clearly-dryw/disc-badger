@@ -30,7 +30,7 @@ def _make_fake_checks(
     results: dict[str, bool],
     ran: list[str],
 ) -> Callable[[], list[tuple[str, Callable[[], bool]]]]:
-    """Return a stand-in for `checks` that records which checks ran.
+    """Return a stand-in for `list_checks` that records which checks ran.
 
     Args:
         results: Each check's name, and whether it passes.
@@ -68,7 +68,7 @@ def test_a_check_that_cant_run_fails_and_the_rest_still_run(
 
     monkeypatch.setattr(
         check_all,
-        "checks",
+        "list_checks",
         lambda: [("Lock file", cant_run), ("Lint", ran)],
     )
     assert check_all.main([]) == ExitCode.PROBLEMS
@@ -94,14 +94,14 @@ def test_a_failing_git_command_shows_gits_reason(
     )
     monkeypatch.setattr(check_all, "ROOT", tmp_path)
     monkeypatch.setenv("LC_ALL", "C")
-    text = dict(check_all.checks())["Text"]
-    monkeypatch.setattr(check_all, "checks", lambda: [("Text", text)])
+    text = dict(check_all.list_checks())["Text"]
+    monkeypatch.setattr(check_all, "list_checks", lambda: [("Text", text)])
     assert check_all.main([]) == ExitCode.PROBLEMS
     assert "not a git repository" in capsys.readouterr().out
 
 
 def test_the_checks_run_in_ci_order() -> None:
-    names = [name for name, _ in check_all.checks()]
+    names = [name for name, _ in check_all.list_checks()]
     assert names == [
         "File names",
         "Lock file",
@@ -136,7 +136,7 @@ def test_the_checks_get_every_file_git_doesnt_ignore(
         encoding="utf-8",
     )
     monkeypatch.setattr(check_all, "ROOT", tmp_path)
-    assert check_all.repository_files() == [
+    assert check_all.list_repository_files() == [
         ".github/ci.yml",
         ".gitignore",
         "deep/down/module.py",
@@ -144,8 +144,8 @@ def test_the_checks_get_every_file_git_doesnt_ignore(
         "pyproject.toml",
         "top.py",
     ]
-    assert check_all.python_files() == ["deep/down/module.py", "top.py"]
-    assert "notes.txt" not in check_all.text_files()
+    assert check_all.list_python_files() == ["deep/down/module.py", "top.py"]
+    assert "notes.txt" not in check_all.list_text_files()
 
 
 def test_unusual_names_are_listed_exactly(
@@ -157,7 +157,7 @@ def test_unusual_names_are_listed_exactly(
     for name in ["café.py", "with space.txt"]:
         _ = (tmp_path / name).write_text("", encoding="utf-8")
     monkeypatch.setattr(check_all, "ROOT", tmp_path)
-    assert check_all.repository_files() == ["café.py", "with space.txt"]
+    assert check_all.list_repository_files() == ["café.py", "with space.txt"]
 
 
 def test_every_check_runs_and_the_failures_are_named(
@@ -168,7 +168,7 @@ def test_every_check_runs_and_the_failures_are_named(
     results = {"Lint": False, "Formatting": True, check_all.TESTS: False}
     monkeypatch.setattr(
         check_all,
-        "checks",
+        "list_checks",
         _make_fake_checks(results=results, ran=ran),
     )
     assert check_all.main([]) == ExitCode.PROBLEMS
@@ -184,7 +184,7 @@ def test_no_tests_skips_only_the_tests(
     results = {"Lint": True, check_all.TESTS: False}
     monkeypatch.setattr(
         check_all,
-        "checks",
+        "list_checks",
         _make_fake_checks(results=results, ran=ran),
     )
     assert check_all.main(["--no-tests"]) == ExitCode.OK
@@ -199,7 +199,7 @@ def test_github_actions_gets_folding_groups(
     ran: list[str] = []
     monkeypatch.setattr(
         check_all,
-        "checks",
+        "list_checks",
         _make_fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", True)
@@ -214,7 +214,7 @@ def test_elsewhere_each_check_gets_a_heading(
     ran: list[str] = []
     monkeypatch.setattr(
         check_all,
-        "checks",
+        "list_checks",
         _make_fake_checks(results={"Lint": True}, ran=ran),
     )
     monkeypatch.setattr(check_all, "_IN_GITHUB_ACTIONS", False)
