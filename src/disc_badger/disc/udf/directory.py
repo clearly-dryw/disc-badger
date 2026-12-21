@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.paths import NAMES_RESERVED
 from disc_badger.disc.udf.allocation_descriptor import parse_long_ad
 from disc_badger.disc.udf.basic_types import (
     decode_compressed_unicode,
@@ -61,10 +62,6 @@ _CHARACTERISTICS_NOT_LISTED = (
 # Characters a name can't hold, as each would change what a path means: the
 # separators of paths, and NUL, which ends a string in C.
 _NAME_FORBIDDEN_CHARACTERS = ("/", "\\", "\0")
-
-# Names that mean this directory and its parent in a path, so can't name a file:
-# code joining names into paths would go somewhere else.
-_NAMES_RESERVED = (".", "..")
 
 # Bound a directory's data and the FIDs read from it, as the disc is untrusted
 # input. A real disc's directories typically list tens of files, in a few kB.
@@ -271,7 +268,7 @@ def parse_directory_entry(
     name = decode_compressed_unicode(fields.file_identifier)
     if not name:
         raise DiscFormatError("the name is empty")
-    if name in _NAMES_RESERVED:
+    if name in NAMES_RESERVED:
         raise DiscFormatError(f"the name {name!a} is reserved for paths")
     for character in _NAME_FORBIDDEN_CHARACTERS:
         if character in name:

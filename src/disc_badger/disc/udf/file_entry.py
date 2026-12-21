@@ -172,6 +172,24 @@ class UdfFileEntry:
         # Search by halves, as a crafted file may have a million extents.
         return bisect.bisect_right(self.extent_starts, offset) - 1
 
+    def check_file_type(
+        self,
+        file_type: FileType,
+        description: str,
+    ) -> None:
+        """Check the file is of `file_type`.
+
+        `description` names the File Entry in the message, such as "the Metadata
+        File in block 8 of partition 0". Raise DiscFormatError if the file is of
+        another type.
+        """
+        if self.file_type != file_type:
+            message = (
+                f"{description} has file type {self.file_type}, not "
+                f"{file_type.value}"
+            )
+            raise DiscFormatError(message)
+
 
 @dataclass(frozen=True)
 class FileEntryFields:

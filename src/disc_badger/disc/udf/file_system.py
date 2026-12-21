@@ -202,12 +202,10 @@ class UdfFileSystem:
         address = UdfBlockAddress(partition=partition, block=block)
         file_entry = self.read_file_entry(address)
         name = file_type.file_type_name
-        if file_entry.file_type != file_type:
-            message = (
-                f"the {name} in {describe_block(address)} has file type "
-                f"{file_entry.file_type}, not {file_type.value}"
-            )
-            raise DiscFormatError(message)
+        file_entry.check_file_type(
+            file_type,
+            description=f"the {name} in {describe_block(address)}",
+        )
 
         # Find the first sector of each extent. They must be blocks of the File
         # Entry's partition (UDF 2.60 section 2.2.13.1): finding a metadata
