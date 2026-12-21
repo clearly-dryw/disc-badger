@@ -2,7 +2,7 @@
 
 import pytest
 
-from disc_badger.drive.safe_text import safe_text
+from disc_badger.drive.safe_text import make_safe_text
 
 
 @pytest.mark.parametrize(
@@ -19,8 +19,8 @@ from disc_badger.drive.safe_text import safe_text
         (b"", ""),
     ],
 )
-def test_safe_text(
+def test_make_safe_text(
     raw: bytes,
     text: str,
 ) -> None:
-    assert safe_text(raw) == text
+    assert make_safe_text(raw) == text

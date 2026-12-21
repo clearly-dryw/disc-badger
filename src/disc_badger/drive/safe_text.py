@@ -12,7 +12,7 @@ _PRINTABLE_BYTES = range(0x20, 0x7F)
 _REPLACEMENT = "?"
 
 
-def safe_text(raw: bytes) -> str:
+def make_safe_text(raw: bytes) -> str:
     """Return the text in `raw`, without its null ending or trailing spaces.
 
     The text ends at the first null byte; any other byte that isn't printable

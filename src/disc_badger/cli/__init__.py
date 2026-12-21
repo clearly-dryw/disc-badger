@@ -61,7 +61,7 @@ def _add_options(
         )
 
 
-def _short_path(path: str) -> str:
+def _shorten_path(path: str) -> str:
     """Return `path` from the folder Python imported it from, if any.
 
     Args:
@@ -90,7 +90,7 @@ def _bug_report(error: Exception) -> str:
     # Shorten the traceback's file paths, which hold the user's folder and so
     # their account name, since they're asked to publish the report.
     details = _TRACEBACK_FILE.sub(
-        lambda match: f"{match[1]}{_short_path(match[2])}{match[3]}",
+        lambda match: f"{match[1]}{_shorten_path(match[2])}{match[3]}",
         "".join(traceback.format_exception(error)),
     )
 
@@ -103,7 +103,7 @@ def _bug_report(error: Exception) -> str:
     )
 
 
-def _parse_and_run(argv: list[str] | None) -> ExitCode:
+def _run_command_line(argv: list[str] | None) -> ExitCode:
     """Parse the command line, run the command, and return its exit code.
 
     Args:
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
             a usage error, as argparse does.
     """
     try:
-        return _parse_and_run(argv)
+        return _run_command_line(argv)
 
     # Stop at once on Ctrl+C, with a word instead of Python's traceback. Work
     # still waiting on a drive runs in threads Python doesn't wait for at exit

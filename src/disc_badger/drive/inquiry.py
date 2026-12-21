@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from enum import IntEnum, unique
 from typing import Self
 
-from disc_badger.drive.safe_text import safe_text
+from disc_badger.drive.safe_text import make_safe_text
 
 # Byte 0 holds the peripheral qualifier in its top 3 bits and the peripheral
 # device type in its low 5. Byte 4 gives the number of bytes after it.
@@ -224,9 +224,9 @@ class InquiryData:
             raw=raw,
             peripheral_qualifier=raw[0] >> _QUALIFIER_SHIFT,
             peripheral_device_type=raw[0] & _DEVICE_TYPE_MASK,
-            vendor=safe_text(raw[_VENDOR_BYTES]),
-            product=safe_text(raw[_PRODUCT_BYTES]),
-            revision=safe_text(raw[_REVISION_BYTES]),
+            vendor=make_safe_text(raw[_VENDOR_BYTES]),
+            product=make_safe_text(raw[_PRODUCT_BYTES]),
+            revision=make_safe_text(raw[_REVISION_BYTES]),
         )
 
     def peripheral_device_type_report(self) -> str:

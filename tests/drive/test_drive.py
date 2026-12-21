@@ -212,7 +212,7 @@ def test_the_sectors_are_counted() -> None:
             data=CAPACITY_DATA,
         ),
     )
-    assert drive.Drive(fake).sector_count() == CAPACITY_SECTOR_COUNT
+    assert drive.Drive(fake).read_sector_count() == CAPACITY_SECTOR_COUNT
     # Written out, so a wrong command can't pass unnoticed.
     read_capacity = bytes.fromhex("25 00 00 00 00 00 00 00 00 00")
     assert fake.sent[-1] == (read_capacity, 10)
@@ -222,7 +222,7 @@ def test_a_refused_sector_count_raises() -> None:
     fake = TransportFake(REFUSED)
     with pytest.raises(CommandError) as error_info:
         # It raises, so there is no result to use.
-        _ = drive.Drive(fake).sector_count()
+        _ = drive.Drive(fake).read_sector_count()
     assert error_info.value.result == REFUSED
 
 
@@ -236,7 +236,7 @@ def test_a_sector_count_that_cant_be_used_raises() -> None:
     )
     with pytest.raises(drive.CapacityDataError, match="4 bytes"):
         # It raises, so there is no result to use.
-        _ = drive.Drive(fake).sector_count()
+        _ = drive.Drive(fake).read_sector_count()
 
 
 def test_a_read_returns_the_sectors() -> None:
@@ -330,7 +330,7 @@ def test_connect_normalizes_the_name(
     assert names == ["D:"]
 
 
-def test_optical_drive_names_on_windows(
+def test_list_optical_drives_on_windows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pretend_windows(monkeypatch)
@@ -345,7 +345,7 @@ def test_optical_drive_names_on_windows(
         c_calls,
         raising=False,
     )
-    assert drive.Drive.optical_drive_names() == ["E:"]
+    assert drive.Drive.list_optical_drives() == ["E:"]
 
 
 def test_describe_on_windows(
@@ -384,7 +384,7 @@ def test_an_unsupported_system_says_so(
         _ = drive.Drive.connect("D:")
     with pytest.raises(NotImplementedError, match="doesn't support FakeOS"):
         # It raises, so there is no result to use.
-        _ = drive.Drive.optical_drive_names()
+        _ = drive.Drive.list_optical_drives()
     with pytest.raises(NotImplementedError, match="doesn't support FakeOS"):
         # It raises, so there is no result to use.
         _ = drive.Drive.describe("D:")

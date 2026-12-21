@@ -41,18 +41,18 @@ from disc_badger.drive.transport.transport_windows import (
     StoragePropertyQuery,
     TransportWindows,
     bus_type_report,
-    command_result,
     connect_reason,
-    data_buffer_for,
     describe_drive,
     device_path,
     drive_type_reason,
     drive_type_report,
+    list_optical_drives,
+    make_data_buffer,
+    make_pass_through_buffer,
     normalize_name,
-    optical_drive_names,
     os_failure_kind,
+    parse_command_result,
     parse_drive_description,
-    pass_through_buffer_for,
     root_path,
 )
 from tests.fakes import (
@@ -221,7 +221,7 @@ def test_windows_values_match_the_documentation() -> None:
 
 
 def test_the_pass_through_buffer_carries_the_command() -> None:
-    pass_through_buffer = pass_through_buffer_for(
+    pass_through_buffer = make_pass_through_buffer(
         command=EJECT,
         data_buffer=None,
     )
@@ -239,20 +239,20 @@ def test_the_pass_through_buffer_carries_the_command() -> None:
 
 
 def test_a_command_that_receives_no_data_gets_no_data_buffer() -> None:
-    assert data_buffer_for(EJECT) is None
+    assert make_data_buffer(EJECT) is None
 
 
 def test_a_data_buffer_is_page_aligned_and_the_size_asked_for() -> None:
-    data_buffer = data_buffer_for(INQUIRY)
+    data_buffer = make_data_buffer(INQUIRY)
     assert data_buffer is not None
     assert len(data_buffer) == INQUIRY.data_in_size_bytes
     assert ctypes.addressof(data_buffer) % PAGE_SIZE_BYTES == 0
 
 
 def test_the_pass_through_buffer_points_at_the_data_buffer() -> None:
-    data_buffer = data_buffer_for(INQUIRY)
+    data_buffer = make_data_buffer(INQUIRY)
     assert data_buffer is not None
-    pass_through_buffer = pass_through_buffer_for(
+    pass_through_buffer = make_pass_through_buffer(
         command=INQUIRY,
         data_buffer=data_buffer,
     )
@@ -274,16 +274,16 @@ def _answered_inquiry(
         scsi_status: The status the drive answered with.
         received_size_bytes: How many bytes of the data Windows says arrived.
     """
-    data_buffer = data_buffer_for(INQUIRY)
+    data_buffer = make_data_buffer(INQUIRY)
     assert data_buffer is not None
     data_buffer[: len(INQUIRY_DATA_OPTICAL_DRIVE)] = INQUIRY_DATA_OPTICAL_DRIVE
-    pass_through_buffer = pass_through_buffer_for(
+    pass_through_buffer = make_pass_through_buffer(
         command=INQUIRY,
         data_buffer=data_buffer,
     )
     pass_through_buffer.pass_through.ScsiStatus = scsi_status
     pass_through_buffer.pass_through.DataTransferLength = received_size_bytes
-    return command_result(
+    return parse_command_result(
         pass_through_buffer=pass_through_buffer,
         data_buffer=data_buffer,
         os_error=None,
@@ -322,7 +322,7 @@ def test_a_refused_command_has_no_data() -> None:
 
 
 def test_a_delivered_command_returns_the_drives_answer() -> None:
-    pass_through_buffer = pass_through_buffer_for(
+    pass_through_buffer = make_pass_through_buffer(
         command=EJECT,
         data_buffer=None,
     )
@@ -330,7 +330,7 @@ def test_a_delivered_command_returns_the_drives_answer() -> None:
     pass_through_buffer.pass_through.ScsiStatus = ScsiStatus.CHECK_CONDITION
     sense_sent = SENSE_DATA_TRAY_LOCKED_FIXED
     pass_through_buffer.Sense[: len(sense_sent)] = list(sense_sent)
-    answer = command_result(
+    answer = parse_command_result(
         pass_through_buffer=pass_through_buffer,
         data_buffer=None,
         os_error=None,
@@ -350,8 +350,8 @@ def test_a_delivered_command_returns_the_drives_answer() -> None:
 
 
 def test_an_undelivered_command_returns_the_os_error() -> None:
-    answer = command_result(
-        pass_through_buffer=pass_through_buffer_for(
+    answer = parse_command_result(
+        pass_through_buffer=make_pass_through_buffer(
             command=EJECT,
             data_buffer=None,
         ),
@@ -611,7 +611,7 @@ DRIVE_TYPES = {
 
 def test_the_optical_drives_are_the_letters_windows_lists_as_optical() -> None:
     c_calls = TransportWindowsCFake(drive_types=DRIVE_TYPES)
-    assert optical_drive_names(c_calls) == ["E:", "G:"]
+    assert list_optical_drives(c_calls) == ["E:", "G:"]
     # Only the letters in use are asked about, in order; nothing else is called.
     assert c_calls.calls == [
         ("get_logical_drives",),
@@ -630,7 +630,7 @@ def test_no_drives_are_listed_if_the_letters_in_use_are_unknown() -> None:
     c_calls.letters_in_use = 0  # GetLogicalDrives failed
     with pytest.raises(DriveListError) as error_info:
         # It raises, so there is no result to use.
-        _ = optical_drive_names(c_calls)
+        _ = list_optical_drives(c_calls)
     assert error_info.value.failure_reason() == "Windows error 31: unrecognized"
     assert c_calls.calls == [("get_logical_drives",)]
 

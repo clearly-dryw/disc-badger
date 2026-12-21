@@ -28,7 +28,7 @@ from enum import IntEnum, unique
 from typing import NewType, Protocol, override
 
 from disc_badger.drive.commands import DriveCommand
-from disc_badger.drive.safe_text import safe_text
+from disc_badger.drive.safe_text import make_safe_text
 from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseData
 from disc_badger.drive.transport import (
@@ -312,7 +312,7 @@ type DataBuffer = ctypes.Array[ctypes.c_char]
 """Room for the data a command receives, which the drive writes directly."""
 
 
-def data_buffer_for(command: DriveCommand) -> DataBuffer | None:
+def make_data_buffer(command: DriveCommand) -> DataBuffer | None:
     """Return a page-aligned buffer for the data `command` receives.
 
     Args:
@@ -331,7 +331,7 @@ def data_buffer_for(command: DriveCommand) -> DataBuffer | None:
     return (ctypes.c_char * size_bytes).from_buffer(block, offset_bytes)
 
 
-def pass_through_buffer_for(
+def make_pass_through_buffer(
     command: DriveCommand,
     data_buffer: DataBuffer | None,
 ) -> ScsiPassThroughBuffer:
@@ -363,7 +363,7 @@ def pass_through_buffer_for(
     return pass_through_buffer
 
 
-def command_result(
+def parse_command_result(
     pass_through_buffer: ScsiPassThroughBuffer,
     data_buffer: DataBuffer | None,
     os_error: int | None,
@@ -545,7 +545,7 @@ _BUS_TYPE_MEANINGS: dict[int, str] = {
 }
 
 
-def _descriptor_text(
+def _parse_descriptor_text(
     raw: bytes,
     offset: int,
 ) -> str | None:
@@ -559,15 +559,15 @@ def _descriptor_text(
     # be text either; an offset past what Windows returned can't be read.
     if offset < _DESCRIPTOR_TEXT_START or offset >= len(raw):
         return None
-    # The text ends at its null byte, where safe_text stops.
-    return safe_text(raw[offset:])
+    # The text ends at its null byte, where make_safe_text stops.
+    return make_safe_text(raw[offset:])
 
 
-def _descriptor_field(
+def _parse_descriptor_field(
     raw: bytes,
     field: str,
 ) -> int:
-    """Return one 4-byte field of a descriptor, read from its bytes.
+    """Return one 4-byte field of a descriptor, taken from its bytes.
 
     Args:
         raw: The descriptor's bytes, as Windows returned them.
@@ -612,16 +612,19 @@ def parse_drive_description(raw: bytes) -> DriveDescription:
 
     # Read the text fields and the connection.
     return DriveDescription(
-        vendor=_descriptor_text(raw, _descriptor_field(raw, "VendorIdOffset")),
-        product=_descriptor_text(
+        vendor=_parse_descriptor_text(
             raw,
-            _descriptor_field(raw, "ProductIdOffset"),
+            _parse_descriptor_field(raw, "VendorIdOffset"),
         ),
-        revision=_descriptor_text(
+        product=_parse_descriptor_text(
             raw,
-            _descriptor_field(raw, "ProductRevisionOffset"),
+            _parse_descriptor_field(raw, "ProductIdOffset"),
         ),
-        connection=bus_type_report(_descriptor_field(raw, "BusType")),
+        revision=_parse_descriptor_text(
+            raw,
+            _parse_descriptor_field(raw, "ProductRevisionOffset"),
+        ),
+        connection=bus_type_report(_parse_descriptor_field(raw, "BusType")),
     )
 
 
@@ -753,7 +756,7 @@ class TransportWindows(Transport):
             creation_disposition=OPEN_EXISTING,
         )
         if device_handle is None:
-            raise refused_error(drive_name=drive_name, c_calls=c_calls)
+            raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
         self._device_handle: Handle | None = device_handle
 
     @override
@@ -786,8 +789,8 @@ class TransportWindows(Transport):
 
         # Build the buffers: the pass-through buffer with the command, and the
         # buffer for any data the drive sends back.
-        data_buffer = data_buffer_for(command)
-        pass_through_buffer = pass_through_buffer_for(
+        data_buffer = make_data_buffer(command)
+        pass_through_buffer = make_pass_through_buffer(
             command=command,
             data_buffer=data_buffer,
         )
@@ -806,7 +809,7 @@ class TransportWindows(Transport):
         # the call failed.
         delivered = returned_size_bytes is not None
         os_error = None if delivered else self._c_calls.last_error()
-        return command_result(
+        return parse_command_result(
             pass_through_buffer=pass_through_buffer,
             data_buffer=data_buffer,
             os_error=os_error,
@@ -844,7 +847,7 @@ def check_optical_drive(
         )
 
 
-def refused_error(
+def make_refused_error(
     drive_name: str,
     c_calls: TransportWindowsC,
 ) -> DriveConnectError:
@@ -864,11 +867,11 @@ def refused_error(
 
 
 ################################################################################
-# Finding and describing drives
+# Listing and describing drives
 ################################################################################
 
 
-def optical_drive_names(c_calls: TransportWindowsC) -> list[str]:
+def list_optical_drives(c_calls: TransportWindowsC) -> list[str]:
     """Return the letters Windows lists as optical drives, such as `D:`.
 
     Args:
@@ -925,7 +928,7 @@ def describe_drive(
         creation_disposition=OPEN_EXISTING,
     )
     if device_handle is None:
-        raise refused_error(drive_name=drive_name, c_calls=c_calls)
+        raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
 
     # Ask Windows for the drive's description, then give up the handle, even if
     # the request failed.
@@ -941,7 +944,7 @@ def describe_drive(
             out_buffer=description_buffer,
         )
         if returned_size_bytes is None:
-            raise refused_error(drive_name=drive_name, c_calls=c_calls)
+            raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
     finally:
         # CloseHandle's result is ignored: if it fails there is nothing more to
         # do, and the handle is given up either way.

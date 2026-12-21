@@ -315,7 +315,7 @@ class Drive:
         return system.describe_drive(system.normalize_name(name))
 
     @staticmethod
-    def optical_drive_names() -> list[str]:
+    def list_optical_drives() -> list[str]:
         """Return the names of the optical drives, sending them nothing.
 
         Raises:
@@ -323,7 +323,7 @@ class Drive:
             NotImplementedError: If Disc Badger doesn't support this operating
                 system.
         """
-        return system.optical_drive_names()
+        return system.list_optical_drives()
 
     # Tray ---------------------------------------------------------------------
 
@@ -344,7 +344,7 @@ class Drive:
 
     # Disc ---------------------------------------------------------------------
 
-    def sector_count(self) -> int:
+    def read_sector_count(self) -> int:
         """Return how many sectors the disc has.
 
         Raises:

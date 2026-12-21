@@ -13,7 +13,7 @@ if sys.platform == "win32":
     )
 
 
-def _unsupported() -> NotImplementedError:
+def _make_unsupported_error() -> NotImplementedError:
     """Return the error for an operating system without a transport."""
     return NotImplementedError(f"Disc Badger doesn't support {sys.platform}.")
 
@@ -37,7 +37,7 @@ def connect(drive_name: str) -> Transport:
             drive_name=drive_name,
             c_calls=transport_windows_c,
         )
-    raise _unsupported()
+    raise _make_unsupported_error()
 
 
 def normalize_name(name: str) -> str:
@@ -56,7 +56,7 @@ def normalize_name(name: str) -> str:
     """
     if sys.platform == "win32":
         return transport_windows.normalize_name(name)
-    raise _unsupported()
+    raise _make_unsupported_error()
 
 
 def describe_drive(drive_name: str) -> DriveDescription:
@@ -77,10 +77,10 @@ def describe_drive(drive_name: str) -> DriveDescription:
             drive_name=drive_name,
             c_calls=transport_windows_c,
         )
-    raise _unsupported()
+    raise _make_unsupported_error()
 
 
-def optical_drive_names() -> list[str]:
+def list_optical_drives() -> list[str]:
     """Return the optical drives this system lists, such as `D:`.
 
     Raises:
@@ -89,8 +89,8 @@ def optical_drive_names() -> list[str]:
             system.
     """
     if sys.platform == "win32":
-        return transport_windows.optical_drive_names(transport_windows_c)
-    raise _unsupported()
+        return transport_windows.list_optical_drives(transport_windows_c)
+    raise _make_unsupported_error()
 
 
 def check_64_bit() -> None:

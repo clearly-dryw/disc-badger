@@ -461,7 +461,7 @@ class OpcodeRead12(Opcode):
     _TRANSFER_LENGTH_BYTES = slice(6, 10)
 
     @classmethod
-    def _transfer_length(cls, cdb: bytes) -> int:
+    def _parse_transfer_length(cls, cdb: bytes) -> int:
         """Return how many sectors the CDB asks for.
 
         Args:
@@ -488,7 +488,7 @@ class OpcodeRead12(Opcode):
             len(cdb) == cls.LENGTH
             and cdb[0] == cls.opcode
             and cdb[1] == 0
-            and 1 <= cls._transfer_length(cdb) <= READ_MAX_SECTORS
+            and 1 <= cls._parse_transfer_length(cdb) <= READ_MAX_SECTORS
             and cdb[10] == 0
             and cdb[11] == 0
         )
@@ -501,7 +501,7 @@ class OpcodeRead12(Opcode):
         Args:
             cdb: A CDB that `allows` accepts.
         """
-        return cls._transfer_length(cdb) * SECTOR_SIZE_BYTES
+        return cls._parse_transfer_length(cdb) * SECTOR_SIZE_BYTES
 
 
 def read_sectors(

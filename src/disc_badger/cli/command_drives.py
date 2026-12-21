@@ -24,21 +24,21 @@ class CommandDrives(Command):
 
     def __init__(
         self,
-        find_drive_names: Callable[[], list[str]] = Drive.optical_drive_names,
+        list_drives: Callable[[], list[str]] = Drive.list_optical_drives,
         describe_drive: Callable[[str], DriveDescription] = Drive.describe,
     ) -> None:
-        """Take the functions to find and describe drives; tests pass fakes.
+        """Take the functions to list and describe drives; tests pass fakes.
 
         Args:
-            find_drive_names: The function that lists the names of all connected
+            list_drives: The function that lists the names of all connected
                 optical drives.
             describe_drive: The function that describes the drive with a given
                 name.
         """
-        self._find_drive_names = find_drive_names
+        self._list_drives = list_drives
         self._describe_drive = describe_drive
 
-    def _details(self, drive_name: str) -> str:
+    def _format_details(self, drive_name: str) -> str:
         """Return a drive's details, or why they couldn't be had.
 
         Each line is indented 2 spaces, to sit under the drive's name.
@@ -88,9 +88,9 @@ class CommandDrives(Command):
         Returns:
             How the command ended.
         """
-        # Find all connected optical drives.
+        # List all connected optical drives.
         try:
-            drive_names = self._find_drive_names()
+            drive_names = self._list_drives()
         except NotImplementedError as error:
             print(error, file=sys.stderr)
             return ExitCode.SOURCE_UNAVAILABLE
@@ -111,7 +111,7 @@ class CommandDrives(Command):
 
         # Print each drive's details, with a blank line between drives.
         blocks = [
-            f"{drive_name}\n{self._details(drive_name)}"
+            f"{drive_name}\n{self._format_details(drive_name)}"
             for drive_name in drive_names
         ]
         print("\n\n".join(blocks))

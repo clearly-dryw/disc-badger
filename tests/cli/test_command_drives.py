@@ -61,7 +61,7 @@ def _drives(drive_names: list[str]) -> ExitCode:
         How the command ended.
     """
     command = CommandDrives(
-        find_drive_names=lambda: drive_names,
+        list_drives=lambda: drive_names,
         describe_drive=_describe,
     )
     return command.run(argparse.Namespace())
@@ -134,7 +134,7 @@ def test_a_failed_list_says_why(capsys: pytest.CaptureFixture[str]) -> None:
     def fail_to_list() -> list[str]:
         raise DriveListError(report="Windows error 31")
 
-    command = CommandDrives(find_drive_names=fail_to_list)
+    command = CommandDrives(list_drives=fail_to_list)
     assert command.run(argparse.Namespace()) == ExitCode.SOURCE_UNAVAILABLE
     assert capsys.readouterr().err == (
         "Couldn't list the drives (Windows error 31: unrecognized).\n"

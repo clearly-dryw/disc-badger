@@ -136,7 +136,7 @@ class ArgumentParser(argparse.ArgumentParser):
             SystemExit: Always, to exit with `ExitCode.USAGE`.
         """
         # write returns how many characters it wrote, which isn't needed.
-        _ = sys.stderr.write(f"Error: {_plain(message)}\n\n")
+        _ = sys.stderr.write(f"Error: {_reword_error(message)}\n\n")
         _ = sys.stderr.write(self.format_usage())
         _ = sys.stderr.write(f'Run "{self.prog} --help" for details.\n')
         sys.exit(ExitCode.USAGE)
@@ -148,7 +148,7 @@ _REQUIRED = "the following arguments are required: "
 _UNKNOWN_COMMAND = re.compile(r"^argument <command>: invalid choice: '([^']*)'")
 
 
-def _plain(message: str) -> str:
+def _reword_error(message: str) -> str:
     """Reword argparse's error message where we know a better form.
 
     Args:
@@ -159,13 +159,15 @@ def _plain(message: str) -> str:
     """
     if message.startswith(_REQUIRED):
         names = message.removeprefix(_REQUIRED).split(", ")
-        message = "missing " + ", ".join(_placeholder(name) for name in names)
+        message = "missing " + ", ".join(
+            _make_placeholder(name) for name in names
+        )
     elif match := _UNKNOWN_COMMAND.match(message):
         message = f"{match.group(1)} isn't a command"
     return message if message.endswith(".") else message + "."
 
 
-def _placeholder(name: str) -> str:
+def _make_placeholder(name: str) -> str:
     """Turn `drive` into `<drive>`; leave options and placeholders.
 
     Args:
