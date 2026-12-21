@@ -6,6 +6,7 @@ re-exports every name, so tests import them from `tests.fakes` itself.
 """
 
 from tests.fakes.command import CommandFake, only_command_fake
+from tests.fakes.file_source import FileSourceFake
 from tests.fakes.iso9660 import (
     ISO9660_PRIMARY_LBA,
     iso9660_primary_volume_descriptor,
@@ -57,6 +58,7 @@ from tests.fakes.udf import (
     PARTITION_FIRST_LBA,
     PARTITION_OFFSET,
     PARTITION_SECTOR_COUNT,
+    PLAIN_FILE_TYPE,
     RESERVE_LOGICAL_LBA,
     RESERVE_SEQUENCE_LBA,
     ROOT_BLOCK,
@@ -85,6 +87,7 @@ from tests.fakes.udf import (
     type_1_map,
     type_2_map,
     udf_sectors,
+    udf_sectors_with_files,
     volume_descriptor_pointer,
     with_bad_checksum,
     with_bad_crc,
@@ -127,6 +130,7 @@ __all__ = [
     "PARTITION_FIRST_LBA",
     "PARTITION_OFFSET",
     "PARTITION_SECTOR_COUNT",
+    "PLAIN_FILE_TYPE",
     "REFUSED",
     "RESERVE_LOGICAL_LBA",
     "RESERVE_SEQUENCE_LBA",
@@ -139,6 +143,7 @@ __all__ = [
     "UDF_SECTOR_COUNT",
     "VOLUME_IDENTIFIER",
     "CommandFake",
+    "FileSourceFake",
     "SectorSourceFake",
     "TransportFake",
     "TransportWindowsCFake",
@@ -168,6 +173,7 @@ __all__ = [
     "type_1_map",
     "type_2_map",
     "udf_sectors",
+    "udf_sectors_with_files",
     "volume_descriptor_pointer",
     "with_bad_checksum",
     "with_bad_crc",

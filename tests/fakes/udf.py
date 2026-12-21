@@ -1,22 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic UDF volume structures, as sectors for `SectorSourceFake`.
 
-`udf_sectors` builds a small, valid volume, and `metadata_udf_sectors` one with
-a metadata partition; the other functions build their descriptors one at a time,
-so a test can replace or alter any of them.
+`udf_sectors` builds a small, valid volume, `metadata_udf_sectors` one with a
+metadata partition, and `udf_sectors_with_files` one holding given files; the
+other functions build their descriptors one at a time, so a test can replace or
+alter any of them.
 """
 
 # The layouts are in `disc_badger.disc.udf`. Offsets and values are restated
 # here on purpose, rather than imported, so a wrong one in the reader is caught.
 
+import math
 from binascii import crc_hqx
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from disc_badger.disc import SECTOR_SIZE_BYTES
+from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.udf.allocation_descriptor import UdfExtentRecorded
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
 from disc_badger.disc.udf.partition import UdfBlockAddress, UdfPartitionPhysical
 from disc_badger.disc.udf.volume import UdfVolume
+from tests.fakes.file_source import FileSourceFake
 from tests.fakes.sector_source import SectorSourceFake
 
 # A small disc: 1,024 sectors, with the anchor at sector 256 and at the last
@@ -49,6 +53,7 @@ MIRROR_FILE_EXTENTS = ((300, 4),)
 
 # File types, from ECMA-167 part 4 section 14.6.6 and UDF 2.60 section 2.2.13.1.
 DIRECTORY_FILE_TYPE = 4
+PLAIN_FILE_TYPE = 5
 METADATA_FILE_TYPE = 250
 METADATA_MIRROR_FILE_TYPE = 251
 
@@ -102,6 +107,88 @@ def _u16(value: int) -> bytes:
 
 def _u32(value: int) -> bytes:
     return value.to_bytes(length=4, byteorder="little")
+
+
+def _add_directory(
+    sectors: dict[int, bytes],
+    files: FileSource,
+    path: str,
+    parent_block: int,
+    first_free_block: int,
+) -> int:
+    """Add the directory at `path` in `files` to `sectors`.
+
+    Its File Entry takes `first_free_block`, and its files' File Entries and
+    data the blocks after it. Its parent directory's File Entry is at
+    `parent_block`. Return the first block still free after them.
+    """
+    block = first_free_block
+
+    # Start with the FID of the parent directory: every directory has exactly
+    # one (ECMA-167 part 4 section 8.6), first (UDF 2.60 section 2.3.4). A
+    # directory's FIDs are in its File Entry, so their tags give its block.
+    fids = file_identifier_descriptor(
+        b"",
+        long_ad(parent_block, SECTOR_SIZE_BYTES),
+        characteristics=DIRECTORY_CHARACTERISTIC | PARENT_CHARACTERISTIC,
+        tag_location=block,
+    )
+
+    # Add each file, and the FID naming it, with its File Entry in the next free
+    # block.
+    free_block = block + 1
+    for name in files.list_directory(path):
+        child_path = path.rstrip("/") + "/" + name
+        child_block = free_block
+        is_directory = files.is_directory(child_path)
+        fids += file_identifier_descriptor(
+            compressed_unicode(name),
+            long_ad(child_block, SECTOR_SIZE_BYTES),
+            characteristics=DIRECTORY_CHARACTERISTIC if is_directory else 0,
+            tag_location=block,
+        )
+        if is_directory:
+            free_block = _add_directory(
+                sectors,
+                files=files,
+                path=child_path,
+                parent_block=block,
+                first_free_block=child_block,
+            )
+            continue
+
+        # A file's data is in one extent, in the blocks after its File Entry.
+        data = files.read_file(child_path)
+        block_count = math.ceil(len(data) / SECTOR_SIZE_BYTES)
+        data_block = child_block + 1
+        sectors[PARTITION_FIRST_LBA + child_block] = file_entry(
+            child_block,
+            allocation_descriptors=(
+                short_ad(data_block, len(data)) if data else b""
+            ),
+            size_bytes=len(data),
+            file_type=PLAIN_FILE_TYPE,
+        )
+        for index in range(block_count):
+            start = index * SECTOR_SIZE_BYTES
+            sectors[PARTITION_FIRST_LBA + data_block + index] = data[
+                start : start + SECTOR_SIZE_BYTES
+            ]
+        free_block = data_block + block_count
+
+    # Add the directory's File Entry, holding its FIDs, which must fit in its
+    # block.
+    directory_file_entry = file_entry(
+        block,
+        allocation_descriptors=fids,
+        size_bytes=len(fids),
+        allocation_type=3,
+    )
+    assert len(directory_file_entry) <= SECTOR_SIZE_BYTES, (
+        f"the directory {path!a} has too many files for its File Entry"
+    )
+    sectors[PARTITION_FIRST_LBA + block] = directory_file_entry
+    return free_block
 
 
 def compressed_unicode(
@@ -555,6 +642,40 @@ def udf_sectors(
         FILE_SET_BLOCK,
     )
     sectors[PARTITION_FIRST_LBA + ROOT_BLOCK] = file_entry(ROOT_BLOCK)
+    return sectors
+
+
+def udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:
+    """Return the sectors of a valid UDF volume holding `files`.
+
+    `files` gives each file's data by its path, as `FileSourceFake` takes it,
+    and the directories on the way are made, each listing its names in the order
+    `files` first gives them. Each file's File Entry takes the next free block
+    of the partition, depth first from the root directory's at ROOT_BLOCK, and a
+    file's data the blocks after it. Every directory's FIDs are in its File
+    Entry, which has room for a few dozen.
+
+    Raise AssertionError if `FileSourceFake` would, or if a directory's FIDs
+    don't fit in its File Entry or the files don't fit in the partition.
+    """
+    # Arrange the files in directories as `FileSourceFake` does, which checks
+    # that a disc could hold them.
+    file_source = FileSourceFake(files)
+
+    # Add them to a volume, from the root directory, whose File Entry is at
+    # ROOT_BLOCK, and which is its own parent (ECMA-167 part 4 section 8.6).
+    sectors = udf_sectors()
+    first_free_block = _add_directory(
+        sectors,
+        files=file_source,
+        path="/",
+        parent_block=ROOT_BLOCK,
+        first_free_block=ROOT_BLOCK,
+    )
+    assert first_free_block <= PARTITION_SECTOR_COUNT, (
+        f"the files need {first_free_block} blocks, more than the partition's "
+        f"{PARTITION_SECTOR_COUNT}"
+    )
     return sectors
 
 

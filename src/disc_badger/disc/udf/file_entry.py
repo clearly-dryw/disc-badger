@@ -91,12 +91,15 @@ _INFORMATION_LENGTH_BYTES = slice(56, 64)
 _ICB_STRATEGY_TYPE_4 = 4
 
 
-# The metadata files' types, from UDF 2.60 section 2.2.13.1, among the types
-# ECMA-167 part 4 section 14.6.6, figure 17, leaves to other standards.
+# The file types Disc Badger uses: a directory's and a file of bytes', from
+# ECMA-167 part 4 section 14.6.6, figure 17, and the metadata files', from UDF
+# 2.60 section 2.2.13.1, among the types that figure leaves to other standards.
 @unique
 class FileType(IntEnum):
     """What a file is, from its File Entry."""
 
+    DIRECTORY = 4
+    FILE = 5
     METADATA_FILE = 250
     METADATA_MIRROR_FILE = 251
 

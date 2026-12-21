@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""`FileSourceUdf`: the files in a disc's UDF file system."""
+
+import pytest
+
+from disc_badger.disc import DiscFormatError, UnreadError
+from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
+from disc_badger.disc.udf import UdfFileSystem
+from tests.fakes import (
+    PARTITION_FIRST_LBA,
+    PLAIN_FILE_TYPE,
+    ROOT_BLOCK,
+    SectorSourceFake,
+    file_entry,
+    source_for,
+    udf_sectors_with_files,
+    with_bad_checksum,
+    with_bytes,
+)
+
+# `udf_sectors_with_files` gives each file's File Entry the next free block, and
+# its data the blocks after it, depth first. So the root directory's File Entry
+# is at ROOT_BLOCK, BDMV's at 2, PLAYLIST's at 3, the playlist file's at 4 and
+# its data at 5, STREAM's at 6, and the stream file's at 7.
+FILES = {
+    "BDMV/PLAYLIST/00000.mpls": b"MPLS0200",
+    "BDMV/STREAM/00000.m2ts": b"",
+}
+ROOT_LBA = PARTITION_FIRST_LBA + ROOT_BLOCK
+PLAYLIST_LBA = PARTITION_FIRST_LBA + 3
+PLAYLIST_FILE_LBA = PARTITION_FIRST_LBA + 4
+PLAYLIST_DATA_LBA = PARTITION_FIRST_LBA + 5
+
+# The file type of a symbolic link, from ECMA-167 part 4 section 14.6.6, figure
+# 17.
+SYMBOLIC_LINK_FILE_TYPE = 12
+
+
+def make_file_source(source: SectorSourceFake) -> FileSourceUdf:
+    """Return a file source over the UDF volume in `source`."""
+    return FileSourceUdf(UdfFileSystem(source))
+
+
+def test_file_source_udf_reads_each_directory_once() -> None:
+    # Both paths go through the root directory and BDMV, so the second reads
+    # only STREAM's File Entry, and a directory already read needs no read.
+    source = source_for(udf_sectors_with_files(FILES))
+    file_source = make_file_source(source)
+    assert file_source.list_directory("BDMV/PLAYLIST") == ("00000.mpls",)
+    assert file_source.list_directory("BDMV/STREAM") == ("00000.m2ts",)
+    assert file_source.is_directory("BDMV")
+    assert len(source.reads) == len(set(source.reads))
+    assert source.reads.count((ROOT_LBA, 1)) == 1
+
+
+def test_file_source_udf_names_a_directory_by_its_recorded_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The root directory's two FIDs, its parent's and its subdirectory's, take
+    # 80 bytes, and the subdirectory's two take 100, so only the subdirectory
+    # holds more than the limit.
+    monkeypatch.setattr(
+        "disc_badger.disc.udf.file_system.DIRECTORY_MAX_SIZE_BYTES",
+        90,
+    )
+    sectors = udf_sectors_with_files({"A/LONG_DIRECTORY_NAME/FILE": b""})
+    file_source = make_file_source(source_for(sectors))
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^the directory '/A' holds 100 bytes, more than 90$",
+    ):
+        # It raises, so there is no result to use.
+        _ = file_source.list_directory("a\\long_directory_name")
+
+
+@pytest.mark.parametrize(
+    "unread_lba",
+    [ROOT_LBA, PLAYLIST_LBA, PLAYLIST_FILE_LBA, PLAYLIST_DATA_LBA],
+    ids=["root directory", "directory on the way", "file entry", "file data"],
+)
+def test_file_source_udf_raises_unread_for_a_file_not_read(
+    unread_lba: int,
+) -> None:
+    # A directory that wasn't read may hold the name, so it isn't missing.
+    sectors = udf_sectors_with_files(FILES)
+    file_source = make_file_source(source_for(sectors, unread=(unread_lba,)))
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.read_file("BDMV/PLAYLIST/00000.mpls")
+    assert error_info.value.lba == unread_lba
+
+
+def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
+    # Listing the directory, checking it's one, and finding a file in it each
+    # need its File Entry.
+    sectors = udf_sectors_with_files(FILES)
+    file_source = make_file_source(source_for(sectors, unread=(PLAYLIST_LBA,)))
+    for operation in (
+        lambda: file_source.list_directory("BDMV/PLAYLIST"),
+        lambda: file_source.is_directory("BDMV/PLAYLIST"),
+        lambda: file_source.is_directory("BDMV/PLAYLIST/00000.mpls"),
+    ):
+        with pytest.raises(UnreadError) as error_info:
+            # It raises, so there is no result to use.
+            _ = operation()
+        assert error_info.value.lba == PLAYLIST_LBA
+
+
+def test_file_source_udf_raises_for_a_directory_that_isnt_valid() -> None:
+    sectors = udf_sectors_with_files(FILES)
+    sectors[ROOT_LBA] = with_bad_checksum(sectors[ROOT_LBA])
+    file_source = make_file_source(source_for(sectors))
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^no File Entry in block 1 of partition 0$",
+    ):
+        # It raises, so there is no result to use.
+        _ = file_source.is_directory("BDMV")
+
+
+def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
+    # A volume whose root isn't a directory has no files, so it isn't valid,
+    # rather than empty.
+    sectors = udf_sectors_with_files(FILES)
+    sectors[ROOT_LBA] = file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
+    file_source = make_file_source(source_for(sectors))
+    message = r"^the root directory's File Entry has file type 5, not 4$"
+    for path in ("", "BDMV"):
+        with pytest.raises(DiscFormatError, match=message):
+            # It raises, so there is no result to use.
+            _ = file_source.is_directory(path)
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.list_directory("")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file("")
+
+
+def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The root directory's FIDs are its parent's, A's, then B's, 40 bytes each,
+    # in its File Entry from byte 176. B's has no valid tag, so the list ends
+    # before it, and B may be there.
+    sectors = udf_sectors_with_files({"A/X": b"", "B/Y": b""})
+    sectors[ROOT_LBA] = with_bytes(sectors[ROOT_LBA], offset=256, data=b"\0")
+    file_source = make_file_source(source_for(sectors))
+    assert file_source.list_directory("/") == ("A",)
+    assert file_source.is_directory("A")
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^the directory '/' isn't valid to its end, so may hold 'B/Y'$",
+    ):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file("B/Y")
+    message = r"^the directory '/' isn't valid to its end, so may hold 'B'$"
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.is_directory("B")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.list_directory("B")
+    assert "UDF directory '/' is invalid from FID 3" in caplog.text
+
+
+def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
+    # A's File Entry is in the block after the root directory's.
+    sectors = udf_sectors_with_files({"A": b"B"})
+    sectors[ROOT_LBA + 1] = file_entry(
+        ROOT_BLOCK + 1,
+        file_type=SYMBOLIC_LINK_FILE_TYPE,
+    )
+    file_source = make_file_source(source_for(sectors))
+    assert file_source.list_directory("") == ("A",)
+    with pytest.raises(
+        DiscFormatError,
+        match=r"^the file 'A' has file type 12, not 5$",
+    ):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file("A")

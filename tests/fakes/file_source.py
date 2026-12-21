@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A stand-in for a file source: `FileSourceFake`."""
+
+from collections.abc import Mapping
+from typing import override
+
+from disc_badger.disc import DiscFormatError
+from disc_badger.disc.file_source import READ_FILE_MAX_SIZE_BYTES, FileSource
+from disc_badger.disc.paths import split_path
+
+
+class FileSourceFake(FileSource):
+    """Synthetic files in memory, in directories their paths make."""
+
+    def __init__(self, files: Mapping[str, bytes]) -> None:
+        """Hold `files`, each file's data by its path.
+
+        Each directory lists its names in the order `files` first gives them.
+        Raise AssertionError if a path is inside another file, is a directory,
+        or gives a name another path gives in another case, as `FileSourceUdf`
+        would find only one of the two, or ValueError if a path holds `.` or
+        `..`.
+        """
+        # Each file's data, and each directory's names, by its path's names,
+        # case folded. The root directory's path has no names.
+        self._files: dict[tuple[str, ...], bytes] = {}
+        self._directories: dict[tuple[str, ...], list[str]] = {(): []}
+        for path, data in files.items():
+            # List each name in its directory the first time it's given, making
+            # the directories on the way.
+            names = split_path(path)
+            folded = _fold_path(path)
+            for depth, name in enumerate(names):
+                parent = folded[:depth]
+                child = folded[: depth + 1]
+                assert parent not in self._files, f"{path!a} is inside a file"
+                if child in self._files or child in self._directories:
+                    assert name in self._directories[parent], (
+                        f"{path!a} gives {name!a} in another case"
+                    )
+                    continue
+                self._directories[parent].append(name)
+                if depth < len(names) - 1:
+                    self._directories[child] = []
+
+            # Check the path isn't a directory's, and keep the file's data.
+            assert folded not in self._directories, f"{path!a} is a directory"
+            self._files[folded] = data
+
+    @override
+    def list_directory(self, path: str) -> tuple[str, ...]:
+        folded = _fold_path(path)
+        if folded in self._files:
+            raise NotADirectoryError(f"{path!a} isn't a directory")
+        if folded not in self._directories:
+            raise FileNotFoundError(f"no file or directory {path!a}")
+        return tuple(self._directories[folded])
+
+    @override
+    def is_directory(self, path: str) -> bool:
+        return _fold_path(path) in self._directories
+
+    @override
+    def read_file(self, path: str) -> bytes:
+        folded = _fold_path(path)
+        if folded in self._directories:
+            raise IsADirectoryError(f"{path!a} is a directory")
+        if folded not in self._files:
+            raise FileNotFoundError(f"no file or directory {path!a}")
+        data = self._files[folded]
+        if len(data) > READ_FILE_MAX_SIZE_BYTES:
+            message = (
+                f"the file {path!a} holds {len(data)} bytes, more than "
+                f"{READ_FILE_MAX_SIZE_BYTES}"
+            )
+            raise DiscFormatError(message)
+        return data
+
+
+def _fold_path(path: str) -> tuple[str, ...]:
+    """Return the names in `path`, case folded.
+
+    Raise ValueError if a name is `.` or `..`.
+    """
+    return tuple(name.casefold() for name in split_path(path))

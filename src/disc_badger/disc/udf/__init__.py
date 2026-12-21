@@ -2,7 +2,9 @@
 """The UDF file system's volume, read from untrusted sectors.
 
 `read_volume` finds the volume through its anchor and reads the descriptors that
-describe it, using another copy of each where one can't be used.
+describe it, using another copy of each where one can't be used. A
+`UdfFileSystem` reads the volume too, then the files in it: each File Entry, and
+each directory and file's data, when asked for.
 """
 
 # DVDs and Blu-rays keep their files in UDF, the Universal Disk Format. Its
@@ -78,13 +80,22 @@ describe it, using another copy of each where one can't be used.
 # descriptor's tag is checked before the descriptor is used, every offset is
 # checked against the data read, and every loop is bounded.
 
+from disc_badger.disc.udf.directory import UdfDirectoryEntry
+from disc_badger.disc.udf.file_entry import FileType, UdfFileEntry
+from disc_badger.disc.udf.file_system import UdfFileSystem
 from disc_badger.disc.udf.partition import (
+    UdfBlockAddress,
     UdfPartitionMetadata,
     UdfPartitionPhysical,
 )
 from disc_badger.disc.udf.volume import UdfVolume, read_volume
 
 __all__ = [
+    "FileType",
+    "UdfBlockAddress",
+    "UdfDirectoryEntry",
+    "UdfFileEntry",
+    "UdfFileSystem",
     "UdfPartitionMetadata",
     "UdfPartitionPhysical",
     "UdfVolume",

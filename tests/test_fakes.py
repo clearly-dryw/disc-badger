@@ -3,7 +3,7 @@
 
 import pytest
 
-from disc_badger.disc import UnreadError
+from disc_badger.disc import SECTOR_SIZE_BYTES, UnreadError
 from disc_badger.drive.commands import EJECT, INQUIRY
 from disc_badger.drive.inquiry import (
     InquiryData,
@@ -13,9 +13,13 @@ from disc_badger.drive.inquiry import (
 from tests.fakes import (
     GOOD,
     OPTICAL_DRIVE,
+    PARTITION_SECTOR_COUNT,
+    ROOT_BLOCK,
+    FileSourceFake,
     SectorSourceFake,
     TransportFake,
     inquiry_answer_for,
+    udf_sectors_with_files,
 )
 
 
@@ -96,3 +100,51 @@ def test_sector_source_fake_refuses_what_no_source_could_be_asked() -> None:
         with pytest.raises(ValueError, match="no sectors to read"):
             # It raises, so there is no result to use.
             _ = fake.read(lba=lba, count=count)
+
+
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        ({"A": b"", "A/B": b""}, r"^'A/B' is inside a file$"),
+        ({"A/B": b"", "A": b""}, r"^'A' is a directory$"),
+        ({"A/X": b"", "a/Y": b""}, r"^'a/Y' gives 'a' in another case$"),
+    ],
+    ids=["inside a file", "a directory", "another case"],
+)
+def test_file_source_fake_refuses_files_no_disc_could_hold(
+    files: dict[str, bytes],
+    message: str,
+) -> None:
+    with pytest.raises(AssertionError, match=message):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake(files)
+
+
+def test_file_source_fake_refuses_a_path_with_dot_names() -> None:
+    with pytest.raises(ValueError, match=r"^the path 'A/\./B' holds '\.'$"):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake({"A/./B": b""})
+
+
+def test_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
+    # Each FID naming a file here takes 44 bytes, and a File Entry has room for
+    # a few dozen.
+    with pytest.raises(
+        AssertionError,
+        match=r"^the directory '/' has too many files for its File Entry$",
+    ):
+        # It raises, so there is no result to use.
+        _ = udf_sectors_with_files({f"F{index:02}": b"" for index in range(60)})
+
+    # A's File Entry follows the root directory's, and its data fills as many
+    # blocks as the partition has.
+    first_free_block = ROOT_BLOCK + 2 + PARTITION_SECTOR_COUNT
+    with pytest.raises(
+        AssertionError,
+        match=rf"^the files need {first_free_block} blocks, more than the "
+        rf"partition's {PARTITION_SECTOR_COUNT}$",
+    ):
+        # It raises, so there is no result to use.
+        _ = udf_sectors_with_files(
+            {"A": bytes(PARTITION_SECTOR_COUNT * SECTOR_SIZE_BYTES)},
+        )
