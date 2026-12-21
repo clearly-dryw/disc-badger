@@ -1,9 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The drive layer: `Drive`, one connected optical drive.
-
-Modules outside this package use only what `__all__` lists: the `Drive` class
-and its named operations, and the results and errors they return.
-"""
+"""The drive layer: `Drive`, one connected optical drive."""
 
 # The drafts of the SCSI standards the drive layer is built from. Each module
 # names the draft and section it relies on:
@@ -93,8 +89,9 @@ class Drive:
         self._transport = transport
 
         # Ask the device what it is before anything else, on every system, so
-        # only an optical drive is ever sent another command. Disconnect if
-        # anything stops it, Ctrl+C included, so the handle isn't left open.
+        # only an optical drive is ever sent another command. If anything stops
+        # either step, Ctrl+C included, disconnect, so the handle isn't left
+        # open.
         try:
             inquiry_data = self._request_inquiry_data()
             self._check_optical_drive(inquiry_data)
@@ -252,7 +249,7 @@ class Drive:
         Return what came back: the sectors' data, or why there's none.
         """
         # Return the outcome rather than raise, since sorting the outcomes of
-        # reading a damaged disc is the reader's job.
+        # reads, failed ones included, is the reader's job.
         return self._send(
             commands.read_sectors(lba=lba, sector_count=sector_count),
         )

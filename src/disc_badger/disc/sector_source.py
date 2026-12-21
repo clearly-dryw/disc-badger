@@ -17,7 +17,11 @@ SECTOR_SIZE_BYTES = 2048
 
 
 class UnreadError(Exception):
-    """A sector a source can't supply, such as one the drive couldn't read."""
+    """A sector a source can't supply: untried, failed, or past the disc's end.
+
+    An untried sector hasn't been asked for yet; a failed one was, and gave no
+    data.
+    """
 
     def __init__(self, lba: int) -> None:
         """Record the address of the first sector that can't be supplied."""

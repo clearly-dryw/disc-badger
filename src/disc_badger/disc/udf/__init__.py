@@ -25,7 +25,8 @@ each directory and file's data, when asked for.
 # - Anchor: the Anchor Volume Descriptor Pointer, a descriptor at a fixed LBA,
 #   so a reader can find it knowing nothing else about the disc. A disc records
 #   it in two or more set places, near its start and its end, every copy
-#   pointing to the same sequences, so one damaged copy doesn't hide the volume.
+#   pointing to the same sequences, so one copy that's unread or invalid doesn't
+#   hide the volume.
 # - Volume Descriptor Sequence: a run of descriptors that together describe the
 #   volume. A disc usually records it twice: the main sequence, and a backup in
 #   other sectors, the reserve. It's recorded in one extent, or in several

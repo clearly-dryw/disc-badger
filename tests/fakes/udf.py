@@ -728,8 +728,9 @@ def metadata_udf_sectors(
             ),
         )
 
-    # The metadata file and its mirror, each with the metadata partition's
-    # blocks in its own sectors, unless the mirror gives the metadata file's.
+    # The metadata file and its mirror. If `duplicate_metadata`, each gives the
+    # metadata partition's blocks in its own sectors; if not, the mirror gives
+    # the metadata file's.
     mirror_extents = (
         MIRROR_FILE_EXTENTS if duplicate_metadata else METADATA_FILE_EXTENTS
     )

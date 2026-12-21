@@ -122,9 +122,9 @@ class FileSourceUdf(FileSource):
             if directory is None:
                 raise FileNotFoundError(not_found_message)
 
-            # If the directory doesn't hold the name, nothing is at `path`,
-            # unless it's partly parsed: the name may be among the entries
-            # missing.
+            # If the directory doesn't hold the name but is partly parsed, the
+            # name may be among the entries missing, so raise. If it was parsed
+            # whole and doesn't hold the name, nothing is at `path`.
             entry = directory.entries.get(name.casefold())
             if entry is None and directory.partly_parsed:
                 message = (

@@ -118,7 +118,7 @@ def main(argv: list[str]) -> ExitCode:
             "  uv lock --refresh",
         )
 
-    # Pass only if both checks did.
+    # If both checks passed, pass.
     return ExitCode.OK if matches and not problems else ExitCode.PROBLEMS
 
 

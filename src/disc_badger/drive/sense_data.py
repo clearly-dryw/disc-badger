@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Sense data: a drive's report of an error or other condition."""
 
-# The layouts of sense data, from SPC-3 section 4.5; `drive` lists the drafts
-# with their links. It comes in two standard formats, told apart by the response
-# code. Response code 7Fh is vendor specific, with a layout the standard doesn't
-# define.
+# The layouts of sense data, from SPC-3 section 4.5. It comes in two standard
+# formats, told apart by the response code. Response code 7Fh is vendor
+# specific, with a layout the standard doesn't define.
 #
 # Fixed format, response codes 70h and 71h (section 4.5.3, table 26)::
 #
@@ -192,7 +191,7 @@ class SenseData:
         Return None if the drive left the buffer as zeros. Sense data in a
         format the standard doesn't define is kept whole, with no sense key.
         """
-        # Nothing to read if the drive left the buffer as zeros.
+        # If the drive left the buffer as zeros, there's nothing to read.
         if not any(sense_buffer):
             return None
 

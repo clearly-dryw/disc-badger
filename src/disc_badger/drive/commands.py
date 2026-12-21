@@ -14,10 +14,10 @@ refuses never reaches the drive. Each family of commands sharing an opcode is an
 # One opcode can do both safe and harmful things (1Eh unlocks or locks the
 # tray), so each has a rule allowing only the forms Disc Badger needs. A correct
 # caller never breaks a rule; the check stops bugs, such as a command built from
-# a bad value read off a damaged disc.
+# a bad value read from a disc.
 #
 # A comment above each family gives its layout and the draft and section it
-# comes from; `drive` lists the drafts with their links.
+# comes from.
 
 from dataclasses import dataclass
 from typing import ClassVar, override
@@ -38,8 +38,8 @@ class DriveCommand:
     """
 
     cdb: bytes
-    # Timeouts are generous: a drive spinning up a damaged disc can take many
-    # seconds to answer.
+    # Timeouts are generous: a drive spinning up a disc it struggles to read can
+    # take many seconds to answer.
     timeout_s: int
     data_in_size_bytes: int = 0
     """How many bytes the drive sends back, at most; 0 when it sends none."""
@@ -359,9 +359,10 @@ READ_CAPACITY = DriveCommand(
 # error-correction block, the largest unit Disc Badger ever reads at once.
 READ_MAX_SECTORS = 32
 
-# How long to wait for a read. A drive retrying a damaged sector can take a long
-# time, often tens of seconds. A read given up on while the drive still retries
-# can leave it refusing every read for many minutes, so wait well past that.
+# How long to wait for a read. A drive retrying a sector it can't read can take
+# a long time, often tens of seconds. A read given up on while the drive still
+# retries can leave it refusing every read for many minutes, so wait well past
+# that.
 READ_TIMEOUT_S = 120
 
 

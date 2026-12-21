@@ -6,7 +6,7 @@ modules of their own: `inquiry` and `sense_data`.
 """
 
 # Each section gives its answer's layout, and the draft and section it comes
-# from; `drive` lists the drafts with their links.
+# from.
 
 from disc_badger.disc import SECTOR_SIZE_BYTES
 from disc_badger.drive.commands import READ_CAPACITY_SIZE_BYTES

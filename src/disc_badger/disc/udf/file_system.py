@@ -245,7 +245,8 @@ class UdfFileSystem:
         DiscFormatError, as `_read_metadata_file` does, each time it's asked for
         if it can't be used.
         """
-        # Use the file, or why it can't be used, if it was read already.
+        # If the file was read already, use it, or raise again why it couldn't
+        # be used.
         key = (partition, file_type)
         known = self._metadata_files.get(key)
         if isinstance(known, (UnreadError, DiscFormatError)):
@@ -802,8 +803,8 @@ class UdfFileSystem:
             if tag.identifier != TagIdentifier.FILE_SET_DESCRIPTOR:
                 continue
 
-            # Use the first File Set Descriptor, as a disc records only one,
-            # even with a bad CRC if no other copy has a good one. Check it
+            # Use the first File Set Descriptor, as a disc records only one. If
+            # no other copy has a good CRC, use it even with a bad one. Check it
             # names a root directory.
             if tag.bad_crc:
                 log_bad_crc(

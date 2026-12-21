@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """INQUIRY data: what a device says it is."""
 
-# The layout of standard INQUIRY data, from SPC-3 section 6.4.2, table 81;
-# `drive` lists the drafts with their links::
+# The layout of standard INQUIRY data, from SPC-3 section 6.4.2, table 81::
 #
 #     byte 0       bits 7-5: PERIPHERAL QUALIFIER
 #                  bits 4-0: PERIPHERAL DEVICE TYPE
@@ -198,7 +197,7 @@ class InquiryData:
 
         Raise InquiryDataError if it's shorter than the 36 bytes SPC-3 requires.
         """
-        # Trim to the length given in byte 4, if the data reaches that far.
+        # If the data includes byte 4, trim it to the length that byte gives.
         raw = data
         if len(raw) >= _HEADER_SIZE_BYTES:
             raw = raw[: _HEADER_SIZE_BYTES + raw[_LENGTH_BYTE]]

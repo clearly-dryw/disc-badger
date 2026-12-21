@@ -200,7 +200,7 @@ def main(argv: list[str]) -> ExitCode:
             failed.append(name)
         _end_group()
 
-    # Say which checks failed, if any.
+    # If any checks failed, say which.
     if failed:
         print(f"Failed: {', '.join(failed)}.")
         return ExitCode.PROBLEMS

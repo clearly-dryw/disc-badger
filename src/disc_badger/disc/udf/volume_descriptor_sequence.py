@@ -152,7 +152,8 @@ def read_volume_descriptors(
         if tag.identifier == TagIdentifier.TERMINATING_DESCRIPTOR:
             break
 
-        # At a pointer to the next extent, follow it, unless it leads back.
+        # At a pointer to the next extent, follow it. If it leads back, or
+        # `_SEQUENCE_MAX_POINTERS` have been followed, stop.
         if tag.identifier == TagIdentifier.VOLUME_DESCRIPTOR_POINTER:
             next_extent = parse_extent(sector, _NEXT_EXTENT_OFFSET)
             if (

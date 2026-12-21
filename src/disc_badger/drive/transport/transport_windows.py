@@ -307,7 +307,7 @@ def pass_through_buffer_for(
     pass_through.TimeOutValue = command.timeout_s
     pass_through.Cdb[: len(cdb)] = list(cdb)
 
-    # Point Windows to the data buffer, if the command receives data.
+    # If the command receives data, point Windows to the data buffer.
     if data_buffer is None:
         pass_through.DataIn = SCSI_IOCTL_DATA_UNSPECIFIED
     else:
@@ -336,7 +336,7 @@ def command_result(
             os_report=os_error_report(os_error),
         )
 
-    # Read the data that arrived, if any.
+    # If any data arrived, read it.
     pass_through = pass_through_buffer.pass_through
     data = b""
     if pass_through.ScsiStatus == ScsiStatus.GOOD and data_buffer is not None:
@@ -778,9 +778,9 @@ def describe_drive(
     # Check that the letter belongs to an optical drive.
     check_optical_drive(drive_name=drive_name, c_calls=c_calls)
 
-    # Get a handle to the drive. Doing so with read and write access can block
-    # for several seconds if Windows is still mounting a newly loaded disc, so
-    # use no access instead.
+    # Get a handle to the drive. If Windows is still mounting a newly loaded
+    # disc, getting one with read and write access can block for several
+    # seconds, so use no access instead.
     device_handle = c_calls.create_file(
         file_name=device_path(drive_name),
         desired_access=NO_ACCESS,
