@@ -9,7 +9,8 @@ do.
 # Most checks read prose: comment blocks and docstrings in Python files, and `#`
 # comment blocks in settings files (CONFIG_SUFFIXES and CONFIG_NAMES). The
 # long-line check reads every line of every other text file; ruff checks
-# Python's. Which lines are prose, and which belong together, follows the
+# Python's. The ASCII check also reads every line of Markdown and settings
+# files. Which lines are prose, and which belong together, follows the
 # conventions in STYLE.md, so the answer is never a guess:
 #
 # - A paragraph is consecutive lines of a comment block or a docstring. A blank
@@ -49,6 +50,9 @@ CONFIG_SUFFIXES = (".yml", ".yaml", ".toml")
 CONFIG_NAMES = (".gitattributes", ".gitignore")
 """The settings files, by name, whose `#` comments are prose too."""
 
+MARKDOWN_SUFFIXES = (".md",)
+"""The Markdown files, by suffix, every line of which must be ASCII."""
+
 # A list item, by its bullet or number. Only "- " is the bullet STYLE.md allows,
 # but "* " and "+ " still start an item, so a list using them is reported for
 # its bullets alone.
@@ -58,6 +62,11 @@ _OTHER_BULLET = re.compile(r"^[*+] ")
 # Code goes in single backticks everywhere. Double backticks are only for code
 # that holds a backtick itself, which single ones can't enclose.
 _DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
+
+# Prose is written in ASCII, the characters anyone can type on an ordinary
+# keyboard. An example that needs another character names it in words: "an
+# Eszett". Strings in code aren't prose, so aren't checked.
+_NOT_ASCII = re.compile(r"[^\x00-\x7f]")
 
 # A comment that switches checks off, for a line, a block, or a whole file,
 # whichever tool reads it: ruff, its formatter, pyright, or another type
@@ -131,6 +140,10 @@ _MESSAGE_EARLY_BREAK = (
 _MESSAGE_LONG_LINE = f"this line runs past {LINE_MAX_CHARS} columns; wrap it"
 _MESSAGE_OTHER_BULLET = 'lists use "- " for bullets'
 _MESSAGE_DOUBLE_BACKTICKS = "put code in single backticks: `code`"
+_MESSAGE_NOT_ASCII = (
+    "write prose in ASCII: three dots, straight quotes, and hyphens; name any "
+    'other character in words, such as "an Eszett"'
+)
 _MESSAGE_LIST_AFTER_TEXT = "leave a blank line before a list in a docstring"
 _MESSAGE_BYTE_ORDER_MARK = (
     "this file starts with a byte-order mark; save it as UTF-8 without one"
@@ -878,6 +891,15 @@ def _is_config(path: pathlib.Path) -> bool:
     return path.suffix in CONFIG_SUFFIXES or path.name in CONFIG_NAMES
 
 
+def _is_ascii_throughout(path: pathlib.Path) -> bool:
+    """Return whether every line of a file must be ASCII: Markdown, or settings.
+
+    Args:
+        path: The file's path.
+    """
+    return path.suffix in MARKDOWN_SUFFIXES or _is_config(path)
+
+
 def _prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
     """Return the problems any file's prose can have.
 
@@ -918,8 +940,13 @@ def _python_problems(source: str) -> list[tuple[int, str]]:
     # where it goes wrong, and the other files are still checked. ruff and
     # pyright report it in more detail.
     try:
+        regions = regions_python(source)
         return [
-            *_prose_problems(regions_python(source)),
+            *_prose_problems(regions),
+            *_each(
+                numbers=non_ascii_prose(regions),
+                message=_MESSAGE_NOT_ASCII,
+            ),
             *_each(
                 numbers=lists_after_text(source),
                 message=_MESSAGE_LIST_AFTER_TEXT,
@@ -975,6 +1002,11 @@ def _problems(
         )
         if _is_config(path):
             found += _prose_problems(regions_config(source))
+        if _is_ascii_throughout(path):
+            found += _each(
+                numbers=non_ascii_lines(source),
+                message=_MESSAGE_NOT_ASCII,
+            )
     return sorted(found)
 
 
@@ -1038,6 +1070,34 @@ def double_backticks(regions: list[list[Line]]) -> list[int]:
         regions: The prose to check, as regions of lines.
     """
     return _prose_lines_matching(regions=regions, pattern=_DOUBLE_BACKTICKS)
+
+
+def non_ascii_prose(regions: list[list[Line]]) -> list[int]:
+    """Return the numbers of the prose lines with characters that aren't ASCII.
+
+    Args:
+        regions: The prose to check, as regions of lines.
+    """
+    # Read every line, examples laid out after "::" too: they're prose as well.
+    return sorted(
+        line.number
+        for region in regions
+        for line in region
+        if _NOT_ASCII.search(line.text)
+    )
+
+
+def non_ascii_lines(source: str) -> list[int]:
+    """Return the lines with characters that aren't ASCII.
+
+    Args:
+        source: The text of a file that's prose throughout.
+    """
+    return [
+        number
+        for number, line in enumerate(source.splitlines(), start=1)
+        if _NOT_ASCII.search(line)
+    ]
 
 
 def exception_comments(source: str) -> list[int]:

@@ -70,7 +70,7 @@ class DriveConnectError(Exception):
         report: What the system or the drive reported, in its own form: either
             an operating system error, whose meaning is `reason` ("Windows error
             5"), or an answer that says its own meaning ("Windows drive type 3:
-            fixed drive, such as a hard disk", "SCSI device type 0x00: …").
+            fixed drive, such as a hard disk", "SCSI device type 0x00: ...").
         reason: Why it couldn't connect, the same on every operating system.
     """
 

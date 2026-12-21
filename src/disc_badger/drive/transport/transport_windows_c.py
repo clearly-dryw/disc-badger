@@ -35,7 +35,7 @@ INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 # Declare the C argument and return types of the Windows functions used, so
-# ctypes converts values correctly. Each is named `_c_win32_…`: `_c_` marks a
+# ctypes converts values correctly. Each is named `_c_win32_...`: `_c_` marks a
 # call into C, which ctypes can't check, so each call needs extra care.
 #
 # ctypes passes arguments by position, so each argtypes tuple lists the

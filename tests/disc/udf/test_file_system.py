@@ -1675,7 +1675,8 @@ def test_read_directory_skips_fids_it_cant_use(
 def test_read_directory_keeps_the_first_of_names_alike_ignoring_case(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # Case folding makes "STRASSE" and "straße" alike, as lower case wouldn't.
+    # Case folding makes "STRASSE" and the same word with an Eszett alike, as
+    # lower case wouldn't.
     with caplog.at_level(logging.WARNING):
         directory = read_directory(
             fid("VIDEO_TS", block=11)

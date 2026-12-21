@@ -233,7 +233,7 @@ class InquiryData:
         """Return the device type and what it means.
 
         For example "SCSI device type 0x00: direct access block device, such as
-        a magnetic disk", or "…: unrecognized" for a type SPC-3 doesn't list.
+        a magnetic disk", or "...: unrecognized" for a type SPC-3 doesn't list.
         """
         meaning = _PERIPHERAL_DEVICE_TYPE_MEANINGS.get(
             self.peripheral_device_type,

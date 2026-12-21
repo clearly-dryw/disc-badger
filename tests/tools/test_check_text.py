@@ -730,8 +730,8 @@ def test_a_run_checks_each_kind_of_file(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Settings files get their comments checked; other text files only their
-    # line lengths; binary files nothing.
+    # Of the checks here, settings files get their comments checked, other text
+    # files only their line lengths, and binary files nothing.
     early = f"{comment(60)}\n# fits\n"
     for name in ["ci.yml", "settings.toml", ".gitignore", "notes.txt"]:
         _ = (tmp_path / name).write_text(early, encoding="utf-8")
@@ -746,6 +746,49 @@ def test_a_run_checks_each_kind_of_file(
     assert "notes.txt" not in out
     assert "README.md:1: this line runs past" in out
     assert "logo.png" not in out
+
+
+def test_prose_that_isnt_ascii_is_found() -> None:
+    source = (
+        '"""Wait\u2026 then go.\n'
+        "\n"
+        "Laid out::\n"
+        "\n"
+        "    \u201cquoted\u201d\n"
+        '"""\n'
+        "# caf\u00e9\n"
+        "NAME = 'caf\u00e9'  # na\u00efve\n"
+        "NAMED = 1  # cafe, with an acute accent on the e\n"
+    )
+    regions = check_text.regions_python(source)
+    assert check_text.non_ascii_prose(regions) == [1, 5, 7, 8]
+
+
+def test_markdown_and_settings_files_must_be_ascii_throughout(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Strings in Python and lines of other text files aren't prose; a Python
+    # file's comments are.
+    text = 'name = "caf\u00e9"\n'
+    for name in ["notes.md", "settings.toml", ".gitignore", "notes.txt"]:
+        _ = (tmp_path / name).write_text(text, encoding="utf-8")
+    _ = (tmp_path / "code.py").write_text(
+        f"{text}# caf\u00e9\n",
+        encoding="utf-8",
+    )
+    assert check_text.main([str(tmp_path)]) == ExitCode.PROBLEMS
+    out = capsys.readouterr().out
+    assert "notes.md:1: write prose in ASCII" in out
+    assert "settings.toml:1: write prose in ASCII" in out
+    assert ".gitignore:1: write prose in ASCII" in out
+    assert "notes.txt" not in out
+    assert "code.py:1:" not in out
+    assert "code.py:2: write prose in ASCII" in out
+
+
+def test_each_line_that_isnt_ascii_is_found() -> None:
+    assert check_text.non_ascii_lines("fine\ncaf\u00e9\nfine\n") == [2]
 
 
 def test_a_file_that_isnt_utf_8_is_reported(
@@ -815,6 +858,18 @@ def test_a_byte_order_mark_is_reported_and_the_rest_still_checked(
     out = capsys.readouterr().out
     assert "marked.py:1: this file starts with a byte-order mark" in out
     assert "marked.py:1: the next word fits" in out
+
+
+def test_a_byte_order_mark_isnt_also_reported_as_not_ascii(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marked = tmp_path / "marked.md"
+    _ = marked.write_bytes("\ufeffText.\n".encode())
+    assert check_text.main([str(marked)]) == ExitCode.PROBLEMS
+    out = capsys.readouterr().out
+    assert "marked.md:1: this file starts with a byte-order mark" in out
+    assert "ASCII" not in out
 
 
 def test_invalid_python_is_reported_and_the_next_file_still_checked(

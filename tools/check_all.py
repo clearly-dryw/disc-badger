@@ -131,8 +131,9 @@ def repository_files() -> list[str]:
         raise FileNotFoundError("git isn't installed, or isn't on the PATH.")
     # Only git, by full path, with fixed arguments. With -z, names come
     # separated by null characters and exactly as they are, where git would
-    # otherwise quote and escape unusual ones (`café.py` becomes
-    # "caf\303\251.py"), so they'd match no file and slip past every check.
+    # otherwise quote and escape unusual ones (`cafe.py` with an acute accent on
+    # the e becomes "caf\303\251.py"), so they'd match no file and slip past
+    # every check.
     listed = subprocess.run(
         [
             git,
