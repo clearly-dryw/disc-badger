@@ -296,6 +296,23 @@ def _prose_lines_matching(
     )
 
 
+def _lines_matching(
+    source: str,
+    pattern: re.Pattern[str],
+) -> list[int]:
+    """Return the numbers of the lines the pattern finds a match in.
+
+    Args:
+        source: The text to search.
+        pattern: What to search each line for.
+    """
+    return [
+        number
+        for number, line in enumerate(_split_lines(source), start=1)
+        if pattern.search(line)
+    ]
+
+
 def _close_items(
     items: list[tuple[int, int]],
     column: int,
@@ -1122,11 +1139,7 @@ def non_ascii_lines(source: str) -> list[int]:
     Args:
         source: The text of a file that's prose throughout.
     """
-    return [
-        number
-        for number, line in enumerate(_split_lines(source), start=1)
-        if _NOT_ASCII.search(line)
-    ]
+    return _lines_matching(source=source, pattern=_NOT_ASCII)
 
 
 def exception_comments(source: str) -> list[int]:
