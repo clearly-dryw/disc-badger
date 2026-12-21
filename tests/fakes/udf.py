@@ -246,10 +246,11 @@ def dstring(
         compression_id: The Compression ID to record: 8 or 16 for 8-bit or
             16-bit characters. Any other gets 8-bit characters.
     """
-    encoding = (
-        "utf-16-be" if compression_id == COMPRESSION_ID_16_BITS else "latin-1"
-    )
-    used = bytes([compression_id]) + text.encode(encoding) if text else b""
+    # Record a dstring with no text as all zeros, its length too, as UDF 2.60
+    # section 2.1.3 says.
+    if not text:
+        return bytes(size_bytes)
+    used = compressed_unicode(text, compression_id=compression_id)
     return used.ljust(size_bytes - 1, b"\0") + bytes([len(used)])
 
 
