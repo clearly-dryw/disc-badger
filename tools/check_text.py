@@ -10,8 +10,9 @@ do.
 # comment blocks in settings files (CONFIG_SUFFIXES and CONFIG_NAMES). The
 # long-line check reads every line of every other text file; ruff checks
 # Python's. The ASCII check also reads every line of Markdown and settings
-# files. Which lines are prose, and which belong together, follows the
-# conventions in STYLE.md, so the answer is never a guess:
+# files, and the control-character check every line of every text file. Which
+# lines are prose, and which belong together, follows the conventions in
+# STYLE.md, so the answer is never a guess:
 #
 # - A paragraph is consecutive lines of a comment block or a docstring. A blank
 #   line, or a blank `#` line, ends it.
@@ -68,6 +69,12 @@ _DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
 # keyboard. An example that needs another character names it in words: "an
 # Eszett". Strings in code aren't prose, so aren't checked.
 _NOT_ASCII = re.compile(r"[^\x00-\x7f]")
+
+# Text holds no control characters but line ends, ASCII's or Unicode's: they're
+# invisible, or look like spaces, as a tab or a form feed does, and some rewrite
+# the terminal. A string that needs one writes it as an escape, such as `"\t"`.
+# A carriage return has become a newline by the time a file is checked.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
 
 # The whitespace around a line of prose, and between its words: ASCII's alone.
 # `str.strip` and `str.split` also take Unicode's, such as a no-break space,
@@ -151,6 +158,10 @@ _MESSAGE_DOUBLE_BACKTICKS = "put code in single backticks: `code`"
 _MESSAGE_NOT_ASCII = (
     "write prose in ASCII: three dots, straight quotes, and hyphens; name any "
     'other character in words, such as "an Eszett"'
+)
+_MESSAGE_CONTROL_CHARACTER = (
+    "replace each control character, such as a tab: indent with spaces, and "
+    'write one a string needs as an escape, such as "\\t"'
 )
 _MESSAGE_LIST_AFTER_TEXT = "leave a blank line before a list in a docstring"
 _MESSAGE_BYTE_ORDER_MARK = (
@@ -1037,6 +1048,11 @@ def _problems(
     if source.startswith(_BYTE_ORDER_MARK):
         found.append((1, _MESSAGE_BYTE_ORDER_MARK))
         source = source.removeprefix(_BYTE_ORDER_MARK)
+    # Every file's lines are checked for control characters, Python's too.
+    found += _each(
+        numbers=control_character_lines(source),
+        message=_MESSAGE_CONTROL_CHARACTER,
+    )
     # ruff checks the lines of Python files; every other file's are checked
     # here.
     if path.suffix == ".py":
@@ -1140,6 +1156,15 @@ def non_ascii_lines(source: str) -> list[int]:
         source: The text of a file that's prose throughout.
     """
     return _lines_matching(source=source, pattern=_NOT_ASCII)
+
+
+def control_character_lines(source: str) -> list[int]:
+    """Return the lines with control characters other than line ends.
+
+    Args:
+        source: The text of any file, each line ended by a newline.
+    """
+    return _lines_matching(source=source, pattern=_CONTROL_CHARACTER)
 
 
 def exception_comments(source: str) -> list[int]:

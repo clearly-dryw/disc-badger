@@ -792,6 +792,45 @@ def test_each_line_that_isnt_ascii_is_found() -> None:
 
 
 @pytest.mark.parametrize(
+    "character",
+    ["\x00", "\t", "\x0b", "\x0c", "\x1b", "\x1f", "\x7f", "\x85", "\x9b"],
+)
+def test_each_line_with_a_control_character_is_found(character: str) -> None:
+    source = f"fine\na{character}b\nfine\n"
+    assert check_text.control_character_lines(source) == [2]
+
+
+def test_printable_ascii_holds_no_control_character() -> None:
+    printable = "".join(map(chr, range(ord(" "), ord("~") + 1)))
+    assert check_text.control_character_lines(f"{printable}\n") == []
+
+
+def test_a_control_character_is_found_in_every_text_file(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # A string in code is checked too: one that needs a control character writes
+    # it as an escape. So is code that isn't valid Python. Line ends, carriage
+    # returns too, aren't reported.
+    texts = {
+        "notes.txt": "a\tb\n",
+        "notes.md": "a\tb\n",
+        "settings.toml": "# a\tb\n",
+        "code.py": 'x = "a\tb"\n',
+        "broken.py": "def f(:\tx = 1\n",
+        "fine.md": "fine\r\nfine\rfine\n",
+    }
+    for name, text in texts.items():
+        _ = (tmp_path / name).write_bytes(text.encode())
+    assert check_text.main([str(tmp_path)]) == ExitCode.PROBLEMS
+    out = capsys.readouterr().out
+    for name in ("notes.txt", "notes.md", "settings.toml", "code.py"):
+        assert f"{name}:1: replace each control character" in out
+    assert "broken.py:1: replace each control character" in out
+    assert "fine.md" not in out
+
+
+@pytest.mark.parametrize(
     ("separator", "found"),
     [
         ("\u2028", [1, 2]),
