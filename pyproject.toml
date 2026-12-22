@@ -53,6 +53,7 @@ include = [
 dev = [
     "editables==0.6",
     "hatchling==1.33.0",
+    "import-linter==2.17",
     "pyright[nodejs]==1.1.414",
     "pytest==9.2.0",
     "ruff==0.17.6",
