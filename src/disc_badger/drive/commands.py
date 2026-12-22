@@ -120,15 +120,15 @@ class Opcode:
         raise NotImplementedError
 
 
-class CommandNotAllowedError(Exception):
-    """A command that isn't on the allowlist; it is never sent."""
-
-
 ALLOWLIST: dict[int, type[Opcode]] = {}
 """Every opcode Disc Badger may send, and its family.
 
 Defining an `Opcode` subclass adds its family; don't add to it directly.
 """
+
+
+class CommandNotAllowedError(Exception):
+    """A command that isn't on the allowlist; it is never sent."""
 
 
 def check_allowed(command: DriveCommand) -> None:
@@ -163,6 +163,11 @@ def check_allowed(command: DriveCommand) -> None:
 ################################################################################
 # Command families, each followed by its commands
 ################################################################################
+
+
+# All of the standard INQUIRY data SPC-3 defines (table 81); what follows is
+# vendor specific.
+INQUIRY_SIZE_BYTES = 96
 
 
 # The CDB, from SPC-3 section 6.4.1, table 80::
@@ -220,10 +225,6 @@ class OpcodeInquiry(Opcode):
         """
         return int.from_bytes(cdb[3:5], byteorder="big")
 
-
-# All of the standard INQUIRY data SPC-3 defines (table 81); what follows is
-# vendor specific.
-INQUIRY_SIZE_BYTES = 96
 
 INQUIRY = DriveCommand(
     cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, INQUIRY_SIZE_BYTES, 0]),

@@ -723,6 +723,56 @@ class TransportWindowsC(Protocol):
         ...
 
 
+def check_optical_drive(
+    drive_name: str,
+    c_calls: TransportWindowsC,
+) -> None:
+    """Refuse a name that isn't normalized, or a letter that isn't optical.
+
+    Args:
+        drive_name: The drive's name, as `normalize_name` returns it.
+        c_calls: The calls into Windows.
+
+    Raises:
+        ValueError: If the name isn't normalized, a bug in the caller.
+        DriveConnectError: If the letter isn't an optical drive.
+    """
+    # The name goes into a device path, so accept only a normalized drive
+    # letter, which is all the drive layer passes.
+    if normalize_name(drive_name) != drive_name:
+        message = f"{drive_name!r} isn't a normalized drive name such as D:"
+        raise ValueError(message)
+    # Ask Windows what kind of drive the letter is, and refuse all but an
+    # optical drive, so a hard disk or USB stick never even gets a handle.
+    drive_type = c_calls.get_drive_type(root_path(drive_name))
+    if drive_type != DriveType.CDROM:
+        raise DriveConnectError(
+            drive_name=drive_name,
+            os_error=None,
+            report=drive_type_report(drive_type),
+            reason=drive_type_reason(drive_type),
+        )
+
+
+def make_refused_error(
+    drive_name: str,
+    c_calls: TransportWindowsC,
+) -> DriveConnectError:
+    """Return the error for a call about the drive that Windows refused.
+
+    Args:
+        drive_name: The drive's normalized name, such as `D:`.
+        c_calls: The calls into Windows, whose last error says why it refused.
+    """
+    os_error = c_calls.last_error()
+    return DriveConnectError(
+        drive_name=drive_name,
+        os_error=os_error,
+        report=os_error_report(os_error),
+        reason=connect_reason(os_error),
+    )
+
+
 class TransportWindows(Transport):
     """One optical drive connected for SCSI pass-through, e.g. `D:`.
 
@@ -819,56 +869,6 @@ class TransportWindows(Transport):
             data_buffer=data_buffer,
             os_error=os_error,
         )
-
-
-def check_optical_drive(
-    drive_name: str,
-    c_calls: TransportWindowsC,
-) -> None:
-    """Refuse a name that isn't normalized, or a letter that isn't optical.
-
-    Args:
-        drive_name: The drive's name, as `normalize_name` returns it.
-        c_calls: The calls into Windows.
-
-    Raises:
-        ValueError: If the name isn't normalized, a bug in the caller.
-        DriveConnectError: If the letter isn't an optical drive.
-    """
-    # The name goes into a device path, so accept only a normalized drive
-    # letter, which is all the drive layer passes.
-    if normalize_name(drive_name) != drive_name:
-        message = f"{drive_name!r} isn't a normalized drive name such as D:"
-        raise ValueError(message)
-    # Ask Windows what kind of drive the letter is, and refuse all but an
-    # optical drive, so a hard disk or USB stick never even gets a handle.
-    drive_type = c_calls.get_drive_type(root_path(drive_name))
-    if drive_type != DriveType.CDROM:
-        raise DriveConnectError(
-            drive_name=drive_name,
-            os_error=None,
-            report=drive_type_report(drive_type),
-            reason=drive_type_reason(drive_type),
-        )
-
-
-def make_refused_error(
-    drive_name: str,
-    c_calls: TransportWindowsC,
-) -> DriveConnectError:
-    """Return the error for a call about the drive that Windows refused.
-
-    Args:
-        drive_name: The drive's normalized name, such as `D:`.
-        c_calls: The calls into Windows, whose last error says why it refused.
-    """
-    os_error = c_calls.last_error()
-    return DriveConnectError(
-        drive_name=drive_name,
-        os_error=os_error,
-        report=os_error_report(os_error),
-        reason=connect_reason(os_error),
-    )
 
 
 ################################################################################

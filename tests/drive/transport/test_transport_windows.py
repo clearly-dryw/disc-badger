@@ -76,6 +76,14 @@ PASS_THROUGH_BUFFER_SIZE_BYTES = 312  # ScsiPassThroughBuffer
 # A drive type Microsoft's page doesn't list, as a later Windows might add.
 DRIVE_TYPE_NOT_LISTED = 7
 
+# Drives C: (a hard disk), E: and G: (optical), and H: (a USB stick).
+DRIVE_TYPES = {
+    "C:\\": DriveType.FIXED,
+    "E:\\": DriveType.CDROM,
+    "G:\\": DriveType.CDROM,
+    "H:\\": DriveType.REMOVABLE,
+}
+
 
 @pytest.mark.parametrize("name", ["D", "D:", "D:\\", "d:", "\\\\.\\D:", " D: "])
 def test_drive_names(name: str) -> None:
@@ -600,15 +608,6 @@ def test_disconnect_closes_the_handle_once() -> None:
         _ = transport.send(EJECT)
 
 
-# Drives C: (a hard disk), E: and G: (optical), and H: (a USB stick).
-DRIVE_TYPES = {
-    "C:\\": DriveType.FIXED,
-    "E:\\": DriveType.CDROM,
-    "G:\\": DriveType.CDROM,
-    "H:\\": DriveType.REMOVABLE,
-}
-
-
 def test_the_optical_drives_are_the_letters_windows_lists_as_optical() -> None:
     c_calls = TransportWindowsCFake(drive_types=DRIVE_TYPES)
     assert list_optical_drives(c_calls) == ["E:", "G:"]
@@ -640,6 +639,19 @@ def test_no_drives_are_listed_if_the_letters_in_use_are_unknown() -> None:
 # The layouts the 64-bit C headers give, padding included, written out.
 STORAGE_PROPERTY_QUERY_SIZE_BYTES = 12
 STORAGE_DEVICE_DESCRIPTOR_SIZE_BYTES = 40
+
+FAKE_DESCRIPTION = DriveDescription(
+    vendor="FAKE",
+    product="OPTICAL DRIVE",
+    revision="1.00",
+    connection="USB",
+)
+
+# Windows' answer is untrusted, like the drive's, so the parser must cope with
+# any bytes at all, raising only DriveDescriptionError. The answers are
+# pseudo-random, from SHAKE-256, so every run checks the same ones.
+DESCRIPTION_FUZZ_CASES = 3000
+DESCRIPTOR_FUZZ_MAX_SIZE_BYTES = 200
 
 
 def test_description_structure_layouts_match_windows() -> None:
@@ -683,14 +695,6 @@ def test_each_query_field_is_where_windows_reads_it(
     offset_bytes: int,
 ) -> None:
     assert getattr(StoragePropertyQuery, field).offset == offset_bytes
-
-
-FAKE_DESCRIPTION = DriveDescription(
-    vendor="FAKE",
-    product="OPTICAL DRIVE",
-    revision="1.00",
-    connection="USB",
-)
 
 
 def test_a_description_is_read() -> None:
@@ -772,13 +776,6 @@ def test_bus_type_reports(
 def test_every_listed_bus_type_has_a_meaning() -> None:
     for bus_type in BusType:
         assert "unrecognized" not in bus_type_report(bus_type)
-
-
-# Windows' answer is untrusted, like the drive's, so the parser must cope with
-# any bytes at all, raising only DriveDescriptionError. The answers are
-# pseudo-random, from SHAKE-256, so every run checks the same ones.
-DESCRIPTION_FUZZ_CASES = 3000
-DESCRIPTOR_FUZZ_MAX_SIZE_BYTES = 200
 
 
 def _fuzz_description(case: int) -> bytes:

@@ -9,6 +9,63 @@ from typing import Any, NoReturn, override
 
 from disc_badger.cli.exit_code import ExitCode
 
+# argparse's wording for the errors we reword. If a Python release changes it,
+# the original message is shown instead, and a test fails.
+_REQUIRED = "the following arguments are required: "
+_UNKNOWN_COMMAND = re.compile(r"^argument <command>: invalid choice: '([^']*)'")
+
+
+def _outdent_command(line: str) -> str:
+    """Move a command's name 2 columns left, keeping its help where it was.
+
+    Args:
+        line: One line of argparse's list of commands.
+
+    Returns:
+        The line with the command's name moved, or as it is if it has none.
+    """
+    if not line.startswith("    ") or line.startswith("     "):
+        return line  # a wrapped help line, already at the help column
+    name, gap, rest = line[4:].partition("  ")
+    if not gap:
+        return "  " + line[4:]  # the help starts on the next line
+    help_text = rest.lstrip(" ")
+    spaces = len(gap) + len(rest) - len(help_text) + 2
+    return f"  {name}{' ' * spaces}{help_text}"
+
+
+def _make_placeholder(name: str) -> str:
+    """Turn `drive` into `<drive>`; leave options and placeholders.
+
+    Args:
+        name: An argument's name, as argparse's error message gives it.
+
+    Returns:
+        The placeholder, or `name` as it is for an option or a placeholder.
+    """
+    if name.startswith(("-", "<")):
+        return name
+    return f"<{name}>"
+
+
+def _reword_error(message: str) -> str:
+    """Reword argparse's error message where we know a better form.
+
+    Args:
+        message: The error message argparse gives.
+
+    Returns:
+        The message, ending in a full stop.
+    """
+    if message.startswith(_REQUIRED):
+        names = message.removeprefix(_REQUIRED).split(", ")
+        message = "missing " + ", ".join(
+            _make_placeholder(name) for name in names
+        )
+    elif match := _UNKNOWN_COMMAND.match(message):
+        message = f"{match.group(1)} isn't a command"
+    return message if message.endswith(".") else message + "."
+
 
 class HelpFormatter(argparse.HelpFormatter):
     """argparse's layout, with Disc Badger's conventions.
@@ -95,25 +152,6 @@ class HelpFormatter(argparse.HelpFormatter):
         return self._get_default_metavar_for_positional(action)
 
 
-def _outdent_command(line: str) -> str:
-    """Move a command's name 2 columns left, keeping its help where it was.
-
-    Args:
-        line: One line of argparse's list of commands.
-
-    Returns:
-        The line with the command's name moved, or as it is if it has none.
-    """
-    if not line.startswith("    ") or line.startswith("     "):
-        return line  # a wrapped help line, already at the help column
-    name, gap, rest = line[4:].partition("  ")
-    if not gap:
-        return "  " + line[4:]  # the help starts on the next line
-    help_text = rest.lstrip(" ")
-    spaces = len(gap) + len(rest) - len(help_text) + 2
-    return f"  {name}{' ' * spaces}{help_text}"
-
-
 class ArgumentParser(argparse.ArgumentParser):
     """argparse's parser, with usage errors in Disc Badger's style.
 
@@ -140,42 +178,3 @@ class ArgumentParser(argparse.ArgumentParser):
         _ = sys.stderr.write(self.format_usage())
         _ = sys.stderr.write(f'Run "{self.prog} --help" for details.\n')
         sys.exit(ExitCode.USAGE)
-
-
-# argparse's wording for the errors we reword. If a Python release changes it,
-# the original message is shown instead, and a test fails.
-_REQUIRED = "the following arguments are required: "
-_UNKNOWN_COMMAND = re.compile(r"^argument <command>: invalid choice: '([^']*)'")
-
-
-def _reword_error(message: str) -> str:
-    """Reword argparse's error message where we know a better form.
-
-    Args:
-        message: The error message argparse gives.
-
-    Returns:
-        The message, ending in a full stop.
-    """
-    if message.startswith(_REQUIRED):
-        names = message.removeprefix(_REQUIRED).split(", ")
-        message = "missing " + ", ".join(
-            _make_placeholder(name) for name in names
-        )
-    elif match := _UNKNOWN_COMMAND.match(message):
-        message = f"{match.group(1)} isn't a command"
-    return message if message.endswith(".") else message + "."
-
-
-def _make_placeholder(name: str) -> str:
-    """Turn `drive` into `<drive>`; leave options and placeholders.
-
-    Args:
-        name: An argument's name, as argparse's error message gives it.
-
-    Returns:
-        The placeholder, or `name` as it is for an option or a placeholder.
-    """
-    if name.startswith(("-", "<")):
-        return name
-    return f"<{name}>"

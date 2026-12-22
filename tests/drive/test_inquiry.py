@@ -22,6 +22,19 @@ PADDED = INQUIRY_DATA_OPTICAL_DRIVE.ljust(INQUIRY_SIZE_BYTES, b"\0")
 DEVICE_TYPE_NOT_LISTED = 0x13
 QUALIFIER_NOT_LISTED = 0b010
 
+# INQUIRY data comes from the device, so the parser must cope with any bytes at
+# all, raising only InquiryDataError. The answers are pseudo-random, from
+# SHAKE-256: every run checks the same ones, so a failure can be reproduced.
+FUZZ_CASES = 3000
+MAX_FUZZ_SIZE_BYTES = 300  # more than the 255 Disc Badger can ask for
+QUALIFIER_COUNT = 8  # three bits
+DEVICE_TYPE_COUNT = 32  # five bits
+# SPC-3's layout, written out rather than read from the module, so a wrong value
+# can't pass unnoticed: at least 36 bytes, and byte 4 giving how many follow it.
+MIN_SIZE_BYTES = 36
+LENGTH_BYTE = 4
+HEADER_SIZE_BYTES = 5
+
 
 def _with_first_byte(first_byte: int) -> InquiryData:
     """Return the optical drive's INQUIRY data with another byte 0.
@@ -185,20 +198,6 @@ def test_each_qualifier_report(
     assert inquiry.peripheral_qualifier_report() == (
         f"SCSI peripheral qualifier {report}"
     )
-
-
-# INQUIRY data comes from the device, so the parser must cope with any bytes at
-# all, raising only InquiryDataError. The answers are pseudo-random, from
-# SHAKE-256: every run checks the same ones, so a failure can be reproduced.
-FUZZ_CASES = 3000
-MAX_FUZZ_SIZE_BYTES = 300  # more than the 255 Disc Badger can ask for
-QUALIFIER_COUNT = 8  # three bits
-DEVICE_TYPE_COUNT = 32  # five bits
-# SPC-3's layout, written out rather than read from the module, so a wrong value
-# can't pass unnoticed: at least 36 bytes, and byte 4 giving how many follow it.
-MIN_SIZE_BYTES = 36
-LENGTH_BYTE = 4
-HEADER_SIZE_BYTES = 5
 
 
 def _fuzz_answer(case: int) -> bytes:

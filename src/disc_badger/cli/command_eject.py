@@ -42,6 +42,33 @@ _CONNECT_FAILURE_SENTENCES: dict[DriveConnectReason, str] = {
 }
 
 
+def _didnt_eject(reason: str) -> str:
+    """Return a failure message: what went wrong, then what to do instead.
+
+    Args:
+        reason: What went wrong.
+    """
+    return f"The drive didn't eject ({reason}). Press its eject button."
+
+
+def _connect_failure(error: DriveConnectError) -> str:
+    """Return the message for a drive Disc Badger couldn't connect to.
+
+    Args:
+        error: What connecting to the drive raised.
+    """
+    name = error.drive_name
+    # When the sentence itself gives the reason, only what was reported follows
+    # it.
+    sentence = _CONNECT_FAILURE_SENTENCES.get(error.reason)
+    if sentence is not None:
+        return sentence.format(name=name, report=error.report)
+    return (
+        f"Couldn't connect to {name} ({error.failure_reason()}). Press its "
+        "eject button."
+    )
+
+
 class CommandEject(Command):
     """Eject a drive, even when another program left its tray locked."""
 
@@ -121,30 +148,3 @@ class CommandEject(Command):
             return ExitCode.SOURCE_UNAVAILABLE
         print(f"Ejected {drive_name}.")
         return ExitCode.OK
-
-
-def _didnt_eject(reason: str) -> str:
-    """Return a failure message: what went wrong, then what to do instead.
-
-    Args:
-        reason: What went wrong.
-    """
-    return f"The drive didn't eject ({reason}). Press its eject button."
-
-
-def _connect_failure(error: DriveConnectError) -> str:
-    """Return the message for a drive Disc Badger couldn't connect to.
-
-    Args:
-        error: What connecting to the drive raised.
-    """
-    name = error.drive_name
-    # When the sentence itself gives the reason, only what was reported follows
-    # it.
-    sentence = _CONNECT_FAILURE_SENTENCES.get(error.reason)
-    if sentence is not None:
-        return sentence.format(name=name, report=error.report)
-    return (
-        f"Couldn't connect to {name} ({error.failure_reason()}). Press its "
-        "eject button."
-    )

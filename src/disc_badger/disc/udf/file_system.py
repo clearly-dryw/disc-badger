@@ -115,6 +115,30 @@ _ROOT_DIRECTORY_ICB_BYTES = slice(400, 416)
 _FILE_SET_MAX_BLOCKS = 16
 
 
+def _parse_expected_tag(
+    descriptor_bytes: bytes,
+    address: UdfBlockAddress,
+    identifiers: tuple[TagIdentifier, ...],
+) -> Tag | None:
+    """Return the tag of the descriptor at `address`, if it's one expected.
+
+    Args:
+        descriptor_bytes: The descriptor.
+        address: Where the descriptor is, which its tag must give.
+        identifiers: The descriptors expected.
+
+    Returns:
+        The tag, or None if it isn't valid or names a descriptor not expected.
+    """
+    tag = parse_tag(
+        descriptor_bytes=descriptor_bytes,
+        tag_location=address.block,
+    )
+    if tag is None or tag.identifier not in identifiers:
+        return None
+    return tag
+
+
 @dataclass(frozen=True)
 class _MetadataFile:
     """Where the blocks of the metadata file, or of its mirror, are.
@@ -1141,27 +1165,3 @@ class UdfFileSystem:
             path=path,
             partitions=self.volume.partitions,
         )
-
-
-def _parse_expected_tag(
-    descriptor_bytes: bytes,
-    address: UdfBlockAddress,
-    identifiers: tuple[TagIdentifier, ...],
-) -> Tag | None:
-    """Return the tag of the descriptor at `address`, if it's one expected.
-
-    Args:
-        descriptor_bytes: The descriptor.
-        address: Where the descriptor is, which its tag must give.
-        identifiers: The descriptors expected.
-
-    Returns:
-        The tag, or None if it isn't valid or names a descriptor not expected.
-    """
-    tag = parse_tag(
-        descriptor_bytes=descriptor_bytes,
-        tag_location=address.block,
-    )
-    if tag is None or tag.identifier not in identifiers:
-        return None
-    return tag

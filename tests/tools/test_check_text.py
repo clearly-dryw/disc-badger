@@ -9,6 +9,8 @@ from tools import check_text
 # What the Args check reports, restated to catch a wrong one.
 NO_ARGS = "list every argument in an Args section"
 
+PINNED_ACTION = "      - uses: actions/setup-python@" + "0" * 40 + " # v7.1.0"
+
 
 def make_words(length: int) -> str:
     """Return words separated by spaces, `length` characters long.
@@ -772,9 +774,6 @@ def test_config_comments_at_the_end_of_a_line_are_left_alone() -> None:
         check_text.find_early_breaks(check_text.extract_config_regions(source))
         == []
     )
-
-
-PINNED_ACTION = "      - uses: actions/setup-python@" + "0" * 40 + " # v7.1.0"
 
 
 @pytest.mark.parametrize(

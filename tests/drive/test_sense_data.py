@@ -28,6 +28,17 @@ TRAY_LOCKED = SenseCode(sense_key=0x5, asc=0x53, ascq=0x02)
 # A sense key T10's list doesn't have: Ch, now obsolete.
 SENSE_KEY_NOT_LISTED = 0xC
 
+# Sense data comes from the drive, so the parser must cope with any bytes at
+# all. The buffers are pseudo-random, from SHAKE-256: every run checks the same
+# ones, so a failure can be reproduced.
+FUZZ_CASES = 3000
+MAX_FUZZ_SIZE_BYTES = 300  # more than the 252 a transport ever passes
+SENSE_KEY_COUNT = 16  # the sense key is four bits
+# Each case starts with one of these response codes, or a random byte (None), so
+# every format is reached often: the standard ones, 7Fh (vendor specific), and
+# F0h and F2h, which set the VALID bit.
+FUZZ_RESPONSE_CODES = (*ResponseCode, 0x7F, 0xF0, 0xF2, None)
+
 
 def _pad_sense_data(sense_sent: bytes) -> bytes:
     """Return sense data as a transport reads it: at the start of a buffer.
@@ -207,18 +218,6 @@ def test_sense_data_without_a_sense_key_has_no_meaning() -> None:
     sense_data = SenseData.parse(_pad_sense_data(b"\x7f\x01\x02"))
     assert sense_data is not None
     assert sense_data.sense_key_meaning() is None
-
-
-# Sense data comes from the drive, so the parser must cope with any bytes at
-# all. The buffers are pseudo-random, from SHAKE-256: every run checks the same
-# ones, so a failure can be reproduced.
-FUZZ_CASES = 3000
-MAX_FUZZ_SIZE_BYTES = 300  # more than the 252 a transport ever passes
-SENSE_KEY_COUNT = 16  # the sense key is four bits
-# Each case starts with one of these response codes, or a random byte (None), so
-# every format is reached often: the standard ones, 7Fh (vendor specific), and
-# F0h and F2h, which set the VALID bit.
-FUZZ_RESPONSE_CODES = (*ResponseCode, 0x7F, 0xF0, 0xF2, None)
 
 
 def _fuzz_buffer(case: int) -> bytes:

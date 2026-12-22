@@ -192,6 +192,21 @@ _UTF_16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 
 @dataclass(frozen=True)
+class _Section:
+    """One section of a docstring, such as its Args.
+
+    Attributes:
+        heading: Its heading, without the colon.
+        index: Its heading's line in the docstring, from 0.
+        lines: The lines indented under its heading, but blank ones.
+    """
+
+    heading: str
+    index: int
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Line:
     """One physical line holding prose.
 
@@ -209,21 +224,6 @@ class Line:
     column: int
     text: str
     in_docstring: bool = False
-
-
-@dataclass(frozen=True)
-class _Section:
-    """One section of a docstring, such as its Args.
-
-    Attributes:
-        heading: Its heading, without the colon.
-        index: Its heading's line in the docstring, from 0.
-        lines: The lines indented under its heading, but blank ones.
-    """
-
-    heading: str
-    index: int
-    lines: tuple[str, ...]
 
 
 def _split_lines(text: str) -> list[str]:
@@ -959,121 +959,6 @@ def _is_ascii_throughout(path: pathlib.Path) -> bool:
     return path.suffix in MARKDOWN_SUFFIXES or _is_config(path)
 
 
-def _find_prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
-    """Return the problems any file's prose can have.
-
-    Args:
-        regions: The file's prose, as regions of lines.
-
-    Returns:
-        Each problem's line number and message.
-    """
-    return [
-        *_pair_with_message(
-            numbers=find_early_breaks(regions),
-            message=_MESSAGE_EARLY_BREAK,
-        ),
-        *_pair_with_message(
-            numbers=find_other_bullets(regions),
-            message=_MESSAGE_OTHER_BULLET,
-        ),
-        *_pair_with_message(
-            numbers=find_double_backticks(regions),
-            message=_MESSAGE_DOUBLE_BACKTICKS,
-        ),
-    ]
-
-
-def _find_python_problems(source: str) -> list[tuple[int, str]]:
-    """Return the problems a Python file's text can have.
-
-    Code that isn't valid Python is one problem, where it goes wrong.
-
-    Args:
-        source: The file's text.
-
-    Returns:
-        Each problem's line number and message.
-    """
-    # Python's own tools read the file, so code they can't read is reported
-    # where it goes wrong, and the other files are still checked. ruff and
-    # pyright report it in more detail.
-    try:
-        regions = extract_python_regions(source)
-        return [
-            *_find_prose_problems(regions),
-            *_pair_with_message(
-                numbers=find_non_ascii_prose(regions),
-                message=_MESSAGE_NOT_ASCII,
-            ),
-            *_pair_with_message(
-                numbers=find_lists_after_text(source),
-                message=_MESSAGE_LIST_AFTER_TEXT,
-            ),
-            *_pair_with_message(
-                numbers=find_exception_comments(source),
-                message=_MESSAGE_EXCEPTION_COMMENT,
-            ),
-            *find_args_problems(source),
-            *_pair_with_message(
-                numbers=find_missing_returns(source),
-                message=_MESSAGE_NO_RETURNS,
-            ),
-            *find_attribute_problems(source),
-            *_pair_with_message(
-                numbers=find_long_returns(source),
-                message=_MESSAGE_LONG_RETURNS,
-            ),
-            *_pair_with_message(
-                numbers=find_attribute_docstrings(source),
-                message=_MESSAGE_ATTRIBUTE_DOCSTRING,
-            ),
-        ]
-    except SyntaxError as error:
-        return [(error.lineno or 1, f"this isn't valid Python: {error.msg}")]
-    except tokenize.TokenError as error:
-        reason, (number, _) = error.args
-        return [(number, f"this isn't valid Python: {reason}")]
-
-
-def _find_problems(
-    path: pathlib.Path,
-    source: str,
-) -> list[tuple[int, str]]:
-    """Return each problem in a file's text: its line number and message.
-
-    Args:
-        path: The file's path, which says what kind of file it is.
-        source: The file's text.
-    """
-    found: list[tuple[int, str]] = []
-    if source.startswith(_BYTE_ORDER_MARK):
-        found.append((1, _MESSAGE_BYTE_ORDER_MARK))
-        source = source.removeprefix(_BYTE_ORDER_MARK)
-    # Every file's lines are checked for control characters, Python's too.
-    found += _pair_with_message(
-        numbers=find_control_character_lines(source),
-        message=_MESSAGE_CONTROL_CHARACTER,
-    )
-    # ruff checks the lines of Python files; every other file's are checked
-    # here.
-    if path.suffix == ".py":
-        found += _find_python_problems(source)
-    else:
-        found += _pair_with_message(
-            numbers=find_long_lines(source),
-            message=_MESSAGE_LONG_LINE,
-        )
-        if _is_config(path):
-            found += _find_prose_problems(extract_config_regions(source))
-        if _is_ascii_throughout(path):
-            found += _pair_with_message(
-                numbers=find_non_ascii_lines(source),
-                message=_MESSAGE_NOT_ASCII,
-            )
-    return sorted(found)
-
-
 def extract_python_regions(source: str) -> list[list[Line]]:
     """Return a Python file's prose: its comments, then its docstrings.
 
@@ -1403,6 +1288,121 @@ def find_long_lines(source: str) -> list[int]:
         for number, line in enumerate(_split_lines(source), start=1)
         if _could_wrap(line.rstrip())
     ]
+
+
+def _find_prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
+    """Return the problems any file's prose can have.
+
+    Args:
+        regions: The file's prose, as regions of lines.
+
+    Returns:
+        Each problem's line number and message.
+    """
+    return [
+        *_pair_with_message(
+            numbers=find_early_breaks(regions),
+            message=_MESSAGE_EARLY_BREAK,
+        ),
+        *_pair_with_message(
+            numbers=find_other_bullets(regions),
+            message=_MESSAGE_OTHER_BULLET,
+        ),
+        *_pair_with_message(
+            numbers=find_double_backticks(regions),
+            message=_MESSAGE_DOUBLE_BACKTICKS,
+        ),
+    ]
+
+
+def _find_python_problems(source: str) -> list[tuple[int, str]]:
+    """Return the problems a Python file's text can have.
+
+    Code that isn't valid Python is one problem, where it goes wrong.
+
+    Args:
+        source: The file's text.
+
+    Returns:
+        Each problem's line number and message.
+    """
+    # Python's own tools read the file, so code they can't read is reported
+    # where it goes wrong, and the other files are still checked. ruff and
+    # pyright report it in more detail.
+    try:
+        regions = extract_python_regions(source)
+        return [
+            *_find_prose_problems(regions),
+            *_pair_with_message(
+                numbers=find_non_ascii_prose(regions),
+                message=_MESSAGE_NOT_ASCII,
+            ),
+            *_pair_with_message(
+                numbers=find_lists_after_text(source),
+                message=_MESSAGE_LIST_AFTER_TEXT,
+            ),
+            *_pair_with_message(
+                numbers=find_exception_comments(source),
+                message=_MESSAGE_EXCEPTION_COMMENT,
+            ),
+            *find_args_problems(source),
+            *_pair_with_message(
+                numbers=find_missing_returns(source),
+                message=_MESSAGE_NO_RETURNS,
+            ),
+            *find_attribute_problems(source),
+            *_pair_with_message(
+                numbers=find_long_returns(source),
+                message=_MESSAGE_LONG_RETURNS,
+            ),
+            *_pair_with_message(
+                numbers=find_attribute_docstrings(source),
+                message=_MESSAGE_ATTRIBUTE_DOCSTRING,
+            ),
+        ]
+    except SyntaxError as error:
+        return [(error.lineno or 1, f"this isn't valid Python: {error.msg}")]
+    except tokenize.TokenError as error:
+        reason, (number, _) = error.args
+        return [(number, f"this isn't valid Python: {reason}")]
+
+
+def _find_problems(
+    path: pathlib.Path,
+    source: str,
+) -> list[tuple[int, str]]:
+    """Return each problem in a file's text: its line number and message.
+
+    Args:
+        path: The file's path, which says what kind of file it is.
+        source: The file's text.
+    """
+    found: list[tuple[int, str]] = []
+    if source.startswith(_BYTE_ORDER_MARK):
+        found.append((1, _MESSAGE_BYTE_ORDER_MARK))
+        source = source.removeprefix(_BYTE_ORDER_MARK)
+    # Every file's lines are checked for control characters, Python's too.
+    found += _pair_with_message(
+        numbers=find_control_character_lines(source),
+        message=_MESSAGE_CONTROL_CHARACTER,
+    )
+    # ruff checks the lines of Python files; every other file's are checked
+    # here.
+    if path.suffix == ".py":
+        found += _find_python_problems(source)
+    else:
+        found += _pair_with_message(
+            numbers=find_long_lines(source),
+            message=_MESSAGE_LONG_LINE,
+        )
+        if _is_config(path):
+            found += _find_prose_problems(extract_config_regions(source))
+        if _is_ascii_throughout(path):
+            found += _pair_with_message(
+                numbers=find_non_ascii_lines(source),
+                message=_MESSAGE_NOT_ASCII,
+            )
+    return sorted(found)
 
 
 def main(argv: list[str]) -> ExitCode:

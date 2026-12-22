@@ -861,6 +861,10 @@ METADATA_LBAS = list_metadata_block_lbas(METADATA_FILE_EXTENTS)
 MIRROR_LBAS = list_metadata_block_lbas(MIRROR_FILE_EXTENTS)
 ROOT_ADDRESS = UdfBlockAddress(partition=METADATA_PARTITION, block=ROOT_BLOCK)
 
+# Metadata blocks the metadata file holds, but nothing else uses.
+ENTRY_METADATA_BLOCK = 2
+AED_METADATA_BLOCK = 3
+
 
 def test_file_system_reads_the_file_set_in_the_metadata_partition() -> None:
     source = make_sector_source(make_metadata_udf_sectors())
@@ -1053,11 +1057,6 @@ def test_metadata_raises_a_kept_error_afresh_each_time() -> None:
         frames = traceback.extract_tb(error_info.value.__traceback__)
         frame_counts.append(len(frames))
     assert frame_counts[0] == frame_counts[1]
-
-
-# Metadata blocks the metadata file holds, but nothing else uses.
-ENTRY_METADATA_BLOCK = 2
-AED_METADATA_BLOCK = 3
 
 
 def make_metadata_aed() -> bytes:
@@ -1567,6 +1566,34 @@ def test_metadata_refuses_metadata_files_it_cant_use(
 ################################################################################
 
 
+BAD_CRC_MESSAGE = (
+    "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 2) has a bad "
+    "CRC; used anyway"
+)
+
+# The directory's data in the metadata partition starts at this block.
+DIRECTORY_METADATA_BLOCK = 2
+
+# The first FID ends 20 bytes before the first block does, so the second runs
+# into the next block.
+FIRST_OF_TWO_BLOCKS = make_fid(
+    name="A",
+    block=11,
+    implementation_use=bytes(1988),
+)
+SECOND_OF_TWO_BLOCKS = make_fid(name="B", block=12)
+
+# A FID whose tag isn't valid, and whose Implementation Use length says it takes
+# 56 bytes, though it holds the 40 a FID of a one-letter name takes.
+INVALID_FID = with_bad_checksum(
+    with_bytes(
+        sector=make_fid(name="B", block=12),
+        offset=36,
+        data=b"\x10\x00",
+    ),
+)
+
+
 def read_entry_directory(source: SectorSourceFake) -> UdfDirectory:
     """Return the directory whose File Entry is at ENTRY_BLOCK of `source`.
 
@@ -1662,12 +1689,6 @@ def test_read_directory_raises_unread_for_unread_data() -> None:
     assert error_info.value.lba == lba
 
 
-BAD_CRC_MESSAGE = (
-    "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 2) has a bad "
-    "CRC; used anyway"
-)
-
-
 def test_read_directory_uses_a_fid_with_a_bad_crc(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1695,10 +1716,6 @@ def test_read_directory_uses_a_fid_with_a_bad_crc(
     )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert source.reads.count((PARTITION_FIRST_LBA + DATA_BLOCK, 1)) == 1
-
-
-# The directory's data in the metadata partition starts at this block.
-DIRECTORY_METADATA_BLOCK = 2
 
 
 def make_metadata_directory_sectors(
@@ -1763,16 +1780,6 @@ def test_read_directory_reads_the_mirror_for_fids_with_a_bad_crc(
     assert not caplog.messages
     for lbas in (METADATA_LBAS, MIRROR_LBAS):
         assert source.reads.count((lbas[DIRECTORY_METADATA_BLOCK], 1)) == 1
-
-
-# The first FID ends 20 bytes before the first block does, so the second runs
-# into the next block.
-FIRST_OF_TWO_BLOCKS = make_fid(
-    name="A",
-    block=11,
-    implementation_use=bytes(1988),
-)
-SECOND_OF_TWO_BLOCKS = make_fid(name="B", block=12)
 
 
 def test_read_directory_reads_the_mirror_for_a_fid_in_two_blocks(
@@ -2087,17 +2094,6 @@ def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
     )
     assert caplog.messages == [BAD_CRC_MESSAGE]
     assert (MIRROR_FILE_LBA, 1) not in source.reads
-
-
-# A FID whose tag isn't valid, and whose Implementation Use length says it takes
-# 56 bytes, though it holds the 40 a FID of a one-letter name takes.
-INVALID_FID = with_bad_checksum(
-    with_bytes(
-        sector=make_fid(name="B", block=12),
-        offset=36,
-        data=b"\x10\x00",
-    ),
-)
 
 
 def test_read_directory_reads_the_mirror_for_a_fid_that_isnt_valid(

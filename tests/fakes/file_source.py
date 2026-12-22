@@ -9,6 +9,16 @@ from disc_badger.disc.file_source import READ_FILE_MAX_SIZE_BYTES, FileSource
 from disc_badger.disc.paths import split_path
 
 
+def _fold_path(path: str) -> tuple[str, ...]:
+    """Return the names in `path`, case folded.
+
+    Args:
+        path: A path from the root directory. It may not hold the names `.` or
+            `..`.
+    """
+    return tuple(name.casefold() for name in split_path(path))
+
+
 class FileSourceFake(FileSource):
     """Synthetic files in memory, in directories their paths make."""
 
@@ -77,13 +87,3 @@ class FileSourceFake(FileSource):
             )
             raise DiscFormatError(message)
         return data
-
-
-def _fold_path(path: str) -> tuple[str, ...]:
-    """Return the names in `path`, case folded.
-
-    Args:
-        path: A path from the root directory. It may not hold the names `.` or
-            `..`.
-    """
-    return tuple(name.casefold() for name in split_path(path))

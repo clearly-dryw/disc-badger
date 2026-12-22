@@ -266,6 +266,43 @@ def parse_fid(
     )
 
 
+def parse_fid_list(
+    directory_data: bytes,
+    offset: int,
+    preceding_fid_count: int,
+) -> FidList:
+    """Return the list of a directory's FIDs from `offset`, and what ended it.
+
+    The list ends early at a FID that isn't valid, or at the limit.
+
+    Args:
+        directory_data: The directory's data.
+        offset: Where the list starts in the data, in bytes.
+        preceding_fid_count: How many FIDs come before `offset`, which count
+            toward the limit on FIDs.
+    """
+    # Parse each FID in turn, while one could fit. Each takes at least
+    # `FID_FIXED_SIZE_BYTES`, so the loop ends.
+    fids: list[FidFields] = []
+    while len(directory_data) - offset >= FID_FIXED_SIZE_BYTES:
+        # If the directory holds too many FIDs, ignore the rest.
+        if preceding_fid_count + len(fids) >= _DIRECTORY_MAX_FIDS:
+            return FidList(fids=tuple(fids), end=FidListTooLong())
+
+        # Parse the next FID. If it isn't valid, those after it can't be found.
+        try:
+            fields = parse_fid(directory_data=directory_data, offset=offset)
+        except DiscFormatError as error:
+            return FidList(
+                fids=tuple(fids),
+                end=FidListInvalid(reason=str(error)),
+            )
+        fids.append(fields)
+        offset += fields.size_bytes
+
+    return FidList(fids=tuple(fids), end=None)
+
+
 def parse_directory_entry(
     fields: FidFields,
     partitions: tuple[UdfPartition, ...],
@@ -311,43 +348,6 @@ def parse_directory_entry(
             partitions=partitions,
         ).address,
     )
-
-
-def parse_fid_list(
-    directory_data: bytes,
-    offset: int,
-    preceding_fid_count: int,
-) -> FidList:
-    """Return the list of a directory's FIDs from `offset`, and what ended it.
-
-    The list ends early at a FID that isn't valid, or at the limit.
-
-    Args:
-        directory_data: The directory's data.
-        offset: Where the list starts in the data, in bytes.
-        preceding_fid_count: How many FIDs come before `offset`, which count
-            toward the limit on FIDs.
-    """
-    # Parse each FID in turn, while one could fit. Each takes at least
-    # `FID_FIXED_SIZE_BYTES`, so the loop ends.
-    fids: list[FidFields] = []
-    while len(directory_data) - offset >= FID_FIXED_SIZE_BYTES:
-        # If the directory holds too many FIDs, ignore the rest.
-        if preceding_fid_count + len(fids) >= _DIRECTORY_MAX_FIDS:
-            return FidList(fids=tuple(fids), end=FidListTooLong())
-
-        # Parse the next FID. If it isn't valid, those after it can't be found.
-        try:
-            fields = parse_fid(directory_data=directory_data, offset=offset)
-        except DiscFormatError as error:
-            return FidList(
-                fids=tuple(fids),
-                end=FidListInvalid(reason=str(error)),
-            )
-        fids.append(fields)
-        offset += fields.size_bytes
-
-    return FidList(fids=tuple(fids), end=None)
 
 
 def parse_directory(

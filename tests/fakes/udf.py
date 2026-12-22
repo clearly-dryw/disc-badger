@@ -127,98 +127,6 @@ def _pack_u32(value: int) -> bytes:
     return value.to_bytes(length=4, byteorder="little")
 
 
-def _add_directory(
-    sectors: dict[int, bytes],
-    files: FileSource,
-    path: str,
-    parent_block: int,
-    first_free_block: int,
-) -> int:
-    """Add the directory at `path` in `files` to `sectors`.
-
-    Args:
-        sectors: The volume's sectors, by address, which the directory is added
-            to.
-        files: The files to take the directory from.
-        path: The directory's path in `files`.
-        parent_block: The block holding its parent directory's File Entry.
-        first_free_block: The block its File Entry takes. Its files' File
-            Entries and data take the blocks after it.
-
-    Returns:
-        The first block still free after the directory and its files.
-    """
-    block = first_free_block
-
-    # Start with the FID of the parent directory: every directory has exactly
-    # one (ECMA-167 part 4 section 8.6), first (UDF 2.60 section 2.3.4). A
-    # directory's FIDs are in its File Entry, so their tags give its block.
-    fids = make_file_identifier_descriptor(
-        file_identifier=b"",
-        icb=make_long_ad(block=parent_block, size_bytes=SECTOR_SIZE_BYTES),
-        characteristics=DIRECTORY_CHARACTERISTIC | PARENT_CHARACTERISTIC,
-        tag_location=block,
-    )
-
-    # Add each file, and the FID naming it, with its File Entry in the next free
-    # block.
-    free_block = block + 1
-    for name in files.list_directory(path):
-        child_path = path.rstrip("/") + "/" + name
-        child_block = free_block
-        is_directory = files.is_directory(child_path)
-        fids += make_file_identifier_descriptor(
-            file_identifier=encode_compressed_unicode(name),
-            icb=make_long_ad(block=child_block, size_bytes=SECTOR_SIZE_BYTES),
-            characteristics=DIRECTORY_CHARACTERISTIC if is_directory else 0,
-            tag_location=block,
-        )
-        if is_directory:
-            free_block = _add_directory(
-                sectors=sectors,
-                files=files,
-                path=child_path,
-                parent_block=block,
-                first_free_block=child_block,
-            )
-            continue
-
-        # A file's data is in one extent, in the blocks after its File Entry.
-        data = files.read_file(child_path)
-        block_count = math.ceil(len(data) / SECTOR_SIZE_BYTES)
-        data_block = child_block + 1
-        sectors[PARTITION_FIRST_LBA + child_block] = make_file_entry(
-            block=child_block,
-            allocation_descriptors=(
-                make_short_ad(block=data_block, size_bytes=len(data))
-                if data
-                else b""
-            ),
-            size_bytes=len(data),
-            file_type=PLAIN_FILE_TYPE,
-        )
-        for index in range(block_count):
-            start = index * SECTOR_SIZE_BYTES
-            sectors[PARTITION_FIRST_LBA + data_block + index] = data[
-                start : start + SECTOR_SIZE_BYTES
-            ]
-        free_block = data_block + block_count
-
-    # Add the directory's File Entry, holding its FIDs, which must fit in its
-    # block.
-    directory_file_entry = make_file_entry(
-        block=block,
-        allocation_descriptors=fids,
-        size_bytes=len(fids),
-        allocation_type=3,
-    )
-    assert len(directory_file_entry) <= SECTOR_SIZE_BYTES, (
-        f"the directory {path!a} has too many files for its File Entry"
-    )
-    sectors[PARTITION_FIRST_LBA + block] = directory_file_entry
-    return free_block
-
-
 def encode_compressed_unicode(
     text: str,
     compression_id: int = COMPRESSION_ID_8_BITS,
@@ -890,6 +798,98 @@ def make_udf_sectors(
     )
     sectors[PARTITION_FIRST_LBA + ROOT_BLOCK] = make_file_entry(ROOT_BLOCK)
     return sectors
+
+
+def _add_directory(
+    sectors: dict[int, bytes],
+    files: FileSource,
+    path: str,
+    parent_block: int,
+    first_free_block: int,
+) -> int:
+    """Add the directory at `path` in `files` to `sectors`.
+
+    Args:
+        sectors: The volume's sectors, by address, which the directory is added
+            to.
+        files: The files to take the directory from.
+        path: The directory's path in `files`.
+        parent_block: The block holding its parent directory's File Entry.
+        first_free_block: The block its File Entry takes. Its files' File
+            Entries and data take the blocks after it.
+
+    Returns:
+        The first block still free after the directory and its files.
+    """
+    block = first_free_block
+
+    # Start with the FID of the parent directory: every directory has exactly
+    # one (ECMA-167 part 4 section 8.6), first (UDF 2.60 section 2.3.4). A
+    # directory's FIDs are in its File Entry, so their tags give its block.
+    fids = make_file_identifier_descriptor(
+        file_identifier=b"",
+        icb=make_long_ad(block=parent_block, size_bytes=SECTOR_SIZE_BYTES),
+        characteristics=DIRECTORY_CHARACTERISTIC | PARENT_CHARACTERISTIC,
+        tag_location=block,
+    )
+
+    # Add each file, and the FID naming it, with its File Entry in the next free
+    # block.
+    free_block = block + 1
+    for name in files.list_directory(path):
+        child_path = path.rstrip("/") + "/" + name
+        child_block = free_block
+        is_directory = files.is_directory(child_path)
+        fids += make_file_identifier_descriptor(
+            file_identifier=encode_compressed_unicode(name),
+            icb=make_long_ad(block=child_block, size_bytes=SECTOR_SIZE_BYTES),
+            characteristics=DIRECTORY_CHARACTERISTIC if is_directory else 0,
+            tag_location=block,
+        )
+        if is_directory:
+            free_block = _add_directory(
+                sectors=sectors,
+                files=files,
+                path=child_path,
+                parent_block=block,
+                first_free_block=child_block,
+            )
+            continue
+
+        # A file's data is in one extent, in the blocks after its File Entry.
+        data = files.read_file(child_path)
+        block_count = math.ceil(len(data) / SECTOR_SIZE_BYTES)
+        data_block = child_block + 1
+        sectors[PARTITION_FIRST_LBA + child_block] = make_file_entry(
+            block=child_block,
+            allocation_descriptors=(
+                make_short_ad(block=data_block, size_bytes=len(data))
+                if data
+                else b""
+            ),
+            size_bytes=len(data),
+            file_type=PLAIN_FILE_TYPE,
+        )
+        for index in range(block_count):
+            start = index * SECTOR_SIZE_BYTES
+            sectors[PARTITION_FIRST_LBA + data_block + index] = data[
+                start : start + SECTOR_SIZE_BYTES
+            ]
+        free_block = data_block + block_count
+
+    # Add the directory's File Entry, holding its FIDs, which must fit in its
+    # block.
+    directory_file_entry = make_file_entry(
+        block=block,
+        allocation_descriptors=fids,
+        size_bytes=len(fids),
+        allocation_type=3,
+    )
+    assert len(directory_file_entry) <= SECTOR_SIZE_BYTES, (
+        f"the directory {path!a} has too many files for its File Entry"
+    )
+    sectors[PARTITION_FIRST_LBA + block] = directory_file_entry
+    return free_block
 
 
 def make_udf_sectors_with_files(files: Mapping[str, bytes]) -> dict[int, bytes]:

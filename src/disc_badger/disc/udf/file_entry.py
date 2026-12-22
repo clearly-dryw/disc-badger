@@ -91,19 +91,6 @@ _INFORMATION_LENGTH_BYTES = slice(56, 64)
 _ICB_STRATEGY_TYPE_4 = 4
 
 
-# The file types Disc Badger uses: a directory's and a file of bytes', from
-# ECMA-167 part 4 section 14.6.6, figure 17, and the metadata files', from UDF
-# 2.60 section 2.2.13.1, among the types that figure leaves to other standards.
-@unique
-class FileType(IntEnum):
-    """What a file is, from its File Entry."""
-
-    DIRECTORY = 4
-    FILE = 5
-    METADATA_FILE = 250
-    METADATA_MIRROR_FILE = 251
-
-
 @dataclass(frozen=True)
 class _FileEntryLayout:
     """Where a kind of File Entry has the fields that differ between kinds.
@@ -138,6 +125,19 @@ _FILE_ENTRY_LAYOUTS = {
 # The descriptors a File Entry's block may hold: a File Entry, or an Extended
 # File Entry.
 FILE_ENTRY_IDENTIFIERS = tuple(_FILE_ENTRY_LAYOUTS)
+
+
+# The file types Disc Badger uses: a directory's and a file of bytes', from
+# ECMA-167 part 4 section 14.6.6, figure 17, and the metadata files', from UDF
+# 2.60 section 2.2.13.1, among the types that figure leaves to other standards.
+@unique
+class FileType(IntEnum):
+    """What a file is, from its File Entry."""
+
+    DIRECTORY = 4
+    FILE = 5
+    METADATA_FILE = 250
+    METADATA_MIRROR_FILE = 251
 
 
 @dataclass(frozen=True)
