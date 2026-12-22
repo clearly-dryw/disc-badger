@@ -46,7 +46,7 @@ def test_filled_comments_pass() -> None:
 def test_a_comment_line_ending_early_is_found() -> None:
     source = f"{make_comment(60)}\n# fits\n"
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [1]
 
 
@@ -85,14 +85,14 @@ def test_list_items_each_end_their_own_line() -> None:
 def test_a_list_item_continuing_early_is_found() -> None:
     source = "# - an item\n#   continued\n"
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [1]
 
 
 def test_other_bullets_are_found_but_not_as_early_breaks() -> None:
     source = "# * one item\n# * another item\n# + a third\n"
     assert check_text.find_other_bullets(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [
         1,
         2,
@@ -107,7 +107,7 @@ def test_other_bullets_are_found_but_not_as_early_breaks() -> None:
 def test_other_bullets_in_a_docstring_are_found() -> None:
     source = '"""A list.\n\n* an item\n- a good item\n"""\n'
     assert check_text.find_other_bullets(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [3]
 
 
@@ -143,7 +143,7 @@ def test_an_exception_in_a_laid_out_example_still_counts() -> None:
 def test_other_bullets_in_config_comments_are_found() -> None:
     source = "# * an item\nkey: value  # * not a list\n"
     assert check_text.find_other_bullets(
-        check_text.extract_config_regions(source)
+        check_text.extract_config_regions(source),
     ) == [1]
 
 
@@ -158,7 +158,7 @@ def test_needless_double_backticks_are_found() -> None:
         "# A `good` one.\n"
     )
     assert check_text.find_double_backticks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [
         1,
         5,
@@ -169,7 +169,7 @@ def test_needless_double_backticks_are_found() -> None:
 def test_needless_double_backticks_in_config_comments_are_found() -> None:
     source = "# Run ``ruff``.\n# Run `ruff`.\n"
     assert check_text.find_double_backticks(
-        check_text.extract_config_regions(source)
+        check_text.extract_config_regions(source),
     ) == [1]
 
 
@@ -273,7 +273,7 @@ def test_nested_lists_in_comments_wrap_by_their_own_items() -> None:
         "# - another outer item\n"
     )
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [2]
 
 
@@ -296,14 +296,14 @@ def test_a_docstring_paragraph_ending_early_is_found() -> None:
         '    """\n'
     )
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [4]
 
 
 def test_a_docstring_summary_ending_early_is_found() -> None:
     source = 'x = 1\n"""The value of x,\nfor a test."""\n'
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [2]
 
 
@@ -378,7 +378,7 @@ def test_a_dotted_name_may_stand_alone_in_raises() -> None:
 def test_a_heading_in_a_comment_is_prose() -> None:
     source = "# Short.\n# Returns:\n"
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [1]
 
 
@@ -393,7 +393,7 @@ def test_a_section_entry_continuing_early_is_found() -> None:
         '    """\n'
     )
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [5]
 
 
@@ -408,7 +408,7 @@ def test_a_returns_paragraph_ending_early_is_found() -> None:
         '    """\n'
     )
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [5]
 
 
@@ -423,7 +423,7 @@ def test_text_after_a_section_is_a_paragraph_again() -> None:
         '"""\n'
     )
     assert check_text.find_early_breaks(
-        check_text.extract_python_regions(source)
+        check_text.extract_python_regions(source),
     ) == [5]
 
 
@@ -764,7 +764,7 @@ def test_a_config_comment_ending_early_is_found() -> None:
     config_comment = make_comment(length=60, indent="  ")
     source = f"jobs:\n{config_comment}\n  # fits\n  key: value\n"
     assert check_text.find_early_breaks(
-        check_text.extract_config_regions(source)
+        check_text.extract_config_regions(source),
     ) == [2]
 
 
@@ -931,15 +931,15 @@ def test_only_newlines_end_lines(
     text = f"a{separator}b\ncaf\u00e9\n"
     assert check_text.find_non_ascii_lines(text) == found
     regions = check_text.extract_python_regions(
-        f'x = "a{separator}b"\n# caf\u00e9\n'
+        f'x = "a{separator}b"\n# caf\u00e9\n',
     )
     assert check_text.find_non_ascii_prose(regions) == [2]
     regions = check_text.extract_python_regions(
-        f'"""A{separator}b."""\n# caf\u00e9\n'
+        f'"""A{separator}b."""\n# caf\u00e9\n',
     )
     assert check_text.find_non_ascii_prose(regions) == found
     regions = check_text.extract_config_regions(
-        f"# a{separator}b\n# caf\u00e9\n"
+        f"# a{separator}b\n# caf\u00e9\n",
     )
     assert check_text.find_non_ascii_prose(regions) == found
     assert check_text.find_long_lines(f"a{separator}b\n{'word ' * 20}\n") == [2]

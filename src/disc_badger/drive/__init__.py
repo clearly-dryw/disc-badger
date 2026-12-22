@@ -352,7 +352,7 @@ class Drive:
             CapacityDataError: If its answer can't be used.
         """
         return parse_sector_count(
-            self._send_or_raise(commands.make_read_capacity())
+            self._send_or_raise(commands.make_read_capacity()),
         )
 
     def read(

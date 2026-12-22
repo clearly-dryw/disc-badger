@@ -93,7 +93,7 @@ select = [
     "D404",  # a summary doesn't start with "This"
 ]
 ignore = [
-    "COM812",  # trailing commas: ruff format decides; the two would conflict
+    "COM812",  # trailing commas: ruff format warns on every run with COM812 on
     "EM101",  # exception messages are written inline, where they're read
     "EM102",  # (same, for f-strings)
     "TC003",  # without lazy annotations, type-only imports are still needed

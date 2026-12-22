@@ -137,7 +137,7 @@ def test_make_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
     ):
         # It raises, so there is no result to use.
         _ = make_udf_sectors_with_files(
-            {f"F{index:02}": b"" for index in range(60)}
+            {f"F{index:02}": b"" for index in range(60)},
         )
 
     # A's File Entry follows the root directory's, and its data fills as many

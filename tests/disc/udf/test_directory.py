@@ -249,7 +249,7 @@ def test_parse_directory_entry_decodes_its_name(
                     block=LISTED_FILE_BLOCK,
                     size_bytes=2048,
                     partition_reference=5,
-                )
+                ),
             ),
             "partition reference 5 has no partition map",
         ),
@@ -348,7 +348,7 @@ def test_parse_directory_ignores_too_few_bytes_for_a_fid(
     # 37 bytes can't hold the fields every FID has.
     with caplog.at_level(logging.WARNING):
         directory = parse_directory_data(
-            make_fid(name="VIDEO_TS", block=11) + bytes(37)
+            make_fid(name="VIDEO_TS", block=11) + bytes(37),
         )
     assert directory == UdfDirectory(
         entries=(make_directory_entry(name="VIDEO_TS", block=11),),

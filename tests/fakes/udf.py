@@ -470,7 +470,7 @@ def make_metadata_partition_map(
         make_type_2_map(
             identifier="*UDF Metadata Partition",
             partition_number=partition_number,
-        )
+        ),
     )
     raw[40:44] = _pack_u32(metadata_file_block)
     raw[44:48] = _pack_u32(mirror_file_block)

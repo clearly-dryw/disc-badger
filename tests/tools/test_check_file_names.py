@@ -16,7 +16,7 @@ from tools import check_all, check_file_names
 )
 def test_a_badly_named_file_is_reported(name: str) -> None:
     assert check_file_names.find_bad_file_names(
-        [name, "fine/name_1.2-3.py"]
+        [name, "fine/name_1.2-3.py"],
     ) == [name]
 
 

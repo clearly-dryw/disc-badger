@@ -101,7 +101,7 @@ def parse_tag(
 
     # If the descriptor holds the bytes after the tag, compute their CRC.
     crc_end = _TAG_SIZE_BYTES + parse_uint(
-        tag_bytes[_DESCRIPTOR_CRC_LENGTH_BYTES]
+        tag_bytes[_DESCRIPTOR_CRC_LENGTH_BYTES],
     )
     if crc_end > len(descriptor_bytes):
         return None

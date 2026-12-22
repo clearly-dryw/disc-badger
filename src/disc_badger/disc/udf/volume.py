@@ -151,7 +151,7 @@ def _parse_partition_maps(
         )
         raise DiscFormatError(message)
     table_end = _PARTITION_MAPS_OFFSET + parse_uint(
-        lvd[_MAP_TABLE_LENGTH_BYTES]
+        lvd[_MAP_TABLE_LENGTH_BYTES],
     )
     if table_end > len(lvd):
         raise DiscFormatError("partition map table runs past its sector")

@@ -87,7 +87,7 @@ def test_file_source_udf_raises_unread_for_a_file_not_read(
     # A directory that wasn't read may hold the name, so it isn't missing.
     sectors = make_udf_sectors_with_files(FILES)
     file_source = make_file_source(
-        make_sector_source(sectors=sectors, unread=(unread_lba,))
+        make_sector_source(sectors=sectors, unread=(unread_lba,)),
     )
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
@@ -100,7 +100,7 @@ def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
     # need its File Entry.
     sectors = make_udf_sectors_with_files(FILES)
     file_source = make_file_source(
-        make_sector_source(sectors=sectors, unread=(PLAYLIST_LBA,))
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_LBA,)),
     )
     for operation in (
         lambda: file_source.list_directory("BDMV/PLAYLIST"),

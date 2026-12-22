@@ -69,7 +69,7 @@ def test_read_volume_uses_the_prevailing_descriptor() -> None:
         block_size_bytes=4096,
     )
     sectors[terminating_lba + 1] = make_terminating_descriptor(
-        terminating_lba + 1
+        terminating_lba + 1,
     )
     assert read_volume(make_sector_source(sectors)) == EXPECTED_VOLUME
 
@@ -90,7 +90,7 @@ def test_read_volume_skips_a_descriptor_it_doesnt_use(identifier: int) -> None:
         body=b"",
     )
     sectors[terminating_lba + 1] = make_terminating_descriptor(
-        terminating_lba + 1
+        terminating_lba + 1,
     )
     source = make_sector_source(sectors)
     assert read_volume(source) == EXPECTED_VOLUME
@@ -253,19 +253,19 @@ def make_logical_volume_sectors(
         ),
         (
             make_logical_volume_sectors(
-                partition_maps=(bytes([3, 6, 0, 0, 0, 0]),)
+                partition_maps=(bytes([3, 6, 0, 0, 0, 0]),),
             ),
             "unsupported partition map type 3",
         ),
         (
             make_logical_volume_sectors(
-                partition_maps=(bytes([1, 8]) + bytes(6),)
+                partition_maps=(bytes([1, 8]) + bytes(6),),
             ),
             "Type 1 partition map is 8 bytes, not 6",
         ),
         (
             make_logical_volume_sectors(
-                partition_maps=(bytes([2, 6, 0, 0, 0, 0]),)
+                partition_maps=(bytes([2, 6, 0, 0, 0, 0]),),
             ),
             "Type 2 partition map is 6 bytes, not 64",
         ),
@@ -275,7 +275,7 @@ def make_logical_volume_sectors(
         ),
         (
             make_logical_volume_sectors(
-                partition_maps=(bytes([1, 0, 0, 0, 0, 0]),)
+                partition_maps=(bytes([1, 0, 0, 0, 0, 0]),),
             ),
             "partition map 0 has a bad length",
         ),
@@ -285,7 +285,7 @@ def make_logical_volume_sectors(
         ),
         (
             make_logical_volume_sectors(
-                partition_maps=(make_type_1_map(),) * 17
+                partition_maps=(make_type_1_map(),) * 17,
             ),
             "17 partition maps: at most 16 allowed",
         ),

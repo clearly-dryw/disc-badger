@@ -353,7 +353,7 @@ def test_read_file_entry_follows_allocation_extent_descriptors() -> None:
         ),
     }
     file_system = read_file_system(
-        make_entry_sectors(entry=entry, blocks=blocks)
+        make_entry_sectors(entry=entry, blocks=blocks),
     )
     assert file_system.read_file_entry(ENTRY_ADDRESS).extents == (
         make_recorded_extent(block=DATA_BLOCK, size_bytes=2048),
@@ -469,7 +469,7 @@ def make_continued_entry_sectors(aed: bytes) -> dict[int, bytes]:
         ),
         (
             make_entry_sectors(
-                make_file_entry(block=ENTRY_BLOCK, allocation_type=2)
+                make_file_entry(block=ENTRY_BLOCK, allocation_type=2),
             ),
             (
                 "unsupported allocation descriptor type 2 in block 10 of "
@@ -1139,7 +1139,7 @@ def test_metadata_reads_the_mirror_for_an_aed_that_isnt_good(
     [
         (
             with_bad_crc(
-                make_file_entry(block=ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
+                make_file_entry(block=ROOT_BLOCK, file_type=PLAIN_FILE_TYPE),
             ),
             (),
         ),
@@ -1641,7 +1641,7 @@ def test_read_directory_reads_its_data_from_blocks() -> None:
         DATA_BLOCK + 1: directory_data[2048:],
     }
     directory = read_entry_directory(
-        make_sector_source(make_entry_sectors(entry=entry, blocks=blocks))
+        make_sector_source(make_entry_sectors(entry=entry, blocks=blocks)),
     )
     assert [file.name for file in directory.entries] == names
 
@@ -1695,7 +1695,7 @@ def test_read_directory_uses_a_fid_with_a_bad_crc(
     # A physical partition records each block once, so the block isn't read
     # again.
     directory_data = make_fid(name="A", block=11) + with_bad_crc(
-        make_fid(name="B", block=12)
+        make_fid(name="B", block=12),
     )
     entry = make_file_entry(
         block=ENTRY_BLOCK,
@@ -1706,7 +1706,7 @@ def test_read_directory_uses_a_fid_with_a_bad_crc(
         size_bytes=len(directory_data),
     )
     source = make_sector_source(
-        make_entry_sectors(entry=entry, blocks={DATA_BLOCK: directory_data})
+        make_entry_sectors(entry=entry, blocks={DATA_BLOCK: directory_data}),
     )
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(source)
@@ -1733,7 +1733,7 @@ def make_metadata_directory_sectors(
             that gives the metadata file's sectors.
     """
     sectors = make_metadata_udf_sectors(
-        duplicate_metadata=mirror_copy is not None
+        duplicate_metadata=mirror_copy is not None,
     )
     sectors[PARTITION_FIRST_LBA + ENTRY_BLOCK] = make_file_entry(
         block=ENTRY_BLOCK,
@@ -1815,7 +1815,7 @@ def test_read_directory_uses_a_bad_crc_if_part_of_the_mirror_is_unread(
     unread = (MIRROR_LBAS[DIRECTORY_METADATA_BLOCK + 1],)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(
-            make_sector_source(sectors=sectors, unread=unread)
+            make_sector_source(sectors=sectors, unread=unread),
         )
     assert directory.entries == (
         make_directory_entry(name="A", block=11),
@@ -2068,7 +2068,7 @@ def test_read_directory_uses_a_bad_crc_in_a_file_entry_in_metadata(
     # The directory's data is in its File Entry, which was read already, so the
     # mirror isn't needed.
     directory_data = make_fid(name="A", block=11) + with_bad_crc(
-        make_fid(name="B", block=12)
+        make_fid(name="B", block=12),
     )
     sectors = make_metadata_udf_sectors()
     sectors[METADATA_LBAS[DIRECTORY_METADATA_BLOCK]] = make_file_entry(
@@ -2265,7 +2265,7 @@ def test_read_directory_raises_unread_if_only_an_unread_copy_could_be_valid(
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = read_entry_directory(
-            make_sector_source(sectors=sectors, unread=(unread_lba,))
+            make_sector_source(sectors=sectors, unread=(unread_lba,)),
         )
     assert error_info.value.lba == unread_lba
 
@@ -2282,7 +2282,7 @@ def test_read_directory_uses_a_bad_crc_if_only_the_mirror_was_read(
     unread = (METADATA_LBAS[DIRECTORY_METADATA_BLOCK],)
     with caplog.at_level(logging.WARNING):
         directory = read_entry_directory(
-            make_sector_source(sectors=sectors, unread=unread)
+            make_sector_source(sectors=sectors, unread=unread),
         )
     assert directory.entries == (
         make_directory_entry(name="A", block=11),

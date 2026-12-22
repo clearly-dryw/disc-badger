@@ -628,7 +628,7 @@ def parse_drive_description(raw: bytes) -> DriveDescription:
             ),
         ),
         connection=bus_type_report(
-            _parse_descriptor_field(raw=raw, field="BusType")
+            _parse_descriptor_field(raw=raw, field="BusType"),
         ),
     )
 
