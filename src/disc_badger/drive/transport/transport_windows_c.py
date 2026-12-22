@@ -26,7 +26,7 @@ from ctypes import wintypes
 # The handle CreateFileW returns when it fails, which handleapi.h defines as
 # (HANDLE)-1. Microsoft's windows-sys bindings, generated from the SDK, give the
 # same value: https://docs.rs/windows-sys/0.59.0/windows_sys/
-INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 # Load kernel32.dll, the library through which Windows offers programs its basic
 # functions, such as those for files and devices. Every function used here comes
@@ -135,7 +135,7 @@ def create_file(
         0,  # dwFlagsAndAttributes
         None,  # hTemplateFile
     )
-    if handle is None or handle == INVALID_HANDLE_VALUE:
+    if handle is None or handle == _INVALID_HANDLE_VALUE:
         return None
     return Handle(handle)
 

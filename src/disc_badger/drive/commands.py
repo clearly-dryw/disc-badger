@@ -168,7 +168,7 @@ def check_allowed(command: DriveCommand) -> None:
 
 # All of the standard INQUIRY data SPC-3 defines (table 81); what follows is
 # vendor specific.
-INQUIRY_SIZE_BYTES = 96
+_INQUIRY_SIZE_BYTES = 96
 
 
 # The CDB, from SPC-3 section 6.4.1, table 80::
@@ -230,9 +230,9 @@ class OpcodeInquiry(Opcode):
 def make_inquiry() -> DriveCommand:
     """Return the command asking the drive for its standard INQUIRY data."""
     return DriveCommand(
-        cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, INQUIRY_SIZE_BYTES, 0]),
+        cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, _INQUIRY_SIZE_BYTES, 0]),
         timeout_s=10,
-        data_in_size_bytes=INQUIRY_SIZE_BYTES,
+        data_in_size_bytes=_INQUIRY_SIZE_BYTES,
     )
 
 
@@ -436,7 +436,7 @@ READ_MAX_SECTORS = 32
 # a long time, often tens of seconds. A read given up on while the drive still
 # retries can leave it refusing every read for many minutes, so wait well past
 # that.
-READ_TIMEOUT_S = 120
+_READ_TIMEOUT_S = 120
 
 
 # The CDB, from MMC-5 section 6.16.2, table 347, which misprints the opcode as
@@ -532,6 +532,6 @@ def make_read(
                 0,
             ],
         ),
-        timeout_s=READ_TIMEOUT_S,
+        timeout_s=_READ_TIMEOUT_S,
         data_in_size_bytes=sector_count * SECTOR_SIZE_BYTES,
     )

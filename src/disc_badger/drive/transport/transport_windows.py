@@ -189,7 +189,7 @@ _OS_FAILURE_KINDS: dict[int, OsFailureKind] = {
 }
 
 
-def os_error_report(os_error: int) -> str:
+def _os_error_report(os_error: int) -> str:
     """Return what a Windows error code is, such as "Windows error 121".
 
     Args:
@@ -383,7 +383,7 @@ def parse_command_result(
         return OsFailure(
             kind=os_failure_kind(os_error),
             os_error=os_error,
-            os_report=os_error_report(os_error),
+            os_report=_os_error_report(os_error),
         )
 
     # If any data arrived, read it.
@@ -437,7 +437,7 @@ PROPERTY_STANDARD_QUERY = 0  # PropertyStandardQuery: return the descriptor
 NO_ACCESS = 0  # CreateFileW's dwDesiredAccess for a handle with no access
 
 # Room for the descriptor and the text after it; the drive tested needed 120.
-DESCRIPTOR_ROOM_SIZE_BYTES = 1024
+_DESCRIPTOR_ROOM_SIZE_BYTES = 1024
 
 
 class StoragePropertyQuery(ctypes.Structure):
@@ -723,7 +723,7 @@ class TransportWindowsC(Protocol):
         ...
 
 
-def check_optical_drive(
+def _check_optical_drive(
     drive_name: str,
     c_calls: TransportWindowsC,
 ) -> None:
@@ -754,7 +754,7 @@ def check_optical_drive(
         )
 
 
-def make_refused_error(
+def _make_refused_error(
     drive_name: str,
     c_calls: TransportWindowsC,
 ) -> DriveConnectError:
@@ -768,7 +768,7 @@ def make_refused_error(
     return DriveConnectError(
         drive_name=drive_name,
         os_error=os_error,
-        report=os_error_report(os_error),
+        report=_os_error_report(os_error),
         reason=connect_reason(os_error),
     )
 
@@ -797,7 +797,7 @@ class TransportWindows(Transport):
                 refuses the connection.
         """
         # Check that the letter belongs to an optical drive.
-        check_optical_drive(drive_name=drive_name, c_calls=c_calls)
+        _check_optical_drive(drive_name=drive_name, c_calls=c_calls)
         self.drive_name = drive_name
         self._c_calls = c_calls
 
@@ -811,7 +811,7 @@ class TransportWindows(Transport):
             creation_disposition=OPEN_EXISTING,
         )
         if device_handle is None:
-            raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
+            raise _make_refused_error(drive_name=drive_name, c_calls=c_calls)
         self._device_handle: Handle | None = device_handle
 
     @override
@@ -889,7 +889,7 @@ def list_optical_drives(c_calls: TransportWindowsC) -> list[str]:
     # drive, so 0 means the call failed.
     letters_in_use = c_calls.get_logical_drives()
     if letters_in_use == 0:
-        raise DriveListError(report=os_error_report(c_calls.last_error()))
+        raise DriveListError(report=_os_error_report(c_calls.last_error()))
 
     # Name the letters in use: bit 0 is A, bit 1 is B, and so on.
     names = [
@@ -921,7 +921,7 @@ def describe_drive(
         DriveConnectError: If the drive can't be described.
     """
     # Check that the letter belongs to an optical drive.
-    check_optical_drive(drive_name=drive_name, c_calls=c_calls)
+    _check_optical_drive(drive_name=drive_name, c_calls=c_calls)
 
     # Get a handle to the drive. If Windows is still mounting a newly loaded
     # disc, getting one with read and write access can block for several
@@ -933,11 +933,13 @@ def describe_drive(
         creation_disposition=OPEN_EXISTING,
     )
     if device_handle is None:
-        raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
+        raise _make_refused_error(drive_name=drive_name, c_calls=c_calls)
 
     # Ask Windows for the drive's description, then give up the handle, even if
     # the request failed.
-    description_buffer = ctypes.create_string_buffer(DESCRIPTOR_ROOM_SIZE_BYTES)
+    description_buffer = ctypes.create_string_buffer(
+        _DESCRIPTOR_ROOM_SIZE_BYTES,
+    )
     try:
         returned_size_bytes = c_calls.device_io_control(
             device_handle=device_handle,
@@ -949,7 +951,7 @@ def describe_drive(
             out_buffer=description_buffer,
         )
         if returned_size_bytes is None:
-            raise make_refused_error(drive_name=drive_name, c_calls=c_calls)
+            raise _make_refused_error(drive_name=drive_name, c_calls=c_calls)
     finally:
         # CloseHandle's result is ignored: if it fails there is nothing more to
         # do, and the handle is given up either way.
