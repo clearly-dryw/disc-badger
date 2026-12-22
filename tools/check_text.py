@@ -46,56 +46,12 @@ from exit_code import ExitCode
 LINE_MAX_CHARS = 80
 """The longest a line may be, in characters."""
 
-CONFIG_SUFFIXES = (".yml", ".yaml", ".toml")
-"""The settings files, by suffix, whose `#` comments are prose too."""
-
-CONFIG_NAMES = (".gitattributes", ".gitignore")
-"""The settings files, by name, whose `#` comments are prose too."""
-
-MARKDOWN_SUFFIXES = (".md",)
-"""The Markdown files, by suffix, every line of which must be ASCII."""
-
-# A list item, by its bullet or number. Only "- " is the bullet STYLE.md allows,
-# but "* " and "+ " still start an item, so a list using them is reported for
-# its bullets alone.
-_LIST_ITEM = re.compile(r"([-*+] |\d+\. )")
-_OTHER_BULLET = re.compile(r"^[*+] ")
-
-# Code goes in single backticks everywhere. Double backticks are only for code
-# that holds a backtick itself, which single ones can't enclose.
-_DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
-
-# Prose is written in ASCII, the characters anyone can type on an ordinary
-# keyboard. An example that needs another character names it in words: "an
-# Eszett". Strings in code aren't prose, so aren't checked.
-_NOT_ASCII = re.compile(r"[^\x00-\x7f]")
-
-# Text holds no control characters but line ends, ASCII's or Unicode's: they're
-# invisible, or look like spaces, as a tab or a form feed does, and some rewrite
-# the terminal. A string that needs one writes it as an escape, such as `"\t"`.
-# A carriage return has become a newline by the time a file is checked.
-_CONTROL_CHARACTER = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
-
 # The whitespace around a line of prose, and between its words: ASCII's alone.
 # `str.strip` and `str.split` also take Unicode's, such as a no-break space,
 # which the ASCII check would then never read, or a line would seem to hold no
 # word at all.
 _ASCII_WHITESPACE = string.whitespace
 _ASCII_WHITESPACE_RUN = re.compile(f"[{re.escape(_ASCII_WHITESPACE)}]+")
-
-# A comment that switches checks off, for a line, a block, or a whole file,
-# whichever tool reads it: ruff, its formatter, pyright, or another type
-# checker. Exceptions go in pyproject.toml instead, for a whole file or folder,
-# with a reason, where reviewers see every exception in one place. A comment
-# counts at its start or after another `#`, in capitals too, as ruff reads them
-# either way. Any `ruff:`, `flake8:`, or `pyright:` comment counts, even one
-# that makes checks stricter, as its settings belong in pyproject.toml too; ruff
-# still obeys comments meant for flake8, the tool it replaces.
-_EXCEPTION_COMMENT = re.compile(
-    r"(^|#)\s*(noqa|ruff:|flake8:|pyright:|type:\s*ignore"
-    r"|fmt:\s*(off|on|skip)|isort:\s*(off|on|skip))",
-    re.IGNORECASE,
-)
 
 # A docstring section's heading, from Google's style guide, which STYLE.md
 # follows. In the entry sections, each entry is a name, a colon, and its
@@ -104,49 +60,6 @@ _SECTION_HEADING = re.compile(r"(Args|Attributes|Raises|Returns|Yields):")
 _ENTRY_SECTIONS = frozenset({"Args", "Attributes", "Raises"})
 _SECTION_INDENT_COLUMNS = 4
 _ENTRY_NAME = re.compile(r"(\*{0,2}[\w.]+):(\s|$)")
-
-# The sections that say what a function returns, and code in backticks, which
-# may hold a colon even there.
-_RETURNS_SECTIONS = frozenset({"Returns", "Yields"})
-_BACKTICKED_CODE = re.compile(r"`[^`]*`")
-
-# The first words that let a docstring leave out its Returns or Yields section,
-# as Google's style guide allows when its summary says enough.
-_RETURNING_WORDS = frozenset({"Return", "Returns", "Yield", "Yields"})
-
-# The decorators that make a method a property, or its setter or deleter, as in
-# `@name.setter`. A property's docstring describes it as an attribute, so it
-# needs no Returns section.
-_PROPERTY_DECORATORS = frozenset(
-    {"property", "cached_property", "setter", "deleter"},
-)
-
-# The return types that mean a function never returns a value, and those of a
-# generator, whose first type argument is what it yields.
-_NO_VALUE_TYPES = frozenset({"NoReturn", "Never"})
-_GENERATOR_TYPES = frozenset(
-    {
-        "Iterator",
-        "Iterable",
-        "Generator",
-        "AsyncIterator",
-        "AsyncIterable",
-        "AsyncGenerator",
-    },
-)
-
-# The parameters an Args section needn't list, as ruff's D417 skips them too:
-# the object a method is called on.
-_UNLISTED_PARAMETERS = frozenset({"self", "cls"})
-
-# Where a line's text starts: after its indentation, any comment marker, and any
-# list bullet or number.
-_TEXT_START = re.compile(r"\s*(#+\s*)?([-*+]\s+|\d+\.\s+)?")
-
-# A GitHub action pinned to a full commit, as Dependabot keeps it: the version
-# goes in a comment on the same line, where Dependabot updates it, so that
-# comment may run past the limit.
-_PINNED_ACTION = re.compile(r"\s*(- )?uses: \S+@[0-9a-f]{40} # \S+")
 
 # What each check reports about a line.
 _MESSAGE_EARLY_BREAK = (
@@ -184,26 +97,10 @@ _MESSAGE_EXCEPTION_COMMENT = (
     "reason"
 )
 
-# Text is UTF-8 without a byte-order mark: invisible bytes some editors put
-# first, which git shows as a change and some tools stumble on. UTF-16 text
-# starts with a mark of its own.
-_BYTE_ORDER_MARK = "\ufeff"
-_UTF_16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
-
-@dataclass(frozen=True)
-class _Section:
-    """One section of a docstring, such as its Args.
-
-    Attributes:
-        heading: Its heading, without the colon.
-        index: Its heading's line in the docstring, from 0.
-        lines: The lines indented under its heading, but blank ones.
-    """
-
-    heading: str
-    index: int
-    lines: tuple[str, ...]
+################################################################################
+# Extracting prose
+################################################################################
 
 
 @dataclass(frozen=True)
@@ -242,6 +139,233 @@ def _split_lines(text: str) -> list[str]:
     if lines[-1] == "":
         del lines[-1]
     return lines
+
+
+def _extract_comment(
+    line: str,
+    number: int,
+    column: int,
+) -> Line:
+    """Return the prose of the comment that starts at `column` of a line.
+
+    Args:
+        line: The line.
+        number: The line's number, from 1.
+        column: Where the comment's `#` is.
+    """
+    text = line[column + 1 :]
+    return Line(
+        number=number,
+        length=len(line.rstrip(_ASCII_WHITESPACE)),
+        column=column + 1 + len(text) - len(text.lstrip(_ASCII_WHITESPACE)),
+        text=text.strip(_ASCII_WHITESPACE),
+    )
+
+
+def _group_comment_blocks(
+    lines: list[str],
+    starts: list[tuple[int, int]],
+) -> Iterator[list[Line]]:
+    """Group whole-line comments, by line number and column, into blocks.
+
+    A block is comments on consecutive lines, starting in the same column.
+    Comments at the end of a line of code are left out.
+
+    Args:
+        lines: The file's lines.
+        starts: Where each comment starts, in order: its line number, from 1,
+            and the column of its `#`.
+
+    Yields:
+        Each block of comments.
+    """
+    block: list[Line] = []
+    block_column = -1
+    last_number = 0
+    for number, column in starts:
+        line = lines[number - 1]
+        if line[:column].strip():
+            continue  # a comment at the end of a line of code
+        if block and (number != last_number + 1 or column != block_column):
+            yield block
+            block = []
+        block.append(_extract_comment(line=line, number=number, column=column))
+        block_column = column
+        last_number = number
+    if block:
+        yield block
+
+
+def _extract_comment_regions(source: str) -> list[list[Line]]:
+    """Return a Python file's comments: each block, and each end-of-line one.
+
+    Args:
+        source: The file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+        tokenize.TokenError: If the file isn't valid Python.
+    """
+    lines = _split_lines(source)
+    tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+    starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
+    at_end = [
+        [_extract_comment(line=lines[number - 1], number=number, column=column)]
+        for number, column in starts
+        if lines[number - 1][:column].strip()
+    ]
+    return [*_group_comment_blocks(lines=lines, starts=starts), *at_end]
+
+
+def _is_string(statement: ast.stmt) -> bool:
+    """Return whether a statement is a string on its own, as a docstring.
+
+    Args:
+        statement: The statement.
+    """
+    return (
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+    )
+
+
+def _extract_docstring(
+    lines: list[str],
+    statement: ast.stmt,
+) -> list[Line]:
+    """Return a docstring's lines, without its quotes.
+
+    Args:
+        lines: The file's lines.
+        statement: The docstring's statement.
+    """
+    end = statement.end_lineno or statement.lineno
+    found: list[Line] = []
+    for number in range(statement.lineno, end + 1):
+        raw = lines[number - 1]
+        column = len(raw) - len(raw.lstrip(_ASCII_WHITESPACE))
+        text = raw.strip(_ASCII_WHITESPACE)
+        if number == statement.lineno:
+            text = re.sub(r'^[rRbBuU]*("""|\'\'\')', "", text)
+        text = re.sub(r'("""|\'\'\')$', "", text).strip(_ASCII_WHITESPACE)
+        found.append(
+            Line(
+                number=number,
+                length=len(raw.rstrip(_ASCII_WHITESPACE)),
+                column=column,
+                text=text,
+                in_docstring=True,
+            ),
+        )
+    return found
+
+
+def _extract_docstrings(source: str) -> Iterator[list[Line]]:
+    """Yield each docstring's lines, one list per docstring.
+
+    Args:
+        source: A Python file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+    """
+    lines = _split_lines(source)
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(
+            node,
+            ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
+        ):
+            continue
+        for index, statement in enumerate(node.body):
+            follows_assignment = index > 0 and isinstance(
+                node.body[index - 1],
+                ast.Assign | ast.AnnAssign,
+            )
+            if (index == 0 or follows_assignment) and _is_string(statement):
+                yield _extract_docstring(lines=lines, statement=statement)
+
+
+def extract_python_regions(source: str) -> list[list[Line]]:
+    """Return a Python file's prose: its comments, then its docstrings.
+
+    A block of whole-line comments is one region, and so is each comment at the
+    end of a line of code.
+
+    Args:
+        source: The file's text.
+
+    Raises:
+        SyntaxError: If the file isn't valid Python.
+        tokenize.TokenError: If the file isn't valid Python.
+    """
+    return [*_extract_comment_regions(source), *_extract_docstrings(source)]
+
+
+def extract_config_regions(source: str) -> list[list[Line]]:
+    """Return a settings file's prose: its blocks of whole-line comments.
+
+    Args:
+        source: The file's text.
+    """
+    # Take each line whose text starts with # as a comment. In a YAML block of
+    # text, such as a step's shell commands, it's a shell comment: prose too.
+    lines = _split_lines(source)
+    starts = [
+        (number, len(line) - len(line.lstrip()))
+        for number, line in enumerate(lines, start=1)
+        if line.lstrip().startswith("#")
+    ]
+    return list(_group_comment_blocks(lines=lines, starts=starts))
+
+
+################################################################################
+# Checks of lines and prose
+################################################################################
+
+# A list item, by its bullet or number. Only "- " is the bullet STYLE.md allows,
+# but "* " and "+ " still start an item, so a list using them is reported for
+# its bullets alone.
+_LIST_ITEM = re.compile(r"([-*+] |\d+\. )")
+_OTHER_BULLET = re.compile(r"^[*+] ")
+
+# Code goes in single backticks everywhere. Double backticks are only for code
+# that holds a backtick itself, which single ones can't enclose.
+_DOUBLE_BACKTICKS = re.compile(r"``[^`]+``")
+
+# Prose is written in ASCII, the characters anyone can type on an ordinary
+# keyboard. An example that needs another character names it in words: "an
+# Eszett". Strings in code aren't prose, so aren't checked.
+_NOT_ASCII = re.compile(r"[^\x00-\x7f]")
+
+# Text holds no control characters but line ends, ASCII's or Unicode's: they're
+# invisible, or look like spaces, as a tab or a form feed does, and some rewrite
+# the terminal. A string that needs one writes it as an escape, such as `"\t"`.
+# A carriage return has become a newline by the time a file is checked.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+# A comment that switches checks off, for a line, a block, or a whole file,
+# whichever tool reads it: ruff, its formatter, pyright, or another type
+# checker. Exceptions go in pyproject.toml instead, for a whole file or folder,
+# with a reason, where reviewers see every exception in one place. A comment
+# counts at its start or after another `#`, in capitals too, as ruff reads them
+# either way. Any `ruff:`, `flake8:`, or `pyright:` comment counts, even one
+# that makes checks stricter, as its settings belong in pyproject.toml too; ruff
+# still obeys comments meant for flake8, the tool it replaces.
+_EXCEPTION_COMMENT = re.compile(
+    r"(^|#)\s*(noqa|ruff:|flake8:|pyright:|type:\s*ignore"
+    r"|fmt:\s*(off|on|skip)|isort:\s*(off|on|skip))",
+    re.IGNORECASE,
+)
+
+# Where a line's text starts: after its indentation, any comment marker, and any
+# list bullet or number.
+_TEXT_START = re.compile(r"\s*(#+\s*)?([-*+]\s+|\d+\.\s+)?")
+
+# A GitHub action pinned to a full commit, as Dependabot keeps it: the version
+# goes in a comment on the same line, where Dependabot updates it, so that
+# comment may run past the limit.
+_PINNED_ACTION = re.compile(r"\s*(- )?uses: \S+@[0-9a-f]{40} # \S+")
 
 
 def _is_pinned_action(line: str) -> bool:
@@ -437,128 +561,97 @@ def _find_early_breaks_in_region(lines: list[Line]) -> Iterator[int]:
     yield from _find_early_breaks_in_group(group)
 
 
-def _extract_comment(
-    line: str,
-    number: int,
-    column: int,
-) -> Line:
-    """Return the prose of the comment that starts at `column` of a line.
+def find_early_breaks(regions: list[list[Line]]) -> list[int]:
+    """Return the numbers of the lines that end before they need to.
 
     Args:
-        line: The line.
-        number: The line's number, from 1.
-        column: Where the comment's `#` is.
+        regions: The prose to check, as regions of lines.
     """
-    text = line[column + 1 :]
-    return Line(
-        number=number,
-        length=len(line.rstrip(_ASCII_WHITESPACE)),
-        column=column + 1 + len(text) - len(text.lstrip(_ASCII_WHITESPACE)),
-        text=text.strip(_ASCII_WHITESPACE),
+    return sorted(
+        number
+        for region in regions
+        for number in _find_early_breaks_in_region(region)
     )
 
 
-def _group_comment_blocks(
-    lines: list[str],
-    starts: list[tuple[int, int]],
-) -> Iterator[list[Line]]:
-    """Group whole-line comments, by line number and column, into blocks.
-
-    A block is comments on consecutive lines, starting in the same column.
-    Comments at the end of a line of code are left out.
+def find_other_bullets(regions: list[list[Line]]) -> list[int]:
+    """Return the numbers of the list items whose bullet isn't `- `.
 
     Args:
-        lines: The file's lines.
-        starts: Where each comment starts, in order: its line number, from 1,
-            and the column of its `#`.
-
-    Yields:
-        Each block of comments.
+        regions: The prose to check, as regions of lines.
     """
-    block: list[Line] = []
-    block_column = -1
-    last_number = 0
-    for number, column in starts:
-        line = lines[number - 1]
-        if line[:column].strip():
-            continue  # a comment at the end of a line of code
-        if block and (number != last_number + 1 or column != block_column):
-            yield block
-            block = []
-        block.append(_extract_comment(line=line, number=number, column=column))
-        block_column = column
-        last_number = number
-    if block:
-        yield block
+    return _find_matching_prose_lines(regions=regions, pattern=_OTHER_BULLET)
 
 
-def _extract_comment_regions(source: str) -> list[list[Line]]:
-    """Return a Python file's comments: each block, and each end-of-line one.
+def find_double_backticks(regions: list[list[Line]]) -> list[int]:
+    """Return the numbers of the lines with needless double backticks.
 
     Args:
-        source: The file's text.
+        regions: The prose to check, as regions of lines.
+    """
+    return _find_matching_prose_lines(
+        regions=regions,
+        pattern=_DOUBLE_BACKTICKS,
+    )
+
+
+def find_non_ascii_prose(regions: list[list[Line]]) -> list[int]:
+    """Return the numbers of the prose lines with characters that aren't ASCII.
+
+    Args:
+        regions: The prose to check, as regions of lines.
+    """
+    # Read every line, examples laid out after "::" too: they're prose as well.
+    return sorted(
+        line.number
+        for region in regions
+        for line in region
+        if _NOT_ASCII.search(line.text)
+    )
+
+
+def find_non_ascii_lines(source: str) -> list[int]:
+    """Return the lines with characters that aren't ASCII.
+
+    Args:
+        source: The text of a file that's prose throughout.
+    """
+    return _find_matching_lines(source=source, pattern=_NOT_ASCII)
+
+
+def find_control_character_lines(source: str) -> list[int]:
+    """Return the lines with control characters other than line ends.
+
+    Args:
+        source: The text of any file, each line ended by a newline.
+    """
+    return _find_matching_lines(source=source, pattern=_CONTROL_CHARACTER)
+
+
+def find_exception_comments(source: str) -> list[int]:
+    """Return the numbers of the lines whose comments switch a check off.
+
+    Args:
+        source: A Python file's text.
 
     Raises:
         SyntaxError: If the file isn't valid Python.
         tokenize.TokenError: If the file isn't valid Python.
     """
-    lines = _split_lines(source)
-    tokens = tokenize.generate_tokens(io.StringIO(source).readline)
-    starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
-    at_end = [
-        [_extract_comment(line=lines[number - 1], number=number, column=column)]
-        for number, column in starts
-        if lines[number - 1][:column].strip()
-    ]
-    return [*_group_comment_blocks(lines=lines, starts=starts), *at_end]
-
-
-def _is_string(statement: ast.stmt) -> bool:
-    """Return whether a statement is a string on its own, as a docstring.
-
-    Args:
-        statement: The statement.
-    """
-    return (
-        isinstance(statement, ast.Expr)
-        and isinstance(statement.value, ast.Constant)
-        and isinstance(statement.value.value, str)
+    # Read every comment line, examples too: the tools obey an exception
+    # wherever it is.
+    return sorted(
+        line.number
+        for region in _extract_comment_regions(source)
+        for line in region
+        if _EXCEPTION_COMMENT.search(line.text)
     )
 
 
-def _extract_docstring(
-    lines: list[str],
-    statement: ast.stmt,
-) -> list[Line]:
-    """Return a docstring's lines, without its quotes.
+def find_lists_after_text(source: str) -> list[int]:
+    """Return the docstring lines that start a list straight after text.
 
-    Args:
-        lines: The file's lines.
-        statement: The docstring's statement.
-    """
-    end = statement.end_lineno or statement.lineno
-    found: list[Line] = []
-    for number in range(statement.lineno, end + 1):
-        raw = lines[number - 1]
-        column = len(raw) - len(raw.lstrip(_ASCII_WHITESPACE))
-        text = raw.strip(_ASCII_WHITESPACE)
-        if number == statement.lineno:
-            text = re.sub(r'^[rRbBuU]*("""|\'\'\')', "", text)
-        text = re.sub(r'("""|\'\'\')$', "", text).strip(_ASCII_WHITESPACE)
-        found.append(
-            Line(
-                number=number,
-                length=len(raw.rstrip(_ASCII_WHITESPACE)),
-                column=column,
-                text=text,
-                in_docstring=True,
-            ),
-        )
-    return found
-
-
-def _extract_docstrings(source: str) -> Iterator[list[Line]]:
-    """Yield each docstring's lines, one list per docstring.
+    A nested list starts a list too, so it needs a blank line before it.
 
     Args:
         source: A Python file's text.
@@ -566,20 +659,83 @@ def _extract_docstrings(source: str) -> Iterator[list[Line]]:
     Raises:
         SyntaxError: If the file isn't valid Python.
     """
-    lines = _split_lines(source)
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(
-            node,
-            ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
-        ):
-            continue
-        for index, statement in enumerate(node.body):
-            follows_assignment = index > 0 and isinstance(
-                node.body[index - 1],
-                ast.Assign | ast.AnnAssign,
-            )
-            if (index == 0 or follows_assignment) and _is_string(statement):
-                yield _extract_docstring(lines=lines, statement=statement)
+    # Docstrings are reStructuredText, which Sphinx reads, and reST runs a list
+    # into the paragraph before it unless a blank line separates them.
+    return sorted(
+        number
+        for region in _extract_docstrings(source)
+        for number in _find_lists_after_text_in_docstring(region)
+    )
+
+
+def find_long_lines(source: str) -> list[int]:
+    """Return the lines that run past LINE_MAX_CHARS, though they could wrap.
+
+    Args:
+        source: The file's text.
+    """
+    # A line may run over only when the word that crosses the limit is the first
+    # word of its text, as a long link on a line of its own is: moving it to the
+    # next line wouldn't help.
+    return [
+        number
+        for number, line in enumerate(_split_lines(source), start=1)
+        if _could_wrap(line.rstrip())
+    ]
+
+
+################################################################################
+# Checks of docstring sections
+################################################################################
+
+# The sections that say what a function returns, and code in backticks, which
+# may hold a colon even there.
+_RETURNS_SECTIONS = frozenset({"Returns", "Yields"})
+_BACKTICKED_CODE = re.compile(r"`[^`]*`")
+
+# The first words that let a docstring leave out its Returns or Yields section,
+# as Google's style guide allows when its summary says enough.
+_RETURNING_WORDS = frozenset({"Return", "Returns", "Yield", "Yields"})
+
+# The decorators that make a method a property, or its setter or deleter, as in
+# `@name.setter`. A property's docstring describes it as an attribute, so it
+# needs no Returns section.
+_PROPERTY_DECORATORS = frozenset(
+    {"property", "cached_property", "setter", "deleter"},
+)
+
+# The return types that mean a function never returns a value, and those of a
+# generator, whose first type argument is what it yields.
+_NO_VALUE_TYPES = frozenset({"NoReturn", "Never"})
+_GENERATOR_TYPES = frozenset(
+    {
+        "Iterator",
+        "Iterable",
+        "Generator",
+        "AsyncIterator",
+        "AsyncIterable",
+        "AsyncGenerator",
+    },
+)
+
+# The parameters an Args section needn't list, as ruff's D417 skips them too:
+# the object a method is called on.
+_UNLISTED_PARAMETERS = frozenset({"self", "cls"})
+
+
+@dataclass(frozen=True)
+class _Section:
+    """One section of a docstring, such as its Args.
+
+    Attributes:
+        heading: Its heading, without the colon.
+        index: Its heading's line in the docstring, from 0.
+        lines: The lines indented under its heading, but blank ones.
+    """
+
+    heading: str
+    index: int
+    lines: tuple[str, ...]
 
 
 def _parse_sections(docstring: str) -> list[_Section]:
@@ -890,215 +1046,6 @@ def _list_documented_functions(
         yield node, docstring
 
 
-def _list_files(paths: list[str]) -> Iterator[pathlib.Path]:
-    """Yield the files at or under the given paths.
-
-    Args:
-        paths: The paths, of files or folders.
-    """
-    for path in map(pathlib.Path, paths):
-        if path.is_dir():
-            yield from sorted(
-                found for found in path.rglob("*") if found.is_file()
-            )
-        else:
-            yield path
-
-
-def _read_text(path: pathlib.Path) -> str | None:
-    """Return a file's text, each line ended by a newline, or None if binary.
-
-    Args:
-        path: The file's path.
-
-    Raises:
-        UnicodeDecodeError: If it's text, but not UTF-8, as UTF-16 text is.
-        OSError: If it can't be read, as when it doesn't exist.
-    """
-    data = path.read_bytes()
-    # UTF-16 text is full of null bytes, so look for its mark first, or it would
-    # pass for a binary file.
-    if data.startswith(_UTF_16_MARKS):
-        raise UnicodeDecodeError("utf-16", data, 0, len(_UTF_16_MARKS[0]), "")
-    if b"\0" in data:
-        return None
-    # End every line with a newline, as a lone carriage return ends one in
-    # Python, Markdown, and YAML too.
-    text = data.decode("utf-8")
-    return text.replace("\r\n", "\n").replace("\r", "\n")
-
-
-def _pair_with_message(
-    numbers: list[int],
-    message: str,
-) -> list[tuple[int, str]]:
-    """Return each line number, paired with the same message.
-
-    Args:
-        numbers: The line numbers.
-        message: The message for every one of them.
-    """
-    return [(number, message) for number in numbers]
-
-
-def _is_config(path: pathlib.Path) -> bool:
-    """Return whether a file is a settings file with `#` comments.
-
-    Args:
-        path: The file's path.
-    """
-    return path.suffix in CONFIG_SUFFIXES or path.name in CONFIG_NAMES
-
-
-def _is_ascii_throughout(path: pathlib.Path) -> bool:
-    """Return whether every line of a file must be ASCII: Markdown, or settings.
-
-    Args:
-        path: The file's path.
-    """
-    return path.suffix in MARKDOWN_SUFFIXES or _is_config(path)
-
-
-def extract_python_regions(source: str) -> list[list[Line]]:
-    """Return a Python file's prose: its comments, then its docstrings.
-
-    A block of whole-line comments is one region, and so is each comment at the
-    end of a line of code.
-
-    Args:
-        source: The file's text.
-
-    Raises:
-        SyntaxError: If the file isn't valid Python.
-        tokenize.TokenError: If the file isn't valid Python.
-    """
-    return [*_extract_comment_regions(source), *_extract_docstrings(source)]
-
-
-def extract_config_regions(source: str) -> list[list[Line]]:
-    """Return a settings file's prose: its blocks of whole-line comments.
-
-    Args:
-        source: The file's text.
-    """
-    # Take each line whose text starts with # as a comment. In a YAML block of
-    # text, such as a step's shell commands, it's a shell comment: prose too.
-    lines = _split_lines(source)
-    starts = [
-        (number, len(line) - len(line.lstrip()))
-        for number, line in enumerate(lines, start=1)
-        if line.lstrip().startswith("#")
-    ]
-    return list(_group_comment_blocks(lines=lines, starts=starts))
-
-
-def find_early_breaks(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the lines that end before they need to.
-
-    Args:
-        regions: The prose to check, as regions of lines.
-    """
-    return sorted(
-        number
-        for region in regions
-        for number in _find_early_breaks_in_region(region)
-    )
-
-
-def find_other_bullets(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the list items whose bullet isn't `- `.
-
-    Args:
-        regions: The prose to check, as regions of lines.
-    """
-    return _find_matching_prose_lines(regions=regions, pattern=_OTHER_BULLET)
-
-
-def find_double_backticks(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the lines with needless double backticks.
-
-    Args:
-        regions: The prose to check, as regions of lines.
-    """
-    return _find_matching_prose_lines(
-        regions=regions,
-        pattern=_DOUBLE_BACKTICKS,
-    )
-
-
-def find_non_ascii_prose(regions: list[list[Line]]) -> list[int]:
-    """Return the numbers of the prose lines with characters that aren't ASCII.
-
-    Args:
-        regions: The prose to check, as regions of lines.
-    """
-    # Read every line, examples laid out after "::" too: they're prose as well.
-    return sorted(
-        line.number
-        for region in regions
-        for line in region
-        if _NOT_ASCII.search(line.text)
-    )
-
-
-def find_non_ascii_lines(source: str) -> list[int]:
-    """Return the lines with characters that aren't ASCII.
-
-    Args:
-        source: The text of a file that's prose throughout.
-    """
-    return _find_matching_lines(source=source, pattern=_NOT_ASCII)
-
-
-def find_control_character_lines(source: str) -> list[int]:
-    """Return the lines with control characters other than line ends.
-
-    Args:
-        source: The text of any file, each line ended by a newline.
-    """
-    return _find_matching_lines(source=source, pattern=_CONTROL_CHARACTER)
-
-
-def find_exception_comments(source: str) -> list[int]:
-    """Return the numbers of the lines whose comments switch a check off.
-
-    Args:
-        source: A Python file's text.
-
-    Raises:
-        SyntaxError: If the file isn't valid Python.
-        tokenize.TokenError: If the file isn't valid Python.
-    """
-    # Read every comment line, examples too: the tools obey an exception
-    # wherever it is.
-    return sorted(
-        line.number
-        for region in _extract_comment_regions(source)
-        for line in region
-        if _EXCEPTION_COMMENT.search(line.text)
-    )
-
-
-def find_lists_after_text(source: str) -> list[int]:
-    """Return the docstring lines that start a list straight after text.
-
-    A nested list starts a list too, so it needs a blank line before it.
-
-    Args:
-        source: A Python file's text.
-
-    Raises:
-        SyntaxError: If the file isn't valid Python.
-    """
-    # Docstrings are reStructuredText, which Sphinx reads, and reST runs a list
-    # into the paragraph before it unless a blank line separates them.
-    return sorted(
-        number
-        for region in _extract_docstrings(source)
-        for number in _find_lists_after_text_in_docstring(region)
-    )
-
-
 def find_args_problems(source: str) -> list[tuple[int, str]]:
     """Return the arguments functions' Args sections get wrong.
 
@@ -1274,20 +1221,93 @@ def find_missing_returns(source: str) -> list[int]:
     return sorted(found)
 
 
-def find_long_lines(source: str) -> list[int]:
-    """Return the lines that run past LINE_MAX_CHARS, though they could wrap.
+################################################################################
+# Running the checks
+################################################################################
+
+CONFIG_SUFFIXES = (".yml", ".yaml", ".toml")
+"""The settings files, by suffix, whose `#` comments are prose too."""
+
+CONFIG_NAMES = (".gitattributes", ".gitignore")
+"""The settings files, by name, whose `#` comments are prose too."""
+
+MARKDOWN_SUFFIXES = (".md",)
+"""The Markdown files, by suffix, every line of which must be ASCII."""
+
+# Text is UTF-8 without a byte-order mark: invisible bytes some editors put
+# first, which git shows as a change and some tools stumble on. UTF-16 text
+# starts with a mark of its own.
+_BYTE_ORDER_MARK = "\ufeff"
+_UTF_16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+
+
+def _list_files(paths: list[str]) -> Iterator[pathlib.Path]:
+    """Yield the files at or under the given paths.
 
     Args:
-        source: The file's text.
+        paths: The paths, of files or folders.
     """
-    # A line may run over only when the word that crosses the limit is the first
-    # word of its text, as a long link on a line of its own is: moving it to the
-    # next line wouldn't help.
-    return [
-        number
-        for number, line in enumerate(_split_lines(source), start=1)
-        if _could_wrap(line.rstrip())
-    ]
+    for path in map(pathlib.Path, paths):
+        if path.is_dir():
+            yield from sorted(
+                found for found in path.rglob("*") if found.is_file()
+            )
+        else:
+            yield path
+
+
+def _read_text(path: pathlib.Path) -> str | None:
+    """Return a file's text, each line ended by a newline, or None if binary.
+
+    Args:
+        path: The file's path.
+
+    Raises:
+        UnicodeDecodeError: If it's text, but not UTF-8, as UTF-16 text is.
+        OSError: If it can't be read, as when it doesn't exist.
+    """
+    data = path.read_bytes()
+    # UTF-16 text is full of null bytes, so look for its mark first, or it would
+    # pass for a binary file.
+    if data.startswith(_UTF_16_MARKS):
+        raise UnicodeDecodeError("utf-16", data, 0, len(_UTF_16_MARKS[0]), "")
+    if b"\0" in data:
+        return None
+    # End every line with a newline, as a lone carriage return ends one in
+    # Python, Markdown, and YAML too.
+    text = data.decode("utf-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _pair_with_message(
+    numbers: list[int],
+    message: str,
+) -> list[tuple[int, str]]:
+    """Return each line number, paired with the same message.
+
+    Args:
+        numbers: The line numbers.
+        message: The message for every one of them.
+    """
+    return [(number, message) for number in numbers]
+
+
+def _is_config(path: pathlib.Path) -> bool:
+    """Return whether a file is a settings file with `#` comments.
+
+    Args:
+        path: The file's path.
+    """
+    return path.suffix in CONFIG_SUFFIXES or path.name in CONFIG_NAMES
+
+
+def _is_ascii_throughout(path: pathlib.Path) -> bool:
+    """Return whether every line of a file must be ASCII: Markdown, or settings.
+
+    Args:
+        path: The file's path.
+    """
+    return path.suffix in MARKDOWN_SUFFIXES or _is_config(path)
 
 
 def _find_prose_problems(regions: list[list[Line]]) -> list[tuple[int, str]]:
