@@ -159,6 +159,152 @@ exclude = [
     "uv.lock",  # written by uv; its long lines can't wrap
 ]
 
+[tool.importlinter]
+# The rules on what Disc Badger's code may import, from CONTRIBUTING.md and
+# STYLE.md. Each contract is checked on every module of `disc_badger`, and all
+# but the package contracts below on chains of imports too.
+root_package = "disc_badger"
+# Check imports of the standard library, for the network and ctypes rules.
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "A lower layer never imports a higher one"
+type = "layers"
+containers = ["disc_badger"]
+layers = ["cli", "drive", "disc"]
+# A new module or package in `disc_badger` breaks the contract until it's given
+# its place.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "The core is network-free"
+type = "forbidden"
+source_modules = ["disc_badger"]
+# Only whole modules can be listed, so all of `urllib` and `http` are, not just
+# their parts that reach the network. For the same reason, `logging.handlers`
+# and `multiprocessing.connection`, which can reach it too, aren't: review
+# catches their network use. Python 3.12 still has nntplib and telnetlib.
+forbidden_modules = [
+    "_socket",
+    "_ssl",
+    "asyncio",
+    "ftplib",
+    "http",
+    "imaplib",
+    "nntplib",
+    "poplib",
+    "smtplib",
+    "socket",
+    "socketserver",
+    "ssl",
+    "telnetlib",
+    "urllib",
+    "webbrowser",
+    "wsgiref",
+    "xmlrpc",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only a `_c` module, and the module beside it, import ctypes"
+type = "forbidden"
+source_modules = ["disc_badger"]
+forbidden_modules = ["ctypes", "_ctypes"]
+# A wildcard can't match the end of a name, so each new `_c` module, and the
+# module beside it, gets a line here.
+ignore_imports = [
+    "disc_badger.drive.transport.transport_windows -> ctypes",
+    "disc_badger.drive.transport.transport_windows_c -> ctypes",
+]
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.cli itself"
+type = "forbidden"
+# One contract per package, all alike, which a test checks each package has.
+# Every module is a source on its own: as a package, a source would hide the
+# packages within it. The package's imports of its own modules are ignored:
+# `.**` doesn't match the package itself, so its `__init__.py` takes a line of
+# its own. A package that doesn't import its own modules matches neither line,
+# so an ignore that matches nothing isn't reported. Imports through the package
+# itself pass, though it imports its modules in turn.
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.cli.**"]
+ignore_imports = [
+    "disc_badger.cli -> disc_badger.cli.**",
+    "disc_badger.cli.** -> disc_badger.cli.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.drive itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.drive.**"]
+ignore_imports = [
+    "disc_badger.drive -> disc_badger.drive.**",
+    "disc_badger.drive.** -> disc_badger.drive.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.drive.transport itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.drive.transport.**"]
+ignore_imports = [
+    "disc_badger.drive.transport -> disc_badger.drive.transport.**",
+    "disc_badger.drive.transport.** -> disc_badger.drive.transport.**",
+    # `Drive` gets its transport from the module that picks one for this system.
+    # The transport package's `__init__.py` can't import it, as its backends
+    # import from `__init__.py`.
+    "disc_badger.drive -> disc_badger.drive.transport.system",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.disc itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.disc.**"]
+ignore_imports = [
+    "disc_badger.disc -> disc_badger.disc.**",
+    "disc_badger.disc.** -> disc_badger.disc.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.disc.file_source itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.disc.file_source.**"]
+ignore_imports = [
+    "disc_badger.disc.file_source -> disc_badger.disc.file_source.**",
+    "disc_badger.disc.file_source.** -> disc_badger.disc.file_source.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.disc.udf itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.disc.udf.**"]
+ignore_imports = [
+    "disc_badger.disc.udf -> disc_badger.disc.udf.**",
+    "disc_badger.disc.udf.** -> disc_badger.disc.udf.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The tools run as scripts and import each other's modules by name, such as

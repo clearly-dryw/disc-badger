@@ -2,6 +2,7 @@
 import pathlib
 import shutil
 import subprocess
+import tomllib
 from collections.abc import Callable
 
 import pytest
@@ -107,12 +108,33 @@ def test_the_checks_run_in_ci_order() -> None:
         "Lock file",
         "Formatting",
         "Lint",
+        "Imports",
         "Text",
         "Types (Windows)",
         "Types (Linux)",
         "Types (macOS)",
         check_all.TESTS,
     ]
+
+
+def test_every_package_has_an_import_contract() -> None:
+    # import-linter checks only the packages its contracts name, so a new
+    # package without one would go unchecked. Each package's contract is the one
+    # whose sources are every module on its own.
+    with (check_all.ROOT / "pyproject.toml").open("rb") as settings:
+        contracts = tomllib.load(settings)["tool"]["importlinter"]["contracts"]
+    contract_packages = {
+        contract["forbidden_modules"][0].removesuffix(".**")
+        for contract in contracts
+        if contract.get("as_packages") is False
+    }
+    packages = {
+        name.removeprefix("src/").removesuffix("/__init__.py").replace("/", ".")
+        for name in check_all.list_python_files()
+        if name.startswith("src/disc_badger/") and name.endswith("/__init__.py")
+    }
+    # `disc_badger` itself holds every module, so it needs no contract.
+    assert contract_packages == packages - {"disc_badger"}
 
 
 def test_the_checks_get_every_file_git_doesnt_ignore(

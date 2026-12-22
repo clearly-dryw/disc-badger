@@ -184,8 +184,9 @@ def list_checks() -> list[tuple[str, Callable[[], bool]]]:
     #
     # The lock file must match pyproject.toml, and name only PyPI. ruff doesn't
     # re-wrap comments and docstrings, or read files other than Python, so the
-    # text check does. pyright only checks the code for the system it's told
-    # it's on, so it checks each one.
+    # text check does. Neither ruff nor pyright knows Disc Badger's import
+    # rules, so import-linter checks them. pyright only checks the code for the
+    # system it's told it's on, so it checks each one.
     return [
         (
             "File names",
@@ -199,6 +200,15 @@ def list_checks() -> list[tuple[str, Callable[[], bool]]]:
         ("Lock file", _make_python_check("tools/check_lock.py")),
         ("Formatting", _make_python_check("-m", "ruff", "format", "--check")),
         ("Lint", _make_python_check("-m", "ruff", "check")),
+        # import-linter can't be run with -m, so this calls its command.
+        (
+            "Imports",
+            _make_python_check(
+                "-c",
+                "from importlinter.cli import lint_imports_command; "
+                "lint_imports_command()",
+            ),
+        ),
         (
             "Text",
             _make_python_files_check(list_text_files, "tools/check_text.py"),
