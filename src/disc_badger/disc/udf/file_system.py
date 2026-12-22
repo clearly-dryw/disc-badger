@@ -232,7 +232,7 @@ class UdfFileSystem:
         file_entry = self.read_file_entry(address)
         name = file_type.name
         file_entry.check_file_type(
-            file_type,
+            file_type=file_type,
             description=f"the {name} in {describe_block(address)}",
         )
 
@@ -253,7 +253,7 @@ class UdfFileSystem:
                 raise DiscFormatError(message)
             first_lbas.append(
                 find_physical_lba(
-                    partition,
+                    partition=partition,
                     block=extent.address.block,
                     block_count=extent.block_count,
                 ),
@@ -303,7 +303,7 @@ class UdfFileSystem:
         self._metadata_files_reading[partition] = file_type
         try:
             metadata_file = self._read_metadata_file(
-                partition.physical_partition,
+                partition=partition.physical_partition,
                 block=block,
                 file_type=file_type,
             )
@@ -364,7 +364,10 @@ class UdfFileSystem:
             FileType.METADATA_MIRROR_FILE,
         ):
             try:
-                metadata_file = self._find_metadata_file(partition, file_type)
+                metadata_file = self._find_metadata_file(
+                    partition=partition,
+                    file_type=file_type,
+                )
             except (UnreadError, DiscFormatError) as error:
                 errors.append(error)
                 continue
@@ -424,7 +427,7 @@ class UdfFileSystem:
         if isinstance(partition, UdfPartitionMetadata):
             return b"".join(
                 self._read_metadata_block(
-                    partition,
+                    partition=partition,
                     block=address.block + index,
                 )
                 for index in range(block_count)
@@ -432,7 +435,7 @@ class UdfFileSystem:
 
         # A physical partition's blocks are consecutive sectors.
         lba = find_physical_lba(
-            partition,
+            partition=partition,
             block=address.block,
             block_count=block_count,
         )
@@ -474,8 +477,8 @@ class UdfFileSystem:
         # the mirror has no copy of its own.
         try:
             mirror_file = self._find_metadata_file(
-                partition,
-                FileType.METADATA_MIRROR_FILE,
+                partition=partition,
+                file_type=FileType.METADATA_MIRROR_FILE,
             )
         except DiscFormatError:
             return None
@@ -515,9 +518,9 @@ class UdfFileSystem:
         # Read the block. In a metadata partition, `_read_blocks` reads the
         # mirror's copy if the metadata file's sector can't be read. If the copy
         # read has a tag expected and a good CRC, use it.
-        first_copy = self._read_blocks(address, block_count=1)
+        first_copy = self._read_blocks(address=address, block_count=1)
         first_tag = _parse_expected_tag(
-            first_copy,
+            descriptor_bytes=first_copy,
             address=address,
             identifiers=identifiers,
         )
@@ -541,7 +544,7 @@ class UdfFileSystem:
 
         # If the mirror's tag isn't one expected, use the first copy.
         mirror_tag = _parse_expected_tag(
-            mirror_copy,
+            descriptor_bytes=mirror_copy,
             address=address,
             identifiers=identifiers,
         )
@@ -576,10 +579,10 @@ class UdfFileSystem:
         address = extent.address
         descriptor_location = describe_block(address)
         aed = self._read_descriptor_block(
-            address,
+            address=address,
             identifiers=(TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,),
         )
-        tag = parse_tag(aed, tag_location=address.block)
+        tag = parse_tag(descriptor_bytes=aed, tag_location=address.block)
         if (
             tag is None
             or tag.identifier != TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR
@@ -590,8 +593,8 @@ class UdfFileSystem:
         # Use it even with a bad CRC, as no other copy has a good one.
         if tag.bad_crc:
             log_bad_crc(
-                TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,
-                descriptor_location,
+                identifier=TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR,
+                descriptor_location=descriptor_location,
             )
 
         # Check its allocation descriptors fit in its extent.
@@ -639,7 +642,7 @@ class UdfFileSystem:
             # Read the extents in this list. If the list doesn't continue,
             # they're all.
             allocation_descriptors = parse_allocation_descriptors(
-                descriptors,
+                descriptors=descriptors,
                 allocation_type=allocation_type,
                 partition=partition,
                 partitions=self.volume.partitions,
@@ -703,7 +706,7 @@ class UdfFileSystem:
             partition=extent.address.partition,
             block=extent.address.block + first_block,
         )
-        blocks = self._read_blocks(address, block_count)
+        blocks = self._read_blocks(address=address, block_count=block_count)
         skip_size_bytes = start - first_block * BLOCK_SIZE_BYTES
         return blocks[skip_size_bytes : skip_size_bytes + stop - start]
 
@@ -815,7 +818,7 @@ class UdfFileSystem:
         # may be wrong. If it isn't the size asked for, or runs past the
         # directory's data, the copy can't be used.
         fixed_fields = self._read_mirror_range(
-            directory,
+            directory=directory,
             directory_data=directory_data,
             offset=offset,
             size_bytes=FID_FIXED_SIZE_BYTES,
@@ -830,14 +833,14 @@ class UdfFileSystem:
 
         # Read the whole copy, and check it's a FID.
         copy = self._read_mirror_range(
-            directory,
+            directory=directory,
             directory_data=directory_data,
             offset=offset,
             size_bytes=copy_size_bytes,
             mirror_blocks=mirror_blocks,
         )
         try:
-            mirror_fields = parse_fid(copy, offset=0)
+            mirror_fields = parse_fid(directory_data=copy, offset=0)
         except DiscFormatError:
             return None
         return mirror_fields
@@ -873,7 +876,7 @@ class UdfFileSystem:
         # can be used all the same.
         try:
             mirror_fields = self._read_mirror_fid(
-                directory,
+                directory=directory,
                 directory_data=directory_data,
                 offset=offset,
                 expected_size_bytes=fields.size_bytes,
@@ -909,7 +912,7 @@ class UdfFileSystem:
                 block=start.block + index,
             )
             descriptor_bytes = self._read_descriptor_block(
-                address,
+                address=address,
                 identifiers=(
                     TagIdentifier.FILE_SET_DESCRIPTOR,
                     TagIdentifier.TERMINATING_DESCRIPTOR,
@@ -918,7 +921,10 @@ class UdfFileSystem:
 
             # Skip a block that isn't a File Set Descriptor, and stop at the end
             # of the sequence.
-            tag = parse_tag(descriptor_bytes, tag_location=address.block)
+            tag = parse_tag(
+                descriptor_bytes=descriptor_bytes,
+                tag_location=address.block,
+            )
             if tag is None:
                 continue
             if tag.identifier == TagIdentifier.TERMINATING_DESCRIPTOR:
@@ -931,12 +937,12 @@ class UdfFileSystem:
             # with a bad one. Check it names a root directory.
             if tag.bad_crc:
                 log_bad_crc(
-                    TagIdentifier.FILE_SET_DESCRIPTOR,
-                    describe_block(address),
+                    identifier=TagIdentifier.FILE_SET_DESCRIPTOR,
+                    descriptor_location=describe_block(address),
                 )
             root_extent = parse_long_ad(
-                descriptor_bytes[_ROOT_DIRECTORY_ICB_BYTES],
-                self.volume.partitions,
+                long_ad=descriptor_bytes[_ROOT_DIRECTORY_ICB_BYTES],
+                partitions=self.volume.partitions,
             )
             if root_extent.size_bytes == 0:
                 raise DiscFormatError("no root directory")
@@ -963,8 +969,8 @@ class UdfFileSystem:
         # Read the entry's block, and parse the File Entry in it.
         descriptor_location = describe_block(address)
         fields = parse_file_entry(
-            self._read_descriptor_block(
-                address,
+            entry=self._read_descriptor_block(
+                address=address,
                 identifiers=FILE_ENTRY_IDENTIFIERS,
             ),
             address=address,
@@ -976,7 +982,7 @@ class UdfFileSystem:
             (UdfExtentEmbedded(data=fields.allocation_descriptors),)
             if fields.allocation_type == ALLOCATION_EMBEDDED
             else self._read_extents(
-                fields.allocation_descriptors,
+                descriptors=fields.allocation_descriptors,
                 allocation_type=fields.allocation_type,
                 partition=address.partition,
                 descriptor_location=descriptor_location,
@@ -1040,7 +1046,7 @@ class UdfFileSystem:
             if extent_start >= end:
                 break
             data += self._read_extent(
-                extent,
+                extent=extent,
                 start=max(offset, extent_start) - extent_start,
                 stop=min(end, extent_start + extent.size_bytes) - extent_start,
             )
@@ -1076,7 +1082,7 @@ class UdfFileSystem:
             )
             raise DiscFormatError(message)
         directory_data = self.read_file_range(
-            directory,
+            file_entry=directory,
             offset=0,
             size_bytes=directory.size_bytes,
         )
@@ -1092,7 +1098,7 @@ class UdfFileSystem:
         while True:
             # Parse the FIDs from `offset`.
             fid_list = parse_fid_list(
-                directory_data,
+                directory_data=directory_data,
                 offset=offset,
                 preceding_fid_count=len(fids),
             )
@@ -1100,7 +1106,7 @@ class UdfFileSystem:
                 # If the FID's CRC is bad and the mirror's copy is good, use
                 # that.
                 used_fields = self._use_mirror_if_bad_crc(
-                    directory,
+                    directory=directory,
                     directory_data=directory_data,
                     offset=offset,
                     fields=fields,
@@ -1118,7 +1124,7 @@ class UdfFileSystem:
             if not isinstance(end, FidListInvalid):
                 break
             mirror_fields = self._read_mirror_fid(
-                directory,
+                directory=directory,
                 directory_data=directory_data,
                 offset=offset,
                 expected_size_bytes=None,
@@ -1131,7 +1137,7 @@ class UdfFileSystem:
 
         # List the files the FIDs give.
         return parse_directory(
-            FidList(fids=tuple(fids), end=end),
+            fid_list=FidList(fids=tuple(fids), end=end),
             path=path,
             partitions=self.volume.partitions,
         )
@@ -1152,7 +1158,10 @@ def _parse_expected_tag(
     Returns:
         The tag, or None if it isn't valid or names a descriptor not expected.
     """
-    tag = parse_tag(descriptor_bytes, tag_location=address.block)
+    tag = parse_tag(
+        descriptor_bytes=descriptor_bytes,
+        tag_location=address.block,
+    )
     if tag is None or tag.identifier not in identifiers:
         return None
     return tag

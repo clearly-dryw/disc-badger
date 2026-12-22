@@ -77,7 +77,10 @@ def test_structure_label_is_its_first_name(
     iso9660_name: str | None,
     label: str,
 ) -> None:
-    sectors = make_udf_sectors(logical_volume_identifier, volume_identifier)
+    sectors = make_udf_sectors(
+        logical_volume_identifier=logical_volume_identifier,
+        volume_identifier=volume_identifier,
+    )
     if iso9660_name is not None:
         sectors[ISO9660_PRIMARY_LBA] = make_iso9660_primary_volume_descriptor(
             iso9660_name,
@@ -90,10 +93,10 @@ def test_structure_label_in_16_bit_characters() -> None:
     for first_lba in (MAIN_SEQUENCE_LBA, RESERVE_SEQUENCE_LBA):
         lba = first_lba + LOGICAL_OFFSET
         sectors[lba] = with_bytes(
-            make_logical_volume_descriptor(lba),
+            sector=make_logical_volume_descriptor(lba),
             offset=84,  # Logical Volume Identifier
             data=encode_dstring(
-                "Ünïcode 映画",
+                text="Ünïcode 映画",
                 size_bytes=128,
                 compression_id=COMPRESSION_ID_16_BITS,
             ),
@@ -113,14 +116,14 @@ def test_structure_needs_its_udf_volume() -> None:
         _ = read_structure(iso9660_only)
     with pytest.raises(UnreadError):
         # It raises, so there is no result to use.
-        _ = read_structure({}, unread=ANCHOR_SEARCH_LBAS)
+        _ = read_structure(sectors={}, unread=ANCHOR_SEARCH_LBAS)
 
 
 def test_structure_label_needs_no_iso9660_sector_when_udf_names_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     structure = read_structure(
-        make_udf_sectors(),
+        sectors=make_udf_sectors(),
         unread=(ISO9660_PRIMARY_LBA,),
     )
     assert structure.label == "MY_DISC"
@@ -132,7 +135,7 @@ def test_structure_label_is_none_if_iso9660_sector_is_unread(
 ) -> None:
     with caplog.at_level(logging.WARNING):
         structure = read_structure(
-            make_udf_sectors(
+            sectors=make_udf_sectors(
                 logical_volume_identifier="",
                 volume_identifier="",
             ),

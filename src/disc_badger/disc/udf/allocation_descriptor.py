@@ -136,7 +136,10 @@ def parse_long_ad(
     extent_length = parse_uint(long_ad[_AD_EXTENT_LENGTH_BYTES])
     return UdfExtentRecorded(
         address=UdfBlockAddress(
-            partition=find_partition(partitions, reference),
+            partition=find_partition(
+                partitions=partitions,
+                reference=reference,
+            ),
             block=parse_uint(long_ad[_AD_BLOCK_BYTES]),
         ),
         size_bytes=extent_length & _EXTENT_LENGTH_MASK,
@@ -198,8 +201,8 @@ def parse_allocation_descriptors(
         # short_ad's are in the list's own.
         extent_partition = (
             find_partition(
-                partitions,
-                parse_uint(descriptor[_AD_PARTITION_REFERENCE_BYTES]),
+                partitions=partitions,
+                reference=parse_uint(descriptor[_AD_PARTITION_REFERENCE_BYTES]),
             )
             if allocation_type == _ALLOCATION_LONG_ADS
             else partition

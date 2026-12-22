@@ -247,7 +247,7 @@ def parse_file_entry(
     """
     # Check it's a File Entry of either kind.
     descriptor_location = describe_block(address)
-    tag = parse_tag(entry, tag_location=address.block)
+    tag = parse_tag(descriptor_bytes=entry, tag_location=address.block)
     if tag is None or tag.identifier not in _FILE_ENTRY_LAYOUTS:
         names = " or ".join(
             identifier.name for identifier in _FILE_ENTRY_LAYOUTS
@@ -259,7 +259,10 @@ def parse_file_entry(
     # Use it even with a bad CRC, as its caller found no other copy with a good
     # one.
     if tag.bad_crc:
-        log_bad_crc(identifier, descriptor_location)
+        log_bad_crc(
+            identifier=identifier,
+            descriptor_location=descriptor_location,
+        )
 
     # Check the entry is recorded once, as on a pressed disc.
     strategy_type = parse_uint(entry[_ICB_STRATEGY_TYPE_BYTES])

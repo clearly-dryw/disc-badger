@@ -485,7 +485,7 @@ def _group_comment_blocks(
         if block and (number != last_number + 1 or column != block_column):
             yield block
             block = []
-        block.append(_extract_comment(line, number=number, column=column))
+        block.append(_extract_comment(line=line, number=number, column=column))
         block_column = column
         last_number = number
     if block:
@@ -506,7 +506,7 @@ def _extract_comment_regions(source: str) -> list[list[Line]]:
     tokens = tokenize.generate_tokens(io.StringIO(source).readline)
     starts = [token.start for token in tokens if token.type == tokenize.COMMENT]
     at_end = [
-        [_extract_comment(lines[number - 1], number=number, column=column)]
+        [_extract_comment(line=lines[number - 1], number=number, column=column)]
         for number, column in starts
         if lines[number - 1][:column].strip()
     ]
@@ -1235,7 +1235,7 @@ def find_args_problems(source: str) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for node, docstring in _list_documented_functions(source):
         number = node.body[0].lineno
-        listed = _parse_section_names(docstring, heading="Args")
+        listed = _parse_section_names(docstring=docstring, heading="Args")
         if listed is None and _list_parameters_to_document(node):
             found.append((number, _MESSAGE_NO_ARGS))
         parameters = _list_parameters(node)
@@ -1271,7 +1271,10 @@ def find_attribute_problems(source: str) -> list[tuple[int, str]]:
             continue
         number = node.body[0].lineno
         attributes = _list_public_attributes(node)
-        listed = _parse_section_names(docstring, heading="Attributes") or []
+        listed = (
+            _parse_section_names(docstring=docstring, heading="Attributes")
+            or []
+        )
         found += [
             (number, f"list the attribute {name} in an Attributes section")
             for name in attributes

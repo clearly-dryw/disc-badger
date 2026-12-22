@@ -29,10 +29,10 @@ def test_decode_compressed_unicode_refuses_an_unknown_compression() -> None:
 @pytest.mark.parametrize(
     ("raw", "text"),
     [
-        (encode_dstring("MY_DISC", size_bytes=32), "MY_DISC"),
+        (encode_dstring(text="MY_DISC", size_bytes=32), "MY_DISC"),
         (
             encode_dstring(
-                "Ünïcode 映画",
+                text="Ünïcode 映画",
                 size_bytes=32,
                 compression_id=COMPRESSION_ID_16_BITS,
             ),

@@ -77,7 +77,7 @@ class FileSourceUdf(FileSource):
         file_entry = self._file_system.read_file_entry(address)
         if address == self._file_system.root_address:
             file_entry.check_file_type(
-                udf.FileType.DIRECTORY,
+                file_type=udf.FileType.DIRECTORY,
                 description="the root directory",
             )
         return file_entry
@@ -109,8 +109,8 @@ class FileSourceUdf(FileSource):
         # unique once case folded, as reading the directory skips any that
         # aren't.
         udf_directory = self._file_system.read_directory(
-            file_entry,
-            location.path,
+            directory=file_entry,
+            path=location.path,
         )
         directory = _Directory(
             entries={
@@ -238,7 +238,7 @@ class FileSourceUdf(FileSource):
         if file_entry.file_type == udf.FileType.DIRECTORY:
             raise IsADirectoryError(f"{path!a} is a directory")
         file_entry.check_file_type(
-            udf.FileType.FILE,
+            file_type=udf.FileType.FILE,
             description=f"the file {path!a}",
         )
         if file_entry.size_bytes > READ_FILE_MAX_SIZE_BYTES:
@@ -249,7 +249,7 @@ class FileSourceUdf(FileSource):
             raise DiscFormatError(message)
 
         return self._file_system.read_file_range(
-            file_entry,
+            file_entry=file_entry,
             offset=0,
             size_bytes=file_entry.size_bytes,
         )

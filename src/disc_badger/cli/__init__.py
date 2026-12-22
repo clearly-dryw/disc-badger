@@ -130,7 +130,7 @@ def _run_command_line(argv: list[str] | None) -> ExitCode:
         dest="command",
         metavar="<command>",
     )
-    _add_options(parser, version_line=version_text())
+    _add_options(parser=parser, version_line=version_text())
 
     # Give each command its own parser, so `disc-badger eject --help` shows only
     # eject's arguments.
@@ -142,7 +142,7 @@ def _run_command_line(argv: list[str] | None) -> ExitCode:
             formatter_class=HelpFormatter,
             add_help=False,  # _add_options adds our own -h
         )
-        _add_options(command_parser, version_line=None)
+        _add_options(parser=command_parser, version_line=None)
         command.configure(command_parser)
         # Have parsing put the chosen command's run method in `args.run`, so
         # calling it below needs no list of names to check against.

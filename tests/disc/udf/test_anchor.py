@@ -44,7 +44,7 @@ def test_read_anchor_falls_back_to_the_last_sector(
     if first_copy == "bad checksum":
         sectors[256] = with_bad_checksum(sectors[256])
     source = make_sector_source(
-        sectors,
+        sectors=sectors,
         unread=(256,) if first_copy == "unread" else (),
     )
     assert read_anchor(source) == EXPECTED_EXTENTS
@@ -63,7 +63,7 @@ def test_read_anchor_prefers_a_copy_without_a_bad_crc(
 ) -> None:
     sectors = make_udf_sectors()
     sectors[256] = with_bad_crc(sectors[256])
-    sectors[1023] = make_anchor(1023, reserve_lba=None)
+    sectors[1023] = make_anchor(lba=1023, reserve_lba=None)
     assert read_anchor(make_sector_source(sectors)) == EXPECTED_EXTENTS[:1]
     assert not caplog.records
 
@@ -96,7 +96,7 @@ def test_read_anchor_raises_when_no_copy_is_valid() -> None:
 
 
 def test_read_anchor_raises_unread_when_no_copy_was_read() -> None:
-    source = make_sector_source({}, unread=ANCHOR_SEARCH_LBAS)
+    source = make_sector_source(sectors={}, unread=ANCHOR_SEARCH_LBAS)
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
         _ = read_anchor(source)

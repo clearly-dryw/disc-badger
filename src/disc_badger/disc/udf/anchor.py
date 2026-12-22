@@ -59,8 +59,11 @@ def _parse_anchor(anchor: bytes) -> list[Extent]:
     Args:
         anchor: The anchor's sector.
     """
-    main = parse_extent(anchor, _MAIN_EXTENT_OFFSET)
-    reserve = parse_extent(anchor, _RESERVE_EXTENT_OFFSET)
+    main = parse_extent(descriptor_bytes=anchor, offset=_MAIN_EXTENT_OFFSET)
+    reserve = parse_extent(
+        descriptor_bytes=anchor,
+        offset=_RESERVE_EXTENT_OFFSET,
+    )
     return [main, reserve] if reserve.size_bytes else [main]
 
 
@@ -96,7 +99,7 @@ def read_anchor(source: SectorSource) -> list[Extent]:
 
         # Skip a sector that isn't an anchor: one with no valid tag, or a tag of
         # another kind.
-        anchor_tag = parse_tag(anchor_sector, tag_location=lba)
+        anchor_tag = parse_tag(descriptor_bytes=anchor_sector, tag_location=lba)
         if anchor_tag is None or (
             anchor_tag.identifier
             != TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER
@@ -124,7 +127,7 @@ def read_anchor(source: SectorSource) -> list[Extent]:
     # the volume.
     lba, anchor_sector = bad_crc_anchors[0]
     log_bad_crc(
-        TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER,
-        f"sector {lba}",
+        identifier=TagIdentifier.ANCHOR_VOLUME_DESCRIPTOR_POINTER,
+        descriptor_location=f"sector {lba}",
     )
     return _parse_anchor(anchor_sector)

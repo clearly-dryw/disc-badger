@@ -613,18 +613,23 @@ def parse_drive_description(raw: bytes) -> DriveDescription:
     # Read the text fields and the connection.
     return DriveDescription(
         vendor=_parse_descriptor_text(
-            raw,
-            _parse_descriptor_field(raw, "VendorIdOffset"),
+            raw=raw,
+            offset=_parse_descriptor_field(raw=raw, field="VendorIdOffset"),
         ),
         product=_parse_descriptor_text(
-            raw,
-            _parse_descriptor_field(raw, "ProductIdOffset"),
+            raw=raw,
+            offset=_parse_descriptor_field(raw=raw, field="ProductIdOffset"),
         ),
         revision=_parse_descriptor_text(
-            raw,
-            _parse_descriptor_field(raw, "ProductRevisionOffset"),
+            raw=raw,
+            offset=_parse_descriptor_field(
+                raw=raw,
+                field="ProductRevisionOffset",
+            ),
         ),
-        connection=bus_type_report(_parse_descriptor_field(raw, "BusType")),
+        connection=bus_type_report(
+            _parse_descriptor_field(raw=raw, field="BusType")
+        ),
     )
 
 

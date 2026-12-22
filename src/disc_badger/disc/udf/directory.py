@@ -248,7 +248,7 @@ def parse_fid(
     # checked, as a FID sits partway through a directory's data, which may even
     # be in the directory's File Entry.
     tag = parse_tag(
-        directory_data[offset : offset + size_bytes],
+        descriptor_bytes=directory_data[offset : offset + size_bytes],
         tag_location=None,
     )
     if (
@@ -306,7 +306,10 @@ def parse_directory_entry(
 
     return UdfDirectoryEntry(
         name=name,
-        address=parse_long_ad(fields.icb, partitions=partitions).address,
+        address=parse_long_ad(
+            long_ad=fields.icb,
+            partitions=partitions,
+        ).address,
     )
 
 
@@ -335,7 +338,7 @@ def parse_fid_list(
 
         # Parse the next FID. If it isn't valid, those after it can't be found.
         try:
-            fields = parse_fid(directory_data, offset=offset)
+            fields = parse_fid(directory_data=directory_data, offset=offset)
         except DiscFormatError as error:
             return FidList(
                 fids=tuple(fids),
@@ -372,16 +375,20 @@ def parse_directory(
         # Use a FID with a bad CRC all the same: the caller tried other copies.
         if fields.bad_crc:
             log_bad_crc(
-                TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
-                f"directory {path!a} (FID {fid_number})",
+                identifier=TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
+                descriptor_location=f"directory {path!a} (FID {fid_number})",
             )
 
         # Find the entry it gives. Skip a FID that can't be used, logging why,
         # and one that gives none.
         try:
-            entry = parse_directory_entry(fields, partitions=partitions)
+            entry = parse_directory_entry(fields=fields, partitions=partitions)
         except DiscFormatError as error:
-            _log_skipped_fid(path, fid_number=fid_number, reason=str(error))
+            _log_skipped_fid(
+                path=path,
+                fid_number=fid_number,
+                reason=str(error),
+            )
             continue
         if entry is None:
             continue
@@ -391,7 +398,7 @@ def parse_directory(
         folded_name = entry.name.casefold()
         if folded_name in folded_names:
             _log_skipped_fid(
-                path,
+                path=path,
                 fid_number=fid_number,
                 reason=f"{entry.name!a} is listed already, ignoring case",
             )

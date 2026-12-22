@@ -202,7 +202,7 @@ def test_a_device_that_says_it_isnt_optical_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     disk = make_inquiry_answer(PeripheralDeviceType.DIRECT_ACCESS_BLOCK)
-    assert _eject_device(disk, capsys) == (
+    assert _eject_device(inquiry_answer=disk, capsys=capsys) == (
         "D: isn't an optical drive (SCSI device type 0x00: direct access block "
         "device, such as a magnetic disk). Check its letter.\n"
     )
@@ -212,10 +212,10 @@ def test_a_drive_that_isnt_connected_says_to_check_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     not_connected = make_inquiry_answer(
-        PeripheralDeviceType.CD_DVD,
+        device_type=PeripheralDeviceType.CD_DVD,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
-    assert _eject_device(not_connected, capsys) == (
+    assert _eject_device(inquiry_answer=not_connected, capsys=capsys) == (
         "D: has no device connected (SCSI peripheral qualifier 001b: not "
         "connected). Check that the drive is plugged in and switched on.\n"
     )
@@ -224,7 +224,7 @@ def test_a_drive_that_isnt_connected_says_to_check_it(
 def test_a_device_that_doesnt_say_what_it_is_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _eject_device(OS_FAILED, capsys) == (
+    assert _eject_device(inquiry_answer=OS_FAILED, capsys=capsys) == (
         "D: didn't say what kind of device it is (Windows error 121: the drive "
         "didn't answer in time). Press its eject button.\n"
     )
@@ -234,7 +234,7 @@ def test_a_device_with_unreadable_inquiry_data_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     no_data = GOOD  # GOOD, but with no INQUIRY data
-    assert _eject_device(no_data, capsys) == (
+    assert _eject_device(inquiry_answer=no_data, capsys=capsys) == (
         "D: said what kind of device it is in a form Disc Badger can't read "
         "(INQUIRY data is 0 bytes: at least 36 bytes required). Press its "
         "eject button.\n"

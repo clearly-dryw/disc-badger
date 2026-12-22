@@ -87,7 +87,7 @@ def test_file_source_udf_raises_unread_for_a_file_not_read(
     # A directory that wasn't read may hold the name, so it isn't missing.
     sectors = make_udf_sectors_with_files(FILES)
     file_source = make_file_source(
-        make_sector_source(sectors, unread=(unread_lba,))
+        make_sector_source(sectors=sectors, unread=(unread_lba,))
     )
     with pytest.raises(UnreadError) as error_info:
         # It raises, so there is no result to use.
@@ -100,7 +100,7 @@ def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
     # need its File Entry.
     sectors = make_udf_sectors_with_files(FILES)
     file_source = make_file_source(
-        make_sector_source(sectors, unread=(PLAYLIST_LBA,))
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_LBA,))
     )
     for operation in (
         lambda: file_source.list_directory("BDMV/PLAYLIST"),
@@ -132,7 +132,10 @@ def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
     # A volume whose root isn't a directory has no files, so it isn't valid,
     # rather than empty.
     sectors = make_udf_sectors_with_files(FILES)
-    sectors[ROOT_LBA] = make_file_entry(ROOT_BLOCK, file_type=PLAIN_FILE_TYPE)
+    sectors[ROOT_LBA] = make_file_entry(
+        block=ROOT_BLOCK,
+        file_type=PLAIN_FILE_TYPE,
+    )
     file_source = make_file_source(make_sector_source(sectors))
     message = r"^the root directory has file type 5, not 4$"
     for path in ("", "BDMV"):
@@ -154,7 +157,11 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
     # in its File Entry from byte 176. B's has no valid tag, so the list ends
     # before it, and B may be there.
     sectors = make_udf_sectors_with_files({"A/X": b"", "B/Y": b""})
-    sectors[ROOT_LBA] = with_bytes(sectors[ROOT_LBA], offset=256, data=b"\0")
+    sectors[ROOT_LBA] = with_bytes(
+        sector=sectors[ROOT_LBA],
+        offset=256,
+        data=b"\0",
+    )
     file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("/") == ("A",)
     assert file_source.is_directory("A")
@@ -178,7 +185,7 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     # A's File Entry is in the block after the root directory's.
     sectors = make_udf_sectors_with_files({"A": b"B"})
     sectors[ROOT_LBA + 1] = make_file_entry(
-        ROOT_BLOCK + 1,
+        block=ROOT_BLOCK + 1,
         file_type=SYMBOLIC_LINK_FILE_TYPE,
     )
     file_source = make_file_source(make_sector_source(sectors))

@@ -715,7 +715,9 @@ def _with_field(
 
 
 def test_text_with_no_offset_is_none() -> None:
-    parsed = parse_drive_description(_with_field("ProductIdOffset", 0))
+    parsed = parse_drive_description(
+        _with_field(field="ProductIdOffset", value=0)
+    )
     assert parsed.product is None
 
 
@@ -728,13 +730,17 @@ def test_text_with_no_offset_is_none() -> None:
     ],
 )
 def test_text_inside_the_fields_is_none(offset: int) -> None:
-    parsed = parse_drive_description(_with_field("VendorIdOffset", offset))
+    parsed = parse_drive_description(
+        _with_field(field="VendorIdOffset", value=offset)
+    )
     assert parsed.vendor is None
 
 
 def test_text_past_what_windows_returned_is_none() -> None:
     past = len(STORAGE_DESCRIPTOR_OPTICAL_DRIVE)
-    parsed = parse_drive_description(_with_field("VendorIdOffset", past))
+    parsed = parse_drive_description(
+        _with_field(field="VendorIdOffset", value=past)
+    )
     assert parsed.vendor is None
 
 

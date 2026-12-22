@@ -206,7 +206,10 @@ def parse_partition_map(
             )
             raise DiscFormatError(message)
         number = parse_uint(partition_map[_MAP_TYPE_1_PARTITION_NUMBER_BYTES])
-        return _parse_partition(number, partition_descriptors)
+        return _parse_partition(
+            number=number,
+            partition_descriptors=partition_descriptors,
+        )
 
     # Every other map must be a Type 2 map, of a Type 2 map's size.
     if map_type != _MAP_TYPE_2:
@@ -232,7 +235,10 @@ def parse_partition_map(
         message = f"unsupported partition type {identifier!a}"
         raise DiscFormatError(message)
     number = parse_uint(partition_map[_MAP_TYPE_2_PARTITION_NUMBER_BYTES])
-    partition = _parse_partition(number, partition_descriptors)
+    partition = _parse_partition(
+        number=number,
+        partition_descriptors=partition_descriptors,
+    )
 
     # A sparable partition reads like a physical one, as pressed discs have no
     # defects to remap.

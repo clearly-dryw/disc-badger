@@ -30,7 +30,7 @@ def test_transport_fake_answers_inquiry_as_an_optical_drive() -> None:
 
 def test_make_inquiry_answer_sets_the_type_and_qualifier() -> None:
     answer = make_inquiry_answer(
-        PeripheralDeviceType.PRINTER,
+        device_type=PeripheralDeviceType.PRINTER,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
     inquiry = InquiryData.parse(answer.data)

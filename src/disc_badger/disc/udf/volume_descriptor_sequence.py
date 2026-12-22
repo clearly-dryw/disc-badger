@@ -127,14 +127,17 @@ def _keep(
         descriptor: The descriptor just read.
     """
     if descriptor.identifier == TagIdentifier.PRIMARY_VOLUME_DESCRIPTOR:
-        if _prevails(descriptor, volume_descriptors.primary):
+        if _prevails(descriptor=descriptor, kept=volume_descriptors.primary):
             volume_descriptors.primary = descriptor
     elif descriptor.identifier == TagIdentifier.LOGICAL_VOLUME_DESCRIPTOR:
-        if _prevails(descriptor, volume_descriptors.logical):
+        if _prevails(descriptor=descriptor, kept=volume_descriptors.logical):
             volume_descriptors.logical = descriptor
     elif descriptor.identifier == TagIdentifier.PARTITION_DESCRIPTOR:
         number = parse_uint(descriptor.data[_PARTITION_NUMBER_BYTES])
-        if _prevails(descriptor, volume_descriptors.partitions.get(number)):
+        if _prevails(
+            descriptor=descriptor,
+            kept=volume_descriptors.partitions.get(number),
+        ):
             volume_descriptors.partitions[number] = descriptor
 
 
@@ -168,7 +171,7 @@ def read_volume_descriptors(
 
         # Skip a sector that isn't a descriptor the walk uses: one with no valid
         # tag, or of another kind.
-        tag = parse_tag(sector, tag_location=lba)
+        tag = parse_tag(descriptor_bytes=sector, tag_location=lba)
         if tag is None or tag.identifier not in _VOLUME_DESCRIPTOR_IDENTIFIERS:
             lba += 1
             continue
@@ -180,7 +183,10 @@ def read_volume_descriptors(
         # At a pointer to the next extent, follow it. If it leads back, or
         # `_SEQUENCE_MAX_POINTERS` have been followed, stop.
         if tag.identifier == TagIdentifier.VOLUME_DESCRIPTOR_POINTER:
-            next_extent = parse_extent(sector, _NEXT_EXTENT_OFFSET)
+            next_extent = parse_extent(
+                descriptor_bytes=sector,
+                offset=_NEXT_EXTENT_OFFSET,
+            )
             if (
                 pointers_followed == _SEQUENCE_MAX_POINTERS
                 or next_extent.lba in followed_extent_lbas
@@ -195,8 +201,8 @@ def read_volume_descriptors(
         # If the volume is read from the descriptor, and it prevails over the
         # one kept, keep it.
         _keep(
-            volume_descriptors,
-            VolumeDescriptor(
+            volume_descriptors=volume_descriptors,
+            descriptor=VolumeDescriptor(
                 identifier=TagIdentifier(tag.identifier),
                 lba=lba,
                 sequence_number=parse_uint(sector[_SEQUENCE_NUMBER_BYTES]),

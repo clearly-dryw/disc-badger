@@ -41,7 +41,7 @@ def test_wait_gives_up_after_its_timeout_and_can_wait_again() -> None:
     future = background.start(blocked)
     with pytest.raises(TimeoutError):
         # It raises, so there is no result to use.
-        _ = background.wait(future, timeout_s=0)
+        _ = background.wait(future=future, timeout_s=0)
     release.set()
     assert background.wait(future) == "done"
 

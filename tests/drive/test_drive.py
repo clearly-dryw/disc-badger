@@ -90,7 +90,7 @@ def test_a_device_that_isnt_optical_is_refused() -> None:
 
 def test_an_optical_drive_that_isnt_connected_is_refused() -> None:
     not_connected = make_inquiry_answer(
-        PeripheralDeviceType.CD_DVD,
+        device_type=PeripheralDeviceType.CD_DVD,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
     error = _catch_connect_error(not_connected)
@@ -100,7 +100,7 @@ def test_an_optical_drive_that_isnt_connected_is_refused() -> None:
 
 def test_the_device_type_is_checked_before_the_qualifier() -> None:
     disk_not_connected = make_inquiry_answer(
-        PeripheralDeviceType.DIRECT_ACCESS_BLOCK,
+        device_type=PeripheralDeviceType.DIRECT_ACCESS_BLOCK,
         qualifier=PeripheralQualifier.NOT_CONNECTED,
     )
     error = _catch_connect_error(disk_not_connected)

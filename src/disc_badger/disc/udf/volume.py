@@ -168,8 +168,8 @@ def _parse_partition_maps(
             raise DiscFormatError(message)
         partitions.append(
             parse_partition_map(
-                lvd[map_offset:map_end],
-                partition_descriptors,
+                partition_map=lvd[map_offset:map_end],
+                partition_descriptors=partition_descriptors,
             ),
         )
         map_offset = map_end
@@ -202,12 +202,15 @@ def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
 
     # Read the partitions the volume's maps name, each from its Partition
     # Descriptor.
-    partitions = _parse_partition_maps(lvd, volume_descriptors.partitions)
+    partitions = _parse_partition_maps(
+        lvd=lvd,
+        partition_descriptors=volume_descriptors.partitions,
+    )
 
     # Find the File Set Descriptor, in one of those partitions.
     file_set_extent = parse_long_ad(
-        lvd[_LOGICAL_VOLUME_CONTENTS_USE_BYTES],
-        partitions,
+        long_ad=lvd[_LOGICAL_VOLUME_CONTENTS_USE_BYTES],
+        partitions=partitions,
     )
 
     primary = volume_descriptors.primary
@@ -251,7 +254,10 @@ def read_volume(source: SectorSource) -> UdfVolume:
     for extent in volume_descriptor_sequence_extents:
         # Read the sequence's volume. If it can't be used, skip it, retaining
         # why, to report if no sequence can be.
-        volume_descriptors = read_volume_descriptors(source, extent)
+        volume_descriptors = read_volume_descriptors(
+            source=source,
+            first_extent=extent,
+        )
         try:
             volume = _parse_volume(volume_descriptors)
         except (UnreadError, DiscFormatError) as error:
@@ -280,5 +286,8 @@ def read_volume(source: SectorSource) -> UdfVolume:
     # made wrongly, or is a crafted copy.
     volume_descriptors, volume = bad_crc_sequences[0]
     for descriptor in volume_descriptors.find_bad_crc_descriptors():
-        log_bad_crc(descriptor.identifier, f"sector {descriptor.lba}")
+        log_bad_crc(
+            identifier=descriptor.identifier,
+            descriptor_location=f"sector {descriptor.lba}",
+        )
     return volume
