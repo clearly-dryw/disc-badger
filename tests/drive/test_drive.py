@@ -7,11 +7,11 @@ import pytest
 from disc_badger import drive
 from disc_badger.drive import CommandError, commands
 from disc_badger.drive.commands import (
-    EJECT,
-    INQUIRY,
-    UNLOCK,
     CommandNotAllowedError,
     DriveCommand,
+    make_eject,
+    make_inquiry,
+    make_unlock,
 )
 from disc_badger.drive.inquiry import PeripheralDeviceType, PeripheralQualifier
 from disc_badger.drive.scsi_status import ScsiStatus
@@ -35,6 +35,11 @@ from tests.fakes import (
     make_inquiry_answer,
     pretend_windows,
 )
+
+# The commands `Drive` sends, built once for the tests to compare against.
+INQUIRY = make_inquiry()
+UNLOCK = make_unlock()
+EJECT = make_eject()
 
 
 def _catch_connect_error(inquiry_answer: CommandResult) -> DriveConnectError:
@@ -272,7 +277,7 @@ def test_a_refused_command_is_never_sent(
 ) -> None:
     # Make eject send a command the allowlist refuses: locking the tray.
     lock = DriveCommand(cdb=bytes.fromhex("1E 00 00 00 01 00"), timeout_s=10)
-    monkeypatch.setattr(commands, "EJECT", lock)
+    monkeypatch.setattr(commands, "make_eject", lambda: lock)
     fake = TransportFake(GOOD)  # only the unlock is sent
     with pytest.raises(CommandNotAllowedError):
         drive.Drive(fake).eject()
@@ -287,7 +292,7 @@ def test_each_command_keeps_its_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     longer = DriveCommand(cdb=EJECT.cdb, timeout_s=60)
-    monkeypatch.setattr(commands, "EJECT", longer)
+    monkeypatch.setattr(commands, "make_eject", lambda: longer)
     fake = TransportFake(GOOD, GOOD)
     drive.Drive(fake).eject()
     assert fake.sent[-1] == (EJECT.cdb, 60)

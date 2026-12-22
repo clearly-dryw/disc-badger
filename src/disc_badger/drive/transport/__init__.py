@@ -213,7 +213,7 @@ class DriveAnswer:
         sense_data: The drive's report on the command, or None when it sent
             none.
         data: The data the drive sent back: only what arrived, and only with
-            GOOD. Empty for a command that receives none, such as EJECT. A
+            GOOD. Empty for a command that receives none, such as an eject. A
             command may receive less than it asked for; `len(data)` says how
             much.
     """

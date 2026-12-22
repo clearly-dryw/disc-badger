@@ -6,7 +6,7 @@ import hashlib
 import pytest
 
 from disc_badger.drive import Drive
-from disc_badger.drive.commands import EJECT, INQUIRY
+from disc_badger.drive.commands import make_eject, make_inquiry
 from disc_badger.drive.scsi_status import ScsiStatus
 from disc_badger.drive.sense_data import SenseCode, SenseData
 from disc_badger.drive.transport import (
@@ -65,6 +65,10 @@ from tests.fakes import (
     TransportWindowsCFake,
     WindowsAnswer,
 )
+
+# Commands to send, built once for every test.
+INQUIRY = make_inquiry()
+EJECT = make_eject()
 
 # The layout the 64-bit C headers give, padding included. It's written out
 # rather than computed, so the tests compare ctypes with the headers, not with

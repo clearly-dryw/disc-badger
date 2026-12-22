@@ -2,7 +2,7 @@
 import pytest
 
 from disc_badger.disc import SECTOR_SIZE_BYTES, UnreadError
-from disc_badger.drive.commands import EJECT, INQUIRY
+from disc_badger.drive.commands import make_eject, make_inquiry
 from disc_badger.drive.inquiry import (
     InquiryData,
     PeripheralDeviceType,
@@ -19,6 +19,10 @@ from tests.fakes import (
     make_inquiry_answer,
     make_udf_sectors_with_files,
 )
+
+# Commands to send, built once for every test.
+INQUIRY = make_inquiry()
+EJECT = make_eject()
 
 
 def test_transport_fake_answers_inquiry_as_an_optical_drive() -> None:

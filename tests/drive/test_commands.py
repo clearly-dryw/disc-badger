@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import inspect
+
 import pytest
 
 from disc_badger.drive import commands
 from disc_badger.drive.commands import (
     ALLOWLIST,
-    EJECT,
-    INQUIRY,
     CommandNotAllowedError,
     DriveCommand,
     Opcode,
@@ -17,14 +17,17 @@ from disc_badger.drive.commands import (
     OpcodeStartStopUnit,
 )
 
-# Every command constant, and a read: reads are built for each address.
+# Every command whose `make_...` function takes no arguments, and a read: reads
+# are built for each address.
 EVERY_COMMAND = [
     *[
-        command
-        for command in vars(commands).values()
-        if isinstance(command, DriveCommand)
+        make()
+        for name, make in vars(commands).items()
+        if name.startswith("make_")
+        and inspect.signature(make).return_annotation is DriveCommand
+        and not inspect.signature(make).parameters
     ],
-    commands.read_sectors(lba=16, sector_count=2),
+    commands.make_read(lba=16, sector_count=2),
 ]
 
 OPCODE_COUNT = 256  # an opcode is one byte
@@ -166,7 +169,7 @@ def test_each_rule_checks_the_opcode_too(command: DriveCommand) -> None:
 def test_a_read_puts_the_address_and_count_in_order() -> None:
     # Written out, so a wrong layout can't pass unnoticed: the address in bytes
     # 2 to 5 and the count in bytes 6 to 9, most significant byte first.
-    read = commands.read_sectors(lba=0x01020304, sector_count=32)
+    read = commands.make_read(lba=0x01020304, sector_count=32)
     assert read.cdb == bytes.fromhex("A8 00 01 02 03 04 00 00 00 20 00 00")
     assert read.data_in_size_bytes == 32 * 2048
     assert read.timeout_s == READ_TIMEOUT_S
@@ -182,12 +185,12 @@ def test_reads_within_the_rule_are_allowed(
     sector_count: int,
 ) -> None:
     commands.check_allowed(
-        commands.read_sectors(lba=lba, sector_count=sector_count),
+        commands.make_read(lba=lba, sector_count=sector_count),
     )
 
 
 def test_the_timeout_doesnt_affect_the_allowlist() -> None:
-    longer = DriveCommand(cdb=commands.EJECT.cdb, timeout_s=60)
+    longer = DriveCommand(cdb=commands.make_eject().cdb, timeout_s=60)
     commands.check_allowed(longer)
 
 
@@ -205,16 +208,24 @@ def test_inquiry_may_ask_for_less_data() -> None:
     ("command", "reason"),
     [
         (
-            DriveCommand(cdb=INQUIRY.cdb, timeout_s=10, data_in_size_bytes=95),
+            DriveCommand(
+                cdb=commands.make_inquiry().cdb,
+                timeout_s=10,
+                data_in_size_bytes=95,
+            ),
             "has room for 95 bytes back, but the CDB asks for 96",
         ),
         (
-            DriveCommand(cdb=EJECT.cdb, timeout_s=30, data_in_size_bytes=8),
+            DriveCommand(
+                cdb=commands.make_eject().cdb,
+                timeout_s=30,
+                data_in_size_bytes=8,
+            ),
             "has room for 8 bytes back, but the CDB asks for 0",
         ),
         (  # 2 sectors are 4,096 bytes
             DriveCommand(
-                cdb=commands.read_sectors(lba=16, sector_count=2).cdb,
+                cdb=commands.make_read(lba=16, sector_count=2).cdb,
                 timeout_s=120,
                 data_in_size_bytes=2048,
             ),

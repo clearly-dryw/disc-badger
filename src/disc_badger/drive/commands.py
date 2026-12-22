@@ -3,8 +3,8 @@
 
 The commands are SCSI commands. `Drive._send` calls `check_allowed` on every
 command; anything the allowlist refuses never reaches the drive. Each family of
-commands sharing an opcode is an `Opcode` subclass, holding its layout, its
-rule, and its commands.
+commands sharing an opcode is an `Opcode` subclass holding its rule; the
+functions building its commands follow it.
 """
 
 # Everything that can reach a drive is in this file, to be reviewed in one
@@ -64,8 +64,9 @@ class Opcode:
     # checked against its allowed values, and every other byte must be what Disc
     # Badger sends, usually zero. Reserved and vendor-specific bits may mean
     # anything to a drive's firmware, so they are never left unchecked. A family
-    # names the bits its rule and commands use. Its commands are DriveCommand
-    # constants, or functions that build them, at module level.
+    # names the bits its rule and commands use. Each of its commands is built by
+    # a module-level function named `make_...`, even one that never varies, so
+    # every command is made the same way.
 
     opcode: ClassVar[int]
 
@@ -226,12 +227,13 @@ class OpcodeInquiry(Opcode):
         return int.from_bytes(cdb[3:5], byteorder="big")
 
 
-INQUIRY = DriveCommand(
-    cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, INQUIRY_SIZE_BYTES, 0]),
-    timeout_s=10,
-    data_in_size_bytes=INQUIRY_SIZE_BYTES,
-)
-"""Ask the drive what it is, for its standard INQUIRY data."""
+def make_inquiry() -> DriveCommand:
+    """Return the command asking the drive for its standard INQUIRY data."""
+    return DriveCommand(
+        cdb=bytes([OpcodeInquiry.opcode, 0, 0, 0, INQUIRY_SIZE_BYTES, 0]),
+        timeout_s=10,
+        data_in_size_bytes=INQUIRY_SIZE_BYTES,
+    )
 
 
 # The CDB, from MMC-5 section 6.14, table 339::
@@ -283,11 +285,12 @@ class OpcodePreventAllowMediumRemoval(Opcode):
         return 0
 
 
-UNLOCK = DriveCommand(
-    cdb=bytes([OpcodePreventAllowMediumRemoval.opcode, 0, 0, 0, 0, 0]),
-    timeout_s=10,
-)
-"""Unlock the tray, in case another program left it locked."""
+def make_unlock() -> DriveCommand:
+    """Return the command unlocking a tray another program may have locked."""
+    return DriveCommand(
+        cdb=bytes([OpcodePreventAllowMediumRemoval.opcode, 0, 0, 0, 0, 0]),
+        timeout_s=10,
+    )
 
 
 # The CDB, from MMC-5 section 6.40, table 625::
@@ -354,13 +357,14 @@ class OpcodeStartStopUnit(Opcode):
         return 0
 
 
-EJECT = DriveCommand(
-    cdb=bytes(
-        [OpcodeStartStopUnit.opcode, 0, 0, 0, OpcodeStartStopUnit.LOEJ, 0],
-    ),
-    timeout_s=30,
-)
-"""Eject the disc, or the empty tray."""
+def make_eject() -> DriveCommand:
+    """Return the command ejecting the disc, or the empty tray."""
+    return DriveCommand(
+        cdb=bytes(
+            [OpcodeStartStopUnit.opcode, 0, 0, 0, OpcodeStartStopUnit.LOEJ, 0],
+        ),
+        timeout_s=30,
+    )
 
 
 # READ CAPACITY data is always 8 bytes (MMC-5 table 358).
@@ -415,12 +419,13 @@ class OpcodeReadCapacity(Opcode):
         return READ_CAPACITY_SIZE_BYTES
 
 
-READ_CAPACITY = DriveCommand(
-    cdb=bytes([OpcodeReadCapacity.opcode, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-    timeout_s=10,
-    data_in_size_bytes=READ_CAPACITY_SIZE_BYTES,
-)
-"""Ask the drive how many sectors the disc has, and their size."""
+def make_read_capacity() -> DriveCommand:
+    """Return the command asking for the disc's sector count and sector size."""
+    return DriveCommand(
+        cdb=bytes([OpcodeReadCapacity.opcode, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        timeout_s=10,
+        data_in_size_bytes=READ_CAPACITY_SIZE_BYTES,
+    )
 
 
 # The most sectors one read asks for: 32 sectors (64 KiB), one Blu-ray
@@ -505,7 +510,7 @@ class OpcodeRead12(Opcode):
         return cls._parse_transfer_length(cdb) * SECTOR_SIZE_BYTES
 
 
-def read_sectors(
+def make_read(
     lba: int,
     sector_count: int,
 ) -> DriveCommand:

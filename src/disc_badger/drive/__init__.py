@@ -229,7 +229,7 @@ class Drive:
         """
         # Attempt to read the INQUIRY data.
         try:
-            data = self._send_or_raise(commands.INQUIRY)
+            data = self._send_or_raise(commands.make_inquiry())
         except CommandError as error:
             raise DriveConnectError(
                 drive_name=self._transport.drive_name,
@@ -338,9 +338,9 @@ class Drive:
         # Unlock first: a lock another program left behind is the usual reason a
         # drive's eject button stops working. The unlock's result isn't needed,
         # since the eject is sent either way.
-        _ = self._send(commands.UNLOCK)
-        # EJECT returns no data.
-        _ = self._send_or_raise(commands.EJECT)
+        _ = self._send(commands.make_unlock())
+        # The eject returns no data.
+        _ = self._send_or_raise(commands.make_eject())
 
     # Disc ---------------------------------------------------------------------
 
@@ -351,7 +351,9 @@ class Drive:
             CommandError: If the drive doesn't say, as when it has no disc.
             CapacityDataError: If its answer can't be used.
         """
-        return parse_sector_count(self._send_or_raise(commands.READ_CAPACITY))
+        return parse_sector_count(
+            self._send_or_raise(commands.make_read_capacity())
+        )
 
     def read(
         self,
@@ -371,5 +373,5 @@ class Drive:
             The sectors' data, or why there's none.
         """
         return self._send(
-            commands.read_sectors(lba=lba, sector_count=sector_count),
+            commands.make_read(lba=lba, sector_count=sector_count),
         )
