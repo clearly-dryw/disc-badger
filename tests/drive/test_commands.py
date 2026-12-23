@@ -81,6 +81,14 @@ def test_every_family_is_on_the_allowlist() -> None:
     assert expected == ALLOWLIST
 
 
+def test_every_family_has_a_command_to_test() -> None:
+    # The tests that run every command through the allowlist check only the
+    # families with a command in `EVERY_COMMAND`. A family whose `make_...`
+    # functions all take arguments needs a command added there by hand.
+    tested = {ALLOWLIST[command.cdb[0]] for command in EVERY_COMMAND}
+    assert tested == set(ALLOWLIST.values())
+
+
 @pytest.mark.parametrize("command", EVERY_COMMAND)
 def test_every_command_passes_its_familys_rule(command: DriveCommand) -> None:
     commands.check_allowed(command)
