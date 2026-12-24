@@ -127,9 +127,11 @@ _FILE_ENTRY_LAYOUTS = {
 FILE_ENTRY_IDENTIFIERS = tuple(_FILE_ENTRY_LAYOUTS)
 
 
-# The file types Disc Badger uses: a directory's and a file of bytes', from
-# ECMA-167 part 4 section 14.6.6, figure 17, and the metadata files', from UDF
-# 2.60 section 2.2.13.1, among the types that figure leaves to other standards.
+# The file types Disc Badger uses: a directory's and a regular file's, from
+# ECMA-167 part 4 section 14.6.6, figure 17, which describes a regular file as
+# "a sequence of bytes, each of which may be randomly accessed"; and the
+# metadata files', from UDF 2.60 section 2.2.13.1, among the types that figure
+# leaves to other standards.
 @unique
 class FileType(IntEnum):
     """What a file is, from its File Entry."""

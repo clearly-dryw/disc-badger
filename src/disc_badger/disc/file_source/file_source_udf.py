@@ -260,10 +260,10 @@ class FileSourceUdf(FileSource):
             UnreadError: If a sector it needs wasn't read.
             DiscFormatError: If the structures it needs aren't valid, including
                 a partly parsed directory on the way without the name `path`
-                gives; if the file isn't a file of bytes, such as a symbolic
+                gives; if the file isn't a regular file, such as a symbolic
                 link; or if it holds more than `READ_FILE_MAX_SIZE_BYTES`.
         """
-        # Find the file, and check it's a file of bytes, not too large to read
+        # Find the file, and check it's a regular file, not too large to read
         # whole.
         file_entry = self._read_file_entry_at_path(path)
         if file_entry.size_bytes > READ_FILE_MAX_SIZE_BYTES:

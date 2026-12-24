@@ -29,6 +29,8 @@ read through a source, so they work the same whichever one they're given, and
 #   disc's data starts.
 # - Disc image: a file holding a copy of a disc's sectors.
 # - Volume: the files a disc's file system holds, under one name.
+# - Regular file: a file that holds data, not a directory or a symbolic link.
+#   It's the term POSIX and Python use.
 # - Rip folder: the folder Disc Badger keeps a disc's rip in.
 # - IFO file (information file): one of a DVD's files describing its titles and
 #   menus.
