@@ -61,7 +61,10 @@ class FileSourceUdf(FileSource):
         # Each directory read, by where its File Entry is.
         self._directories: dict[UdfBlockAddress, _Directory] = {}
 
-    def _read_file_entry(self, address: UdfBlockAddress) -> UdfFileEntry:
+    def _read_file_entry_at_address(
+        self,
+        address: UdfBlockAddress,
+    ) -> UdfFileEntry:
         """Return what the File Entry at `address` says about its file.
 
         Args:
@@ -101,7 +104,7 @@ class FileSourceUdf(FileSource):
             return directory
 
         # Read its File Entry, and check it's a directory's.
-        file_entry = self._read_file_entry(location.address)
+        file_entry = self._read_file_entry_at_address(location.address)
         if file_entry.file_type != udf.FileType.DIRECTORY:
             return None
 
@@ -165,6 +168,35 @@ class FileSourceUdf(FileSource):
             )
         return location
 
+    def _read_file_entry_at_path(self, path: str) -> UdfFileEntry:
+        """Return the File Entry of the regular file at `path`.
+
+        It finds where the File Entry is from `path`, then reads it as
+        `_read_file_entry_at_address` does.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives, or if the file isn't a regular file, such as a symbolic
+                link.
+        """
+        # Find the file, and check it's a regular file. A symbolic link holds
+        # the path it leads to, not the file's data.
+        file_entry = self._read_file_entry_at_address(self._find(path).address)
+        if file_entry.file_type == udf.FileType.DIRECTORY:
+            raise IsADirectoryError(f"{path!a} is a directory")
+        file_entry.check_file_type(
+            file_type=udf.FileType.FILE,
+            description=f"the file {path!a}",
+        )
+        return file_entry
+
     @override
     def list_directory(self, path: str) -> tuple[str, ...]:
         """Return the names in the directory at `path`, in its order.
@@ -212,7 +244,7 @@ class FileSourceUdf(FileSource):
             return False
         if location.address in self._directories:
             return True
-        file_entry = self._read_file_entry(location.address)
+        file_entry = self._read_file_entry_at_address(location.address)
         return file_entry.file_type == udf.FileType.DIRECTORY
 
     @override
@@ -232,15 +264,8 @@ class FileSourceUdf(FileSource):
                 link; or if it holds more than `READ_FILE_MAX_SIZE_BYTES`.
         """
         # Find the file, and check it's a file of bytes, not too large to read
-        # whole. A symbolic link holds the path it leads to, not the file's
-        # data.
-        file_entry = self._read_file_entry(self._find(path).address)
-        if file_entry.file_type == udf.FileType.DIRECTORY:
-            raise IsADirectoryError(f"{path!a} is a directory")
-        file_entry.check_file_type(
-            file_type=udf.FileType.FILE,
-            description=f"the file {path!a}",
-        )
+        # whole.
+        file_entry = self._read_file_entry_at_path(path)
         if file_entry.size_bytes > READ_FILE_MAX_SIZE_BYTES:
             message = (
                 f"the file {path!a} holds {file_entry.size_bytes} bytes, more "

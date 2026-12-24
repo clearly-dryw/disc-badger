@@ -59,6 +59,23 @@ class FileSourceFake(FileSource):
             assert folded not in self._directories, f"{path!a} is a directory"
             self._files[folded] = data
 
+    def _find_file_data(self, path: str) -> bytes:
+        """Return the data of the file at `path`.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+        """
+        folded = _fold_path(path)
+        if folded in self._directories:
+            raise IsADirectoryError(f"{path!a} is a directory")
+        if folded not in self._files:
+            raise FileNotFoundError(f"no file or directory {path!a}")
+        return self._files[folded]
+
     @override
     def list_directory(self, path: str) -> tuple[str, ...]:
         folded = _fold_path(path)
@@ -74,12 +91,7 @@ class FileSourceFake(FileSource):
 
     @override
     def read_file(self, path: str) -> bytes:
-        folded = _fold_path(path)
-        if folded in self._directories:
-            raise IsADirectoryError(f"{path!a} is a directory")
-        if folded not in self._files:
-            raise FileNotFoundError(f"no file or directory {path!a}")
-        data = self._files[folded]
+        data = self._find_file_data(path)
         if len(data) > READ_FILE_MAX_SIZE_BYTES:
             message = (
                 f"the file {path!a} holds {len(data)} bytes, more than "
