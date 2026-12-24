@@ -20,7 +20,7 @@ from collections.abc import Callable
 from exit_code import ExitCode
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-"""The repository's top folder; every check runs from it."""
+"""The repository's top directory; every check runs from it."""
 
 TESTS = "Tests"
 """The name of the check that runs the tests, which `--no-tests` skips."""
@@ -180,7 +180,7 @@ def list_checks() -> list[tuple[str, Callable[[], bool]]]:
     """Return each check's name and the function that runs it, in order."""
     # Every file is checked unless .gitignore, or an exception in
     # pyproject.toml, leaves it out, so the checks that take files get them from
-    # git rather than from a list of folders.
+    # git rather than from a list of directories.
     #
     # The lock file must match pyproject.toml, and name only PyPI. ruff doesn't
     # re-wrap comments and docstrings, or read files other than Python, so the

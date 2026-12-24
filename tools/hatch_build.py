@@ -54,7 +54,7 @@ def _run_git(
     """Return what git prints for `args`.
 
     Args:
-        root: The folder to run git in.
+        root: The directory to run git in.
         args: The arguments to give git.
 
     Raises:
@@ -109,14 +109,14 @@ def record_build_info(
     record alone: the archive holds the one made with it.
 
     Args:
-        root: The repository's top folder.
+        root: The repository's top directory.
         run_git: Runs git with the given arguments and returns what it prints.
             What it raises if git fails passes on to the caller.
 
     Raises:
         OSError: If the record can't be written.
     """
-    # A checkout has `.git`, a folder, or a file in a linked worktree.
+    # A checkout has `.git`, a directory, or a file in a linked worktree.
     if not (root / ".git").exists():
         return
 

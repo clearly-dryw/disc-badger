@@ -58,7 +58,7 @@ def _run_lock_check(
     """Run the lock check on `lock`, with uv's own check giving its answer.
 
     Args:
-        path: The folder standing in for the repository.
+        path: The directory standing in for the repository.
         monkeypatch: pytest's fixture, which points the check at `path`.
         lock: The lock file's text.
         matches_pyproject: The answer uv's own check gives: whether the lock

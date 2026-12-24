@@ -93,8 +93,8 @@ _MESSAGE_ATTRIBUTE_DOCSTRING = (
     "describe this attribute in its class's Attributes section instead"
 )
 _MESSAGE_EXCEPTION_COMMENT = (
-    "move this exception to pyproject.toml, for a whole file or folder, with a "
-    "reason"
+    "move this exception to pyproject.toml, for a whole file or directory, "
+    "with a reason"
 )
 
 
@@ -346,12 +346,12 @@ _CONTROL_CHARACTER = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
 
 # A comment that switches checks off, for a line, a block, or a whole file,
 # whichever tool reads it: ruff, its formatter, pyright, or another type
-# checker. Exceptions go in pyproject.toml instead, for a whole file or folder,
-# with a reason, where reviewers see every exception in one place. A comment
-# counts at its start or after another `#`, in capitals too, as ruff reads them
-# either way. Any `ruff:`, `flake8:`, or `pyright:` comment counts, even one
-# that makes checks stricter, as its settings belong in pyproject.toml too; ruff
-# still obeys comments meant for flake8, the tool it replaces.
+# checker. Exceptions go in pyproject.toml instead, for a whole file or
+# directory, with a reason, where reviewers see every exception in one place. A
+# comment counts at its start or after another `#`, in capitals too, as ruff
+# reads them either way. Any `ruff:`, `flake8:`, or `pyright:` comment counts,
+# even one that makes checks stricter, as its settings belong in pyproject.toml
+# too; ruff still obeys comments meant for flake8, the tool it replaces.
 _EXCEPTION_COMMENT = re.compile(
     r"(^|#)\s*(noqa|ruff:|flake8:|pyright:|type:\s*ignore"
     r"|fmt:\s*(off|on|skip)|isort:\s*(off|on|skip))",
@@ -1245,7 +1245,7 @@ def _list_files(paths: list[str]) -> Iterator[pathlib.Path]:
     """Yield the files at or under the given paths.
 
     Args:
-        paths: The paths, of files or folders.
+        paths: The paths, of files or directories.
     """
     for path in map(pathlib.Path, paths):
         if path.is_dir():

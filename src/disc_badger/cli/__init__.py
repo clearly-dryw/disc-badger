@@ -62,16 +62,16 @@ def _add_options(
 
 
 def _shorten_path(path: str) -> str:
-    """Return `path` from the folder Python imported it from, if any.
+    """Return `path` from the directory Python imported it from, if any.
 
     Args:
         path: A file's full path, as a traceback gives it.
 
     Returns:
-        `path` from the folder Python imported it from, or `path` as it is.
+        `path` from the directory Python imported it from, or `path` as it is.
     """
-    # The deepest folder Python imports from that holds the file: the package's
-    # own, then the standard library's, and so on.
+    # The deepest directory Python imports from that holds the file: the
+    # package's own, then the standard library's, and so on.
     file = Path(path)
     roots = [Path(entry) for entry in sys.path if entry]
     holders = [root for root in roots if file.is_relative_to(root)]
@@ -87,7 +87,7 @@ def _bug_report(error: Exception) -> str:
     Args:
         error: The exception the bug raised.
     """
-    # Shorten the traceback's file paths, which hold the user's folder and so
+    # Shorten the traceback's file paths, which hold the user's directory and so
     # their account name, since they're asked to publish the report.
     details = _TRACEBACK_FILE.sub(
         lambda match: f"{match[1]}{_shorten_path(match[2])}{match[3]}",

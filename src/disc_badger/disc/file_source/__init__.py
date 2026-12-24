@@ -27,7 +27,7 @@ class FileSource(Protocol):
     """The files of one disc, wherever they come from.
 
     A source may find them in a disc's file system, read from the disc in a
-    drive, a rip folder, or a disc image, or in a folder copied from a disc.
+    drive, a rip folder, or a disc image, or in a directory copied from a disc.
     Paths are as `disc.paths` describes them, and their names are compared
     ignoring case, so a path finds its file whatever case it's written in.
     """

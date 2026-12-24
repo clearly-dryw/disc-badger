@@ -40,7 +40,7 @@ def _make_checkout(root: pathlib.Path) -> pathlib.Path:
     """Make `root` look like a checkout of version 0.1.0.
 
     Args:
-        root: The folder to set up.
+        root: The directory to set up.
 
     Returns:
         The path of its build info record, which doesn't exist yet.

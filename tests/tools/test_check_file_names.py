@@ -11,7 +11,7 @@ from tools import check_all, check_file_names
         "café.py",  # not ASCII
         "with space.txt",  # a space
         "-oops.py",  # looks like an option
-        "docs/-oops/notes.txt",  # the same, in a folder
+        "docs/-oops/notes.txt",  # the same, in a directory
     ],
 )
 def test_a_badly_named_file_is_reported(name: str) -> None:

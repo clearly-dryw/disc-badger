@@ -20,7 +20,7 @@ from typing import Any
 from exit_code import ExitCode
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-"""The repository's top folder, where the lock file and pyproject.toml are."""
+"""The repository's top directory, holding the lock file and pyproject.toml."""
 
 LOCK_FILE = "uv.lock"
 """The lock file, relative to ROOT."""

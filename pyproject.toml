@@ -137,8 +137,8 @@ convention = "google"
 notice-rgx = "SPDX-License-Identifier: GPL-3.0-or-later"
 
 [tool.pyright]
-# tools/check_all.py gives pyright every Python file git tracks, so no folders
-# are listed here.
+# tools/check_all.py gives pyright every Python file git tracks, so no
+# directories are listed here.
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 venvPath = "."
@@ -308,6 +308,6 @@ allow_indirect_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The tools run as scripts and import each other's modules by name, such as
-# `exit_code`; the tests need their folder on the path to do the same.
+# `exit_code`; the tests need their directory on the path to do the same.
 pythonpath = ["tools"]
 addopts = ["--strict-markers", "--strict-config"]

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check that file and folder names keep to the rule in STYLE.md.
+"""Check that file and directory names keep to the rule in STYLE.md.
 
 Run as `python tools/check_file_names.py PATH ...`, with paths written as git
-writes them, folders separated by `/`. It prints each name that breaks the rule,
-and exits with 1 if any do.
+writes them, directories separated by `/`. It prints each name that breaks the
+rule, and exits with 1 if any do.
 """
 
 import argparse
@@ -12,10 +12,10 @@ import sys
 
 from exit_code import ExitCode
 
-# A file or folder name: ASCII letters, digits, ".", "_", and "-", not starting
-# with "-". Other names cause trouble across systems and tools: macOS and
-# Windows store accented letters differently, some tools mangle them, scripts
-# trip over spaces, and a leading "-" makes a name look like an option.
+# A file or directory name: ASCII letters, digits, ".", "_", and "-", not
+# starting with "-". Other names cause trouble across systems and tools: macOS
+# and Windows store accented letters differently, some tools mangle them,
+# scripts trip over spaces, and a leading "-" makes a name look like an option.
 _NAME_PART = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
 
 
@@ -23,7 +23,8 @@ def find_bad_file_names(names: list[str]) -> list[str]:
     """Return the names that break the rule.
 
     Args:
-        names: The paths to check, as git writes them, folders separated by `/`.
+        names: The paths to check, as git writes them, directories separated by
+            `/`.
     """
     return [
         name
@@ -47,7 +48,7 @@ def main(argv: list[str]) -> ExitCode:
     # Read the options.
     parser = argparse.ArgumentParser(
         prog="python tools/check_file_names.py",
-        description="Check file and folder names.",
+        description="Check file and directory names.",
     )
     # add_argument returns the new argument, which isn't needed.
     _ = parser.add_argument("paths", nargs="*", metavar="PATH")

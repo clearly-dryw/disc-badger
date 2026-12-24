@@ -15,11 +15,12 @@ def _make_git_repository(path: pathlib.Path) -> None:
     """Make an empty git repository at `path`.
 
     Args:
-        path: The folder to make it in.
+        path: The directory to make it in.
     """
     git = shutil.which("git")
     assert git is not None
-    # Only git, by full path, with fixed arguments, in a folder the test made.
+    # Only git, by full path, with fixed arguments, in a directory the test
+    # made.
     _ = subprocess.run(
         [git, "init", "--quiet", str(path)],
         capture_output=True,

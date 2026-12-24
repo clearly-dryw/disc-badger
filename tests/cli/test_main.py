@@ -50,7 +50,7 @@ def test_a_bug_gives_the_details_then_how_to_report_it(
     stderr = capsys.readouterr().err
     assert stderr.startswith(f"{version_text()}\nTraceback")
     assert "\nRuntimeError\n" in stderr
-    # File paths start where Python imported them from, without the folders
+    # File paths start where Python imported them from, without the directories
     # above, which hold the user's account name.
     short_path = pathlib.Path("disc_badger", "cli", "__init__.py")
     assert f'File "{short_path}"' in stderr
