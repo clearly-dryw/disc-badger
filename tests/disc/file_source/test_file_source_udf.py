@@ -130,6 +130,34 @@ def test_file_source_udf_reads_a_size_without_reading_the_data() -> None:
     assert error_info.value.lba == PLAYLIST_DATA_LBA
 
 
+@pytest.mark.parametrize(
+    "unread_lba",
+    [ROOT_LBA, PLAYLIST_LBA, PLAYLIST_FILE_LBA],
+    ids=["root directory", "directory on the way", "file entry"],
+)
+def test_file_source_udf_raises_unread_when_checking_for_a_file(
+    unread_lba: int,
+) -> None:
+    # Checking for a file needs every File Entry on the way, but not the file's
+    # data.
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(unread_lba,)),
+    )
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.is_file("BDMV/PLAYLIST/00000.mpls")
+    assert error_info.value.lba == unread_lba
+
+
+def test_file_source_udf_checks_for_a_file_without_reading_the_data() -> None:
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_DATA_LBA,)),
+    )
+    assert file_source.is_file("BDMV/PLAYLIST/00000.mpls")
+
+
 def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
     # Listing the directory, checking it's one, and finding a file in it each
     # need its File Entry.
@@ -152,15 +180,15 @@ def test_file_source_udf_raises_for_a_directory_that_isnt_valid() -> None:
     sectors = make_udf_sectors_with_files(FILES)
     sectors[ROOT_LBA] = with_bad_checksum(sectors[ROOT_LBA])
     file_source = make_file_source(make_sector_source(sectors))
-    with pytest.raises(
-        DiscFormatError,
-        match=(
-            r"^no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 1 of partition "
-            r"0$"
-        ),
-    ):
+    message = (
+        r"^no FILE_ENTRY or EXTENDED_FILE_ENTRY in block 1 of partition 0$"
+    )
+    with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.is_directory("BDMV")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.is_file("BDMV")
 
 
 def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
@@ -177,6 +205,9 @@ def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
         with pytest.raises(DiscFormatError, match=message):
             # It raises, so there is no result to use.
             _ = file_source.is_directory(path)
+        with pytest.raises(DiscFormatError, match=message):
+            # It raises, so there is no result to use.
+            _ = file_source.is_file(path)
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.list_directory("")
@@ -212,6 +243,9 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
     with pytest.raises(DiscFormatError, match=file_message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes("B/Y")
+    with pytest.raises(DiscFormatError, match=file_message):
+        # It raises, so there is no result to use.
+        _ = file_source.is_file("B/Y")
     directory_message = (
         r"^the directory '/' isn't valid to its end, so may hold 'B'$"
     )
@@ -233,6 +267,7 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     )
     file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("") == ("A",)
+    assert not file_source.is_file("A")
     message = r"^the file 'A' has file type 12, not 5$"
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.

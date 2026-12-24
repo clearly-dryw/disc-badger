@@ -62,6 +62,7 @@ def test_file_source_ignores_case_in_names(
     file_source = make_file_source(FILES)
     assert file_source.list_directory("video_ts") == ("VIDEO_TS.IFO",)
     assert file_source.is_directory("Bdmv/Playlist")
+    assert file_source.is_file("bdmv/playlist/00000.MPLS")
     assert file_source.read_file("bdmv/playlist/00000.MPLS") == b"MPLS0200"
     size_bytes = file_source.read_file_size_bytes("bdmv/playlist/00000.MPLS")
     assert size_bytes == len(FILES["BDMV/PLAYLIST/00000.mpls"])
@@ -77,6 +78,12 @@ def test_file_source_tells_directories_from_files(
     assert not file_source.is_directory("EMPTY.TXT")
     assert not file_source.is_directory("MISSING")
     assert not file_source.is_directory("EMPTY.TXT/MISSING")
+    assert file_source.is_file("EMPTY.TXT")
+    assert file_source.is_file("BDMV/STREAM/00000.m2ts")
+    assert not file_source.is_file("")
+    assert not file_source.is_file("BDMV/STREAM")
+    assert not file_source.is_file("MISSING")
+    assert not file_source.is_file("EMPTY.TXT/MISSING")
 
 
 @each_file_source
@@ -206,6 +213,9 @@ def test_file_source_refuses_dot_names(
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.is_directory("BDMV/..")
+    with pytest.raises(ValueError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.is_file("BDMV/..")
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes("BDMV/..")

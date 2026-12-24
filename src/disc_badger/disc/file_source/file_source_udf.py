@@ -248,6 +248,34 @@ class FileSourceUdf(FileSource):
         return file_entry.file_type == udf.FileType.DIRECTORY
 
     @override
+    def is_file(self, path: str) -> bool:
+        """Return whether there's a regular file at `path`.
+
+        Nothing at `path`, or a directory or another kind of file there, such as
+        a symbolic link, gives False.
+
+        Args:
+            path: The path to check. It may not hold the names `.` or `..`.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as that may hide a
+                file.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives, as that may hide a file.
+        """
+        # Find the file, and check whether its File Entry is a regular file's. A
+        # directory read already needs no check.
+        try:
+            location = self._find(path)
+        except FileNotFoundError:
+            return False
+        if location.address in self._directories:
+            return False
+        file_entry = self._read_file_entry_at_address(location.address)
+        return file_entry.file_type == udf.FileType.FILE
+
+    @override
     def read_file_size_bytes(self, path: str) -> int:
         """Return how many bytes the file at `path` holds, without reading them.
 

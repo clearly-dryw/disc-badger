@@ -65,6 +65,23 @@ class FileSource(Protocol):
         """
         ...
 
+    def is_file(self, path: str) -> bool:
+        """Return whether there's a regular file at `path`.
+
+        Nothing at `path`, or a directory or another kind of file there, such as
+        a symbolic link, gives False.
+
+        Args:
+            path: The path to check. It may not hold the names `.` or `..`.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read, as that may hide a
+                file.
+            DiscFormatError: If the structures it needs aren't valid, as that
+                may hide a file.
+        """
+        ...
+
     def read_file_size_bytes(self, path: str) -> int:
         """Return how many bytes the file at `path` holds, without reading them.
 
