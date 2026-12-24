@@ -248,6 +248,26 @@ class FileSourceUdf(FileSource):
         return file_entry.file_type == udf.FileType.DIRECTORY
 
     @override
+    def read_file_size_bytes(self, path: str) -> int:
+        """Return how many bytes the file at `path` holds, without reading them.
+
+        It also gives the size of a file too large for `read_file`.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives, or if the file isn't a regular file, such as a symbolic
+                link.
+        """
+        return self._read_file_entry_at_path(path).size_bytes
+
+    @override
     def read_file(self, path: str) -> bytes:
         """Return the whole of the file at `path`.
 

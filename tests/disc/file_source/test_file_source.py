@@ -63,6 +63,8 @@ def test_file_source_ignores_case_in_names(
     assert file_source.list_directory("video_ts") == ("VIDEO_TS.IFO",)
     assert file_source.is_directory("Bdmv/Playlist")
     assert file_source.read_file("bdmv/playlist/00000.MPLS") == b"MPLS0200"
+    size_bytes = file_source.read_file_size_bytes("bdmv/playlist/00000.MPLS")
+    assert size_bytes == len(FILES["BDMV/PLAYLIST/00000.mpls"])
 
 
 @each_file_source
@@ -87,6 +89,16 @@ def test_file_source_reads_a_file_whole(
 
 
 @each_file_source
+def test_file_source_reads_a_files_size(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+) -> None:
+    file_source = make_file_source(FILES)
+    size_bytes = file_source.read_file_size_bytes("BDMV/STREAM/00000.m2ts")
+    assert size_bytes == len(STREAM_DATA)
+    assert file_source.read_file_size_bytes("EMPTY.TXT") == 0
+
+
+@each_file_source
 @pytest.mark.parametrize(
     "path",
     ["MISSING", "BDMV/MISSING", "EMPTY.TXT/MISSING"],
@@ -104,6 +116,9 @@ def test_file_source_raises_file_not_found_for_a_missing_path(
     with pytest.raises(FileNotFoundError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file(path)
+    with pytest.raises(FileNotFoundError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes(path)
 
 
 @each_file_source
@@ -124,9 +139,13 @@ def test_file_source_refuses_to_read_a_directory(
     make_file_source: Callable[[Mapping[str, bytes]], FileSource],
 ) -> None:
     file_source = make_file_source(FILES)
-    with pytest.raises(IsADirectoryError, match=r"^'BDMV' is a directory$"):
+    message = r"^'BDMV' is a directory$"
+    with pytest.raises(IsADirectoryError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("BDMV")
+    with pytest.raises(IsADirectoryError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("BDMV")
 
 
 @each_file_source
@@ -157,6 +176,25 @@ def test_file_source_refuses_to_read_a_file_too_large_whole(
 
 
 @each_file_source
+def test_file_source_reads_the_size_of_a_file_too_large_whole(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The limit bounds only a file read whole, so the size is still read.
+    file_source = make_file_source(FILES)
+    for module in (
+        "disc_badger.disc.file_source.file_source_udf",
+        "tests.fakes.file_source",
+    ):
+        monkeypatch.setattr(
+            f"{module}.READ_FILE_MAX_SIZE_BYTES",
+            len(STREAM_DATA) - 1,
+        )
+    size_bytes = file_source.read_file_size_bytes("BDMV/STREAM/00000.m2ts")
+    assert size_bytes == len(STREAM_DATA)
+
+
+@each_file_source
 def test_file_source_refuses_dot_names(
     make_file_source: Callable[[Mapping[str, bytes]], FileSource],
 ) -> None:
@@ -168,6 +206,9 @@ def test_file_source_refuses_dot_names(
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.is_directory("BDMV/..")
+    with pytest.raises(ValueError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("BDMV/..")
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("BDMV/..")

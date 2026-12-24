@@ -90,6 +90,10 @@ class FileSourceFake(FileSource):
         return _fold_path(path) in self._directories
 
     @override
+    def read_file_size_bytes(self, path: str) -> int:
+        return len(self._find_file_data(path))
+
+    @override
     def read_file(self, path: str) -> bytes:
         data = self._find_file_data(path)
         if len(data) > READ_FILE_MAX_SIZE_BYTES:

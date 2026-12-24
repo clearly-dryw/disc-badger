@@ -95,6 +95,41 @@ def test_file_source_udf_raises_unread_for_a_file_not_read(
     assert error_info.value.lba == unread_lba
 
 
+@pytest.mark.parametrize(
+    "unread_lba",
+    [ROOT_LBA, PLAYLIST_LBA, PLAYLIST_FILE_LBA],
+    ids=["root directory", "directory on the way", "file entry"],
+)
+def test_file_source_udf_raises_unread_for_a_size_not_read(
+    unread_lba: int,
+) -> None:
+    # Reading the size needs every File Entry on the way, but not the file's
+    # data.
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(unread_lba,)),
+    )
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("BDMV/PLAYLIST/00000.mpls")
+    assert error_info.value.lba == unread_lba
+
+
+def test_file_source_udf_reads_a_size_without_reading_the_data() -> None:
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_DATA_LBA,)),
+    )
+    path = "BDMV/PLAYLIST/00000.mpls"
+    assert file_source.read_file_size_bytes(path) == len(FILES[path])
+
+    # Reading the file needs the data's sector, so the size was read without it.
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.read_file(path)
+    assert error_info.value.lba == PLAYLIST_DATA_LBA
+
+
 def test_file_source_udf_raises_unread_for_a_directory_not_read() -> None:
     # Listing the directory, checking it's one, and finding a file in it each
     # need its File Entry.
@@ -148,6 +183,9 @@ def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("")
 
 
 def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
@@ -165,17 +203,22 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
     file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("/") == ("A",)
     assert file_source.is_directory("A")
-    with pytest.raises(
-        DiscFormatError,
-        match=r"^the directory '/' isn't valid to its end, so may hold 'B/Y'$",
-    ):
+    file_message = (
+        r"^the directory '/' isn't valid to its end, so may hold 'B/Y'$"
+    )
+    with pytest.raises(DiscFormatError, match=file_message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("B/Y")
-    message = r"^the directory '/' isn't valid to its end, so may hold 'B'$"
-    with pytest.raises(DiscFormatError, match=message):
+    with pytest.raises(DiscFormatError, match=file_message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("B/Y")
+    directory_message = (
+        r"^the directory '/' isn't valid to its end, so may hold 'B'$"
+    )
+    with pytest.raises(DiscFormatError, match=directory_message):
         # It raises, so there is no result to use.
         _ = file_source.is_directory("B")
-    with pytest.raises(DiscFormatError, match=message):
+    with pytest.raises(DiscFormatError, match=directory_message):
         # It raises, so there is no result to use.
         _ = file_source.list_directory("B")
     assert "UDF directory '/' is invalid from FID 3" in caplog.text
@@ -190,9 +233,10 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     )
     file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("") == ("A",)
-    with pytest.raises(
-        DiscFormatError,
-        match=r"^the file 'A' has file type 12, not 5$",
-    ):
+    message = r"^the file 'A' has file type 12, not 5$"
+    with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("A")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes("A")
