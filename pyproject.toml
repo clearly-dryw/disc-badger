@@ -288,6 +288,11 @@ forbidden_modules = ["disc_badger.disc.file_source.**"]
 ignore_imports = [
     "disc_badger.disc.file_source -> disc_badger.disc.file_source.**",
     "disc_badger.disc.file_source.** -> disc_badger.disc.file_source.**",
+    # `DiscStructure` makes its file source, always a UDF one. The package's
+    # `__init__.py` can't import the backend, as its backends import from
+    # `__init__.py`.
+    """disc_badger.disc.disc_structure -> \
+    disc_badger.disc.file_source.file_source_udf""",
 ]
 unmatched_ignore_imports_alerting = "none"
 allow_indirect_imports = true

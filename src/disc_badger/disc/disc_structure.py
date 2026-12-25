@@ -3,9 +3,11 @@
 
 import logging
 
-from disc_badger.disc import iso9660, udf
+from disc_badger.disc import iso9660
+from disc_badger.disc.disc_type import DiscType, read_disc_type
+from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
 from disc_badger.disc.sector_source import SectorSource, UnreadError
-from disc_badger.disc.udf import UdfVolume
+from disc_badger.disc.udf import UdfFileSystem, UdfVolume
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,11 +27,13 @@ class DiscStructure:
             gave no name, which is logged. The name is optional, so it isn't
             worth raising for: code that needs a name uses its own fallback
             either way.
+        disc_type: What kind of video disc it is: `NOT_VIDEO` if it isn't one.
     """
 
     sector_count: int
     udf_volume: UdfVolume
     label: str | None
+    disc_type: DiscType
 
     def __init__(self, source: SectorSource) -> None:
         """Read the disc's structures from `source`.
@@ -40,10 +44,15 @@ class DiscStructure:
         Raises:
             UnreadError: If a sector the structures need can't be supplied.
             DiscFormatError: If the structures aren't valid.
+            DiscUnsupportedError: If the disc is one Disc Badger doesn't
+                support, such as one holding both a DVD-Video and a Blu-ray
+                directory.
         """
         self.sector_count = source.sector_count
-        self.udf_volume = udf.read_volume(source)
+        file_system = UdfFileSystem(source)
+        self.udf_volume = file_system.volume
         self.label = self._read_label(source)
+        self.disc_type = read_disc_type(FileSourceUdf(file_system))
 
     def _read_label(self, source: SectorSource) -> str | None:
         """Return the first name the structures give the disc, if any.

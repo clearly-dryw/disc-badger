@@ -128,6 +128,31 @@ def test_file_source_fake_refuses_a_path_with_dot_names() -> None:
         _ = FileSourceFake({"A/./B": b""})
 
 
+def test_file_source_fake_raises_the_errors_given() -> None:
+    # The error is raised for the path given and those under it, in any case,
+    # and for no other path.
+    error = UnreadError(lba=1)
+    fake = FileSourceFake(
+        files={"A/B": b"B", "C": b"C"},
+        errors={"A": error},
+    )
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = fake.read_file("a/b")
+    assert error_info.value is error
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = fake.is_directory("A")
+    assert fake.list_directory("") == ("A", "C")
+    assert fake.read_file("C") == b"C"
+
+
+def test_file_source_fake_refuses_an_error_for_a_missing_path() -> None:
+    with pytest.raises(AssertionError, match=r"^no file or directory 'B' for"):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake(files={"A": b""}, errors={"B": UnreadError(lba=1)})
+
+
 def test_make_udf_sectors_with_files_refuses_files_that_dont_fit() -> None:
     # Each FID naming a file here takes 44 bytes, and a File Entry has room for
     # a few dozen.

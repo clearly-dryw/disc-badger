@@ -4,7 +4,7 @@
 from collections.abc import Mapping
 from typing import override
 
-from disc_badger.disc import DiscFormatError
+from disc_badger.disc import DiscFormatError, UnreadError
 from disc_badger.disc.file_source import READ_FILE_MAX_SIZE_BYTES, FileSource
 from disc_badger.disc.paths import split_path
 
@@ -22,7 +22,11 @@ def _fold_path(path: str) -> tuple[str, ...]:
 class FileSourceFake(FileSource):
     """Synthetic files in memory, in directories their paths make."""
 
-    def __init__(self, files: Mapping[str, bytes]) -> None:
+    def __init__(
+        self,
+        files: Mapping[str, bytes],
+        errors: Mapping[str, UnreadError | DiscFormatError] | None = None,
+    ) -> None:
         """Hold `files`, each file's data by its path.
 
         Each directory lists its names in the order `files` first gives them.
@@ -32,6 +36,10 @@ class FileSourceFake(FileSource):
                 another file, be a directory, hold the names `.` or `..`, or
                 give a name another path gives in another case, as
                 `FileSourceUdf` would find only one of the two.
+            errors: The error each operation on a path raises, by the path, or
+                None for none. It's raised for any path at or under the path
+                given, as if the File Entry recorded there couldn't be used, so
+                the path must be a file's or a directory's in `files`.
         """
         # Each file's data, and each directory's names, by its path's names,
         # case folded. The root directory's path has no names.
@@ -59,6 +67,32 @@ class FileSourceFake(FileSource):
             assert folded not in self._directories, f"{path!a} is a directory"
             self._files[folded] = data
 
+        # Keep the error for each path, by its names, case folded, checking
+        # there's a file or directory there for it to stand for.
+        self._errors: dict[tuple[str, ...], UnreadError | DiscFormatError] = {}
+        for path, error in (errors or {}).items():
+            folded = _fold_path(path)
+            assert folded in self._files or folded in self._directories, (
+                f"no file or directory {path!a} for its error"
+            )
+            self._errors[folded] = error
+
+    def _raise_error(self, path: str) -> None:
+        """Raise the error given for `path`, or for a path it's under, if any.
+
+        Args:
+            path: The path an operation was given.
+
+        Raises:
+            UnreadError: If that's the error given.
+            DiscFormatError: If that's the error given.
+        """
+        folded = _fold_path(path)
+        for depth in range(len(folded) + 1):
+            error = self._errors.get(folded[:depth])
+            if error is not None:
+                raise error
+
     def _find_file_data(self, path: str) -> bytes:
         """Return the data of the file at `path`.
 
@@ -66,9 +100,13 @@ class FileSourceFake(FileSource):
             path: The file's path. It may not hold the names `.` or `..`.
 
         Raises:
+            UnreadError: If that's the error given for `path`, or a path it's
+                under.
+            DiscFormatError: If that's the error given likewise.
             FileNotFoundError: If nothing is at `path`.
             IsADirectoryError: If there's a directory at `path`.
         """
+        self._raise_error(path)
         folded = _fold_path(path)
         if folded in self._directories:
             raise IsADirectoryError(f"{path!a} is a directory")
@@ -78,6 +116,7 @@ class FileSourceFake(FileSource):
 
     @override
     def list_directory(self, path: str) -> tuple[str, ...]:
+        self._raise_error(path)
         folded = _fold_path(path)
         if folded in self._files:
             raise NotADirectoryError(f"{path!a} isn't a directory")
@@ -87,10 +126,12 @@ class FileSourceFake(FileSource):
 
     @override
     def is_directory(self, path: str) -> bool:
+        self._raise_error(path)
         return _fold_path(path) in self._directories
 
     @override
     def is_file(self, path: str) -> bool:
+        self._raise_error(path)
         return _fold_path(path) in self._files
 
     @override

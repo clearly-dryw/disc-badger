@@ -6,6 +6,7 @@ re-exports every name, so tests import them from `tests.fakes` itself.
 """
 
 from tests.fakes.command import CommandFake, use_only_command
+from tests.fakes.disc_type import BLU_RAY_INDEX, UHD_INDEX
 from tests.fakes.file_source import FileSourceFake
 from tests.fakes.iso9660 import (
     ISO9660_PRIMARY_LBA,
@@ -104,6 +105,7 @@ from tests.fakes.udf import (
 __all__ = [
     "ANCHOR_LBAS",
     "ANCHOR_SEARCH_LBAS",
+    "BLU_RAY_INDEX",
     "CAPACITY_DATA",
     "CAPACITY_SECTOR_COUNT",
     "COMPRESSION_ID_16_BITS",
@@ -149,6 +151,7 @@ __all__ = [
     "STORAGE_DESCRIPTOR_OPTICAL_DRIVE",
     "TERMINATING_OFFSET",
     "UDF_SECTOR_COUNT",
+    "UHD_INDEX",
     "VOLUME_IDENTIFIER",
     "CommandFake",
     "FileSourceFake",

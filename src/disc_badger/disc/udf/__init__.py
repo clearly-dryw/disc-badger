@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The UDF file system's volume, read from untrusted sectors.
 
-`read_volume` finds the volume through its anchor and reads the descriptors that
-describe it, using another copy of each where one can't be used. A
-`UdfFileSystem` reads the volume too, then the files in it: each File Entry, and
-each directory and file's data, when asked for.
+A `UdfFileSystem` finds the volume through its anchor and reads the descriptors
+that describe it, using another copy of each where one can't be used, then reads
+the files in it: each File Entry, and each directory and file's data, when asked
+for.
 """
 
 # DVDs and Blu-rays keep their files in UDF. Its structures are defined in
@@ -106,7 +106,7 @@ from disc_badger.disc.udf.partition import (
     UdfPartitionMetadata,
     UdfPartitionPhysical,
 )
-from disc_badger.disc.udf.volume import UdfVolume, read_volume
+from disc_badger.disc.udf.volume import UdfVolume
 
 __all__ = [
     "FileType",
@@ -117,5 +117,4 @@ __all__ = [
     "UdfPartitionMetadata",
     "UdfPartitionPhysical",
     "UdfVolume",
-    "read_volume",
 ]
