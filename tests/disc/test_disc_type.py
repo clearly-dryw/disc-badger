@@ -237,7 +237,7 @@ def test_an_index_too_large_to_read_falls_back_to_its_backup(
     }
     limit = len(UHD_INDEX)
     monkeypatch.setattr(
-        "tests.fakes.file_source.READ_FILE_MAX_SIZE_BYTES",
+        "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
         limit,
     )
     with caplog.at_level(logging.WARNING):
@@ -256,7 +256,7 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
 ) -> None:
     # The index can't be read, but it's there, so the disc holds a Blu-ray.
     monkeypatch.setattr(
-        "tests.fakes.file_source.READ_FILE_MAX_SIZE_BYTES",
+        "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
         len(BLU_RAY_INDEX) - 1,
     )
     assert read_type(BLU_RAY_FILES) == DiscType.BLU_RAY_OR_UHD

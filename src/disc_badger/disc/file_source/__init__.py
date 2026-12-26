@@ -8,7 +8,7 @@ the files in a disc's UDF file system, read through a sector source.
 from typing import Protocol
 
 __all__ = [
-    "READ_FILE_MAX_SIZE_BYTES",
+    "READ_MAX_SIZE_BYTES",
     "FileSource",
 ]
 
@@ -19,8 +19,8 @@ __all__ = [
 # 32-bit offsets they record, far beyond any real disc. The limit leaves plenty
 # of room, and is still quick to read and small to hold. The video files are far
 # larger, and aren't read whole.
-READ_FILE_MAX_SIZE_BYTES = 64 * 2**20  # 64 MiB
-"""The most bytes `FileSource.read_file` reads."""
+READ_MAX_SIZE_BYTES = 64 * 2**20  # 64 MiB
+"""The most bytes one call to `FileSource.read_file` returns."""
 
 
 class FileSource(Protocol):
@@ -109,6 +109,6 @@ class FileSource(Protocol):
             IsADirectoryError: If there's a directory at `path`.
             UnreadError: If a sector it needs wasn't read.
             DiscFormatError: If the structures it needs aren't valid, or the
-                file holds more than `READ_FILE_MAX_SIZE_BYTES`.
+                file holds more than `READ_MAX_SIZE_BYTES`.
         """
         ...

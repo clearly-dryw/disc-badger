@@ -174,7 +174,7 @@ def _read_index_type(
     Raises:
         UnreadError: If a sector of the copy wasn't read.
         DiscFormatError: If the structures holding the copy aren't valid, or the
-            copy holds more than `READ_FILE_MAX_SIZE_BYTES`, is shorter than its
+            copy holds more than `READ_MAX_SIZE_BYTES`, is shorter than its
             header, or doesn't start with "INDX".
         DiscUnsupportedError: If the copy has a version not known.
     """

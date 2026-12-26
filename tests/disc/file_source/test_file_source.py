@@ -163,14 +163,10 @@ def test_file_source_refuses_to_read_a_file_too_large_whole(
     # Lower the limit after making the file source, which reads the files to
     # build a UDF volume.
     file_source = make_file_source(FILES)
-    for module in (
-        "disc_badger.disc.file_source.file_source_udf",
-        "tests.fakes.file_source",
-    ):
-        monkeypatch.setattr(
-            f"{module}.READ_FILE_MAX_SIZE_BYTES",
-            len(STREAM_DATA) - 1,
-        )
+    monkeypatch.setattr(
+        "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
+        len(STREAM_DATA) - 1,
+    )
     with pytest.raises(
         DiscFormatError,
         match=(
@@ -189,14 +185,10 @@ def test_file_source_reads_the_size_of_a_file_too_large_whole(
 ) -> None:
     # The limit bounds only a file read whole, so the size is still read.
     file_source = make_file_source(FILES)
-    for module in (
-        "disc_badger.disc.file_source.file_source_udf",
-        "tests.fakes.file_source",
-    ):
-        monkeypatch.setattr(
-            f"{module}.READ_FILE_MAX_SIZE_BYTES",
-            len(STREAM_DATA) - 1,
-        )
+    monkeypatch.setattr(
+        "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
+        len(STREAM_DATA) - 1,
+    )
     size_bytes = file_source.read_file_size_bytes("BDMV/STREAM/00000.m2ts")
     assert size_bytes == len(STREAM_DATA)
 

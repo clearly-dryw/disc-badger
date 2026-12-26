@@ -4,8 +4,8 @@
 from collections.abc import Mapping
 from typing import override
 
-from disc_badger.disc import DiscFormatError, UnreadError
-from disc_badger.disc.file_source import READ_FILE_MAX_SIZE_BYTES, FileSource
+from disc_badger.disc import DiscFormatError, UnreadError, file_source
+from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
 
 
@@ -141,10 +141,14 @@ class FileSourceFake(FileSource):
     @override
     def read_file(self, path: str) -> bytes:
         data = self._find_file_data(path)
-        if len(data) > READ_FILE_MAX_SIZE_BYTES:
+
+        # Restate `FileSourceUdf.read_file`'s size check and message on purpose,
+        # so the shared tests hold for both: they catch the two drifting apart.
+        if len(data) > file_source.READ_MAX_SIZE_BYTES:
             message = (
                 f"the file {path!a} holds {len(data)} bytes, more than "
-                f"{READ_FILE_MAX_SIZE_BYTES}"
+                f"{file_source.READ_MAX_SIZE_BYTES}"
             )
             raise DiscFormatError(message)
+
         return data

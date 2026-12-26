@@ -4,9 +4,9 @@
 from dataclasses import dataclass
 from typing import override
 
-from disc_badger.disc import udf
+from disc_badger.disc import file_source, udf
 from disc_badger.disc.disc_format_error import DiscFormatError
-from disc_badger.disc.file_source import READ_FILE_MAX_SIZE_BYTES, FileSource
+from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
 from disc_badger.disc.udf import (
     UdfBlockAddress,
@@ -309,15 +309,15 @@ class FileSourceUdf(FileSource):
             DiscFormatError: If the structures it needs aren't valid, including
                 a partly parsed directory on the way without the name `path`
                 gives; if the file isn't a regular file, such as a symbolic
-                link; or if it holds more than `READ_FILE_MAX_SIZE_BYTES`.
+                link; or if it holds more than `READ_MAX_SIZE_BYTES`.
         """
         # Find the file, and check it's a regular file, not too large to read
         # whole.
         file_entry = self._read_file_entry_at_path(path)
-        if file_entry.size_bytes > READ_FILE_MAX_SIZE_BYTES:
+        if file_entry.size_bytes > file_source.READ_MAX_SIZE_BYTES:
             message = (
                 f"the file {path!a} holds {file_entry.size_bytes} bytes, more "
-                f"than {READ_FILE_MAX_SIZE_BYTES}"
+                f"than {file_source.READ_MAX_SIZE_BYTES}"
             )
             raise DiscFormatError(message)
 
