@@ -47,8 +47,8 @@ class _FileLocation:
 class FileSourceUdf(FileSource):
     """The files in a disc's UDF file system.
 
-    Each directory is read the first time a path needs it, and kept for the
-    next.
+    Each directory and File Entry is read the first time a path needs it, and
+    kept for the next.
     """
 
     def __init__(self, file_system: UdfFileSystem) -> None:
@@ -58,8 +58,11 @@ class FileSourceUdf(FileSource):
             file_system: The disc's UDF file system.
         """
         self._file_system = file_system
-        # Each directory read, by where its File Entry is.
+        # Each directory and File Entry read, by where its File Entry is. A file
+        # read a range at a time, such as an IFO file, needs its File Entry for
+        # each range.
         self._directories: dict[UdfBlockAddress, _Directory] = {}
+        self._file_entries: dict[UdfBlockAddress, UdfFileEntry] = {}
 
     def _read_file_entry_at_address(
         self,
@@ -75,6 +78,11 @@ class FileSourceUdf(FileSource):
             DiscFormatError: If the structures it needs aren't valid, including
                 a root directory's File Entry that isn't a directory's.
         """
+        # If the File Entry was read already, use it.
+        file_entry = self._file_entries.get(address)
+        if file_entry is not None:
+            return file_entry
+
         # Read the File Entry. If it's the root directory's, check it's a
         # directory's: a volume whose root isn't one has no files.
         file_entry = self._file_system.read_file_entry(address)
@@ -83,6 +91,9 @@ class FileSourceUdf(FileSource):
                 file_type=udf.FileType.DIRECTORY,
                 description="the root directory",
             )
+
+        # Keep it for the next read of the same file or path.
+        self._file_entries[address] = file_entry
         return file_entry
 
     def _read_directory(self, location: _FileLocation) -> _Directory | None:

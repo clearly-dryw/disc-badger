@@ -56,6 +56,23 @@ def test_file_source_udf_reads_each_directory_once() -> None:
     assert source.reads.count((ROOT_LBA, 1)) == 1
 
 
+def test_file_source_udf_reads_each_file_entry_once() -> None:
+    # Finding the size, reading a range, and reading the whole file each need
+    # the playlist file's File Entry, so only the first reads it.
+    source = make_sector_source(make_udf_sectors_with_files(FILES))
+    file_source = make_file_source(source)
+    path = "BDMV/PLAYLIST/00000.mpls"
+    assert file_source.read_file_size_bytes(path) == len(FILES[path])
+    first_four = file_source.read_file_range(
+        path=path,
+        offset=0,
+        size_bytes=4,
+    )
+    assert first_four == FILES[path][:4]
+    assert file_source.read_file(path) == FILES[path]
+    assert source.reads.count((PLAYLIST_FILE_LBA, 1)) == 1
+
+
 def test_file_source_udf_names_a_directory_by_its_recorded_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
