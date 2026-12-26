@@ -52,8 +52,8 @@ def decode_compressed_unicode(raw: bytes) -> str:
     compression_id = raw[0]
     if compression_id not in (_COMPRESSION_ID_8_BITS, _COMPRESSION_ID_16_BITS):
         message = (
-            f"Compression ID {compression_id} is neither "
-            f"{_COMPRESSION_ID_8_BITS} nor {_COMPRESSION_ID_16_BITS}"
+            f"Compression ID is {compression_id} "
+            f"({_COMPRESSION_ID_8_BITS} or {_COMPRESSION_ID_16_BITS} required)"
         )
         raise DiscFormatError(message)
 

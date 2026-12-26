@@ -236,7 +236,7 @@ def make_logical_volume_sectors(
     [
         (
             make_logical_volume_sectors(block_size_bytes=4096),
-            "logical block size is not 2048",
+            "logical block size is 4096 bytes (2048 bytes required)",
         ),
         (
             make_logical_volume_sectors(
@@ -261,13 +261,13 @@ def make_logical_volume_sectors(
             make_logical_volume_sectors(
                 partition_maps=(bytes([1, 8]) + bytes(6),),
             ),
-            "Type 1 partition map is 8 bytes, not 6",
+            "Type 1 partition map is 8 bytes (6 bytes required)",
         ),
         (
             make_logical_volume_sectors(
                 partition_maps=(bytes([2, 6, 0, 0, 0, 0]),),
             ),
-            "Type 2 partition map is 6 bytes, not 64",
+            "Type 2 partition map is 6 bytes (64 bytes required)",
         ),
         (
             make_logical_volume_sectors(map_table_size_bytes=4),

@@ -195,9 +195,16 @@ class UdfFileEntry:
             DiscFormatError: If the file is of another type.
         """
         if self.file_type != file_type:
+            # Name the type the File Entry gives, if it's one this reader knows,
+            # or give its number.
+            shown = (
+                FileType(self.file_type).name
+                if self.file_type in FileType
+                else self.file_type
+            )
             message = (
-                f"{description} has file type {self.file_type}, not "
-                f"{file_type.value}"
+                f"{description} has file type {shown} "
+                f"({file_type.name} required)"
             )
             raise DiscFormatError(message)
 
@@ -280,7 +287,7 @@ def parse_file_entry(
     if size_bytes > disc_size_bytes:
         message = (
             f"the {identifier.name} in {descriptor_location} gives a size of "
-            f"{size_bytes} bytes, more than the disc holds"
+            f"{size_bytes} bytes (the disc holds only {disc_size_bytes} bytes)"
         )
         raise DiscFormatError(message)
 

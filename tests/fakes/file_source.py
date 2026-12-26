@@ -146,8 +146,8 @@ class FileSourceFake(FileSource):
         # so the shared tests hold for both: they catch the two drifting apart.
         if len(data) > file_source.READ_MAX_SIZE_BYTES:
             message = (
-                f"the file {path!a} holds {len(data)} bytes, more than "
-                f"{file_source.READ_MAX_SIZE_BYTES}"
+                f"{path!a} is {len(data)} bytes "
+                f"(at most {file_source.READ_MAX_SIZE_BYTES} bytes allowed)"
             )
             raise DiscFormatError(message)
 

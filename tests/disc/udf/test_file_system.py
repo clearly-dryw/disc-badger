@@ -451,7 +451,7 @@ def make_continued_entry_sectors(aed: bytes) -> dict[int, bytes]:
             ),
             (
                 "the FILE_ENTRY in block 10 of partition 0 gives a size of "
-                "2097153 bytes, more than the disc holds"
+                "2097153 bytes (the disc holds only 2097152 bytes)"
             ),
         ),
         (
@@ -505,7 +505,7 @@ def make_continued_entry_sectors(aed: bytes) -> dict[int, bytes]:
             ),
             (
                 "the FILE_ENTRY in block 10 of partition 0 gives a size of "
-                "5000 bytes, but its extents hold 2048"
+                "5000 bytes (its extents hold only 2048 bytes)"
             ),
         ),
         (
@@ -657,7 +657,8 @@ def test_read_file_entry_bounds_the_allocation_extent_descriptors(
         DiscFormatError,
         match=(
             r"^the allocation descriptors in block 10 of partition 0 continue "
-            r"in more than 1 ALLOCATION_EXTENT_DESCRIPTOR blocks$"
+            r"in too many ALLOCATION_EXTENT_DESCRIPTOR blocks \(at most 1 "
+            r"allowed\)$"
         ),
     ):
         # It raises, so there is no result to use.
@@ -799,7 +800,7 @@ def test_read_file_range_refuses_a_range_outside_the_file(
     file_system, entry, _ = make_spread_file()
     with pytest.raises(
         ValueError,
-        match=rf"in a file of {SPREAD_SIZE_BYTES} bytes$",
+        match=rf"isn't all in the file \(it's {SPREAD_SIZE_BYTES} bytes\)$",
     ):
         # It raises, so there is no result to use.
         _ = file_system.read_file_range(
@@ -931,7 +932,7 @@ def test_metadata_uses_the_mirror_if_the_metadata_file_is_invalid(
     assert caplog.messages == [
         (
             "UDF METADATA_FILE can't be used (the METADATA_FILE in block 8 of "
-            "partition 0 has file type 5, not 250)"
+            "partition 0 has file type FILE (METADATA_FILE required))"
         ),
     ]
 
@@ -1007,7 +1008,8 @@ def test_metadata_reads_the_mirror_only_when_needed(
     assert caplog.messages == [
         (
             "UDF METADATA_MIRROR_FILE can't be used (the METADATA_MIRROR_FILE "
-            "in block 200 of partition 0 has file type 5, not 251)"
+            "in block 200 of partition 0 has file type FILE "
+            "(METADATA_MIRROR_FILE required))"
         ),
     ]
 
@@ -1479,8 +1481,8 @@ def test_metadata_raises_unread_if_neither_metadata_file_was_read() -> None:
                 ),
             ),
             (
-                "the METADATA_FILE in block 8 of partition 0 has file type 5, "
-                "not 250"
+                "the METADATA_FILE in block 8 of partition 0 has file type "
+                "FILE (METADATA_FILE required)"
             ),
         ),
         (
@@ -1666,7 +1668,10 @@ def test_read_directory_refuses_too_much_data(
     )
     with pytest.raises(
         DiscFormatError,
-        match=r"^the directory '/DIR' holds 80 bytes, more than 79$",
+        match=(
+            r"^the directory '/DIR' is 80 bytes "
+            r"\(at most 79 bytes allowed\)$"
+        ),
     ):
         # It raises, so there is no result to use.
         _ = read_directory(make_fid("A") + make_fid("B"))
@@ -1955,7 +1960,8 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_cant_be_used(
     assert caplog.messages == [
         (
             "UDF METADATA_MIRROR_FILE can't be used (the METADATA_MIRROR_FILE "
-            "in block 200 of partition 0 has file type 5, not 251)"
+            "in block 200 of partition 0 has file type FILE "
+            "(METADATA_MIRROR_FILE required))"
         ),
         BAD_CRC_MESSAGE,
     ]
@@ -2002,7 +2008,8 @@ def test_read_directory_uses_a_bad_crc_if_the_mirror_doesnt_record_it(
             [
                 (
                     "UDF METADATA_FILE can't be used (the METADATA_FILE in "
-                    "block 8 of partition 0 has file type 5, not 250)"
+                    "block 8 of partition 0 has file type FILE "
+                    "(METADATA_FILE required))"
                 ),
                 BAD_CRC_MESSAGE,
             ],

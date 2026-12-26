@@ -683,8 +683,8 @@ class UdfFileSystem:
                 name = TagIdentifier.ALLOCATION_EXTENT_DESCRIPTOR.name
                 message = (
                     f"the allocation descriptors in {descriptor_location} "
-                    f"continue in more than "
-                    f"{_FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS} {name} blocks"
+                    f"continue in too many {name} blocks (at most "
+                    f"{_FILE_MAX_ALLOCATION_EXTENT_DESCRIPTORS} allowed)"
                 )
                 raise DiscFormatError(message)
             list_location = describe_block(next_extent.address)
@@ -1019,8 +1019,8 @@ class UdfFileSystem:
             name = fields.identifier.name
             message = (
                 f"the {name} in {descriptor_location} gives a size of "
-                f"{fields.size_bytes} bytes, but its extents hold "
-                f"{held_size_bytes}"
+                f"{fields.size_bytes} bytes (its extents hold only "
+                f"{held_size_bytes} bytes)"
             )
             raise DiscFormatError(message)
 
@@ -1053,8 +1053,8 @@ class UdfFileSystem:
         end = offset + size_bytes
         if offset < 0 or size_bytes < 0 or end > file_entry.size_bytes:
             message = (
-                f"no {size_bytes} bytes at {offset} in a file of "
-                f"{file_entry.size_bytes} bytes"
+                f"the range of {size_bytes} bytes at {offset} isn't all in the "
+                f"file (it's {file_entry.size_bytes} bytes)"
             )
             raise ValueError(message)
         if size_bytes == 0:
@@ -1101,8 +1101,8 @@ class UdfFileSystem:
             # The path is from the disc, so `!a` escapes anything unsafe to
             # show.
             message = (
-                f"the directory {path!a} holds {directory.size_bytes} bytes, "
-                f"more than {DIRECTORY_MAX_SIZE_BYTES}"
+                f"the directory {path!a} is {directory.size_bytes} bytes "
+                f"(at most {DIRECTORY_MAX_SIZE_BYTES} bytes allowed)"
             )
             raise DiscFormatError(message)
         directory_data = self.read_file_range(

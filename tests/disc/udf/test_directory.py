@@ -219,7 +219,7 @@ def test_parse_directory_entry_decodes_its_name(
     [
         (
             make_fid_fields(file_identifier=b"\x07AB"),
-            "Compression ID 7 is neither 8 nor 16",
+            "Compression ID is 7 (8 or 16 required)",
         ),
         (make_fid_fields(file_identifier=b""), "the name is empty"),
         (make_fid_fields(file_identifier=b"\x08"), "the name is empty"),
@@ -425,8 +425,8 @@ def test_parse_directory_skips_fids_it_cant_use(
     )
     assert caplog.messages == [
         (
-            "FID 4 of UDF directory '/DIR' skipped (Compression ID 7 is "
-            "neither 8 nor 16)"
+            "FID 4 of UDF directory '/DIR' skipped (Compression ID is 7 "
+            "(8 or 16 required))"
         ),
         "FID 5 of UDF directory '/DIR' skipped (the name 'A/B' holds '/')",
     ]

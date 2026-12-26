@@ -316,8 +316,8 @@ class FileSourceUdf(FileSource):
         file_entry = self._read_file_entry_at_path(path)
         if file_entry.size_bytes > file_source.READ_MAX_SIZE_BYTES:
             message = (
-                f"the file {path!a} holds {file_entry.size_bytes} bytes, more "
-                f"than {file_source.READ_MAX_SIZE_BYTES}"
+                f"{path!a} is {file_entry.size_bytes} bytes "
+                f"(at most {file_source.READ_MAX_SIZE_BYTES} bytes allowed)"
             )
             raise DiscFormatError(message)
 

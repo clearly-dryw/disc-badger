@@ -201,8 +201,8 @@ def parse_partition_map(
     if map_type == _MAP_TYPE_1:
         if size_bytes != _MAP_TYPE_1_SIZE_BYTES:
             message = (
-                f"Type 1 partition map is {size_bytes} bytes, not "
-                f"{_MAP_TYPE_1_SIZE_BYTES}"
+                f"Type 1 partition map is {size_bytes} bytes "
+                f"({_MAP_TYPE_1_SIZE_BYTES} bytes required)"
             )
             raise DiscFormatError(message)
         number = parse_uint(partition_map[_MAP_TYPE_1_PARTITION_NUMBER_BYTES])
@@ -216,8 +216,8 @@ def parse_partition_map(
         raise DiscFormatError(f"unsupported partition map type {map_type}")
     if size_bytes != _MAP_TYPE_2_SIZE_BYTES:
         message = (
-            f"Type 2 partition map is {size_bytes} bytes, not "
-            f"{_MAP_TYPE_2_SIZE_BYTES}"
+            f"Type 2 partition map is {size_bytes} bytes "
+            f"({_MAP_TYPE_2_SIZE_BYTES} bytes required)"
         )
         raise DiscFormatError(message)
 

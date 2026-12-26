@@ -174,11 +174,11 @@ def test_an_index_is_used_before_its_backup() -> None:
     [
         (
             b"MPLS0300" + bytes(32),
-            "'BDMV/index.bdmv' starts with b'MPLS', not b'INDX'",
+            "'BDMV/index.bdmv' starts with b'MPLS' (b'INDX' required)",
         ),
         (
             b"INDX03",
-            "'BDMV/index.bdmv' holds 6 bytes, fewer than its 8-byte header",
+            "'BDMV/index.bdmv' is 6 bytes (at least 8 bytes required)",
         ),
     ],
     ids=["not an index", "too short"],
@@ -245,8 +245,8 @@ def test_an_index_too_large_to_read_falls_back_to_its_backup(
     assert disc_type == DiscType.UHD
     assert caplog.messages == [
         (
-            "BDMV/index.bdmv can't be used (the file 'BDMV/index.bdmv' holds "
-            f"{limit + 1} bytes, more than {limit})"
+            "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' is "
+            f"{limit + 1} bytes (at most {limit} bytes allowed))"
         ),
     ]
 
@@ -274,7 +274,7 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             [
                 (
                     "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
-                    "with b'MPLS', not b'INDX')"
+                    "with b'MPLS' (b'INDX' required))"
                 ),
             ],
         ),
@@ -287,7 +287,7 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             [
                 (
                     "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
-                    "with b'MPLS', not b'INDX')"
+                    "with b'MPLS' (b'INDX' required))"
                 ),
                 (
                     "BDMV/BACKUP/index.bdmv can't be checked "
@@ -316,7 +316,7 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             [
                 (
                     "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
-                    "with b'MPLS', not b'INDX')"
+                    "with b'MPLS' (b'INDX' required))"
                 ),
             ],
         ),
@@ -437,7 +437,8 @@ def test_an_index_with_an_unknown_version_is_refused(
         # It raises, so there is no result to use.
         _ = read_type(files=files, errors=errors)
     assert str(error_info.value) == (
-        f"{path!a} has version b'0400', which Disc Badger doesn't know"
+        f"{path!a} has version b'0400' "
+        "(known versions: b'0100', b'0200', b'0240', b'0300')"
     )
 
 

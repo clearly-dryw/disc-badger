@@ -20,7 +20,7 @@ def test_decode_compressed_unicode_reads_no_bytes_as_no_text() -> None:
 def test_decode_compressed_unicode_refuses_an_unknown_compression() -> None:
     with pytest.raises(
         DiscFormatError,
-        match=r"^Compression ID 7 is neither 8 nor 16$",
+        match=r"^Compression ID is 7 \(8 or 16 required\)$",
     ):
         # It raises, so there is no result to use.
         _ = decode_compressed_unicode(b"\x07AB")

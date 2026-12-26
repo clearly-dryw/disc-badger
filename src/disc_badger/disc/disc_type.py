@@ -185,8 +185,8 @@ def _read_index_type(
     # Check the copy holds the whole header.
     if len(index_bytes) < _BLU_RAY_INDEX_HEADER_SIZE_BYTES:
         message = (
-            f"{path!a} holds {len(index_bytes)} bytes, fewer than its "
-            f"{_BLU_RAY_INDEX_HEADER_SIZE_BYTES}-byte header"
+            f"{path!a} is {len(index_bytes)} bytes "
+            f"(at least {_BLU_RAY_INDEX_HEADER_SIZE_BYTES} bytes required)"
         )
         raise DiscFormatError(message)
 
@@ -194,8 +194,8 @@ def _read_index_type(
     type_indicator = index_bytes[: len(_BLU_RAY_INDEX_TYPE_INDICATOR)]
     if type_indicator != _BLU_RAY_INDEX_TYPE_INDICATOR:
         message = (
-            f"{path!a} starts with {type_indicator!a}, not "
-            f"{_BLU_RAY_INDEX_TYPE_INDICATOR!a}"
+            f"{path!a} starts with {type_indicator!a} "
+            f"({_BLU_RAY_INDEX_TYPE_INDICATOR!a} required)"
         )
         raise DiscFormatError(message)
 
@@ -206,9 +206,10 @@ def _read_index_type(
     ]
     disc_type = _BLU_RAY_INDEX_VERSION_TYPES.get(version)
     if disc_type is None:
-        message = (
-            f"{path!a} has version {version!a}, which Disc Badger doesn't know"
+        known = ", ".join(
+            f"{known!a}" for known in _BLU_RAY_INDEX_VERSION_TYPES
         )
+        message = f"{path!a} has version {version!a} (known versions: {known})"
         raise DiscUnsupportedError(message)
     return disc_type
 

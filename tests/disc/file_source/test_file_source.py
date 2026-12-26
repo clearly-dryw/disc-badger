@@ -170,8 +170,8 @@ def test_file_source_refuses_to_read_a_file_too_large_whole(
     with pytest.raises(
         DiscFormatError,
         match=(
-            r"^the file 'BDMV/STREAM/00000\.m2ts' holds "
-            rf"{len(STREAM_DATA)} bytes, more than {len(STREAM_DATA) - 1}$"
+            rf"^'BDMV/STREAM/00000\.m2ts' is {len(STREAM_DATA)} bytes "
+            rf"\(at most {len(STREAM_DATA) - 1} bytes allowed\)$"
         ),
     ):
         # It raises, so there is no result to use.

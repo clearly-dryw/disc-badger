@@ -70,7 +70,10 @@ def test_file_source_udf_names_a_directory_by_its_recorded_path(
     file_source = make_file_source(make_sector_source(sectors))
     with pytest.raises(
         DiscFormatError,
-        match=r"^the directory '/A' holds 100 bytes, more than 90$",
+        match=(
+            r"^the directory '/A' is 100 bytes "
+            r"\(at most 90 bytes allowed\)$"
+        ),
     ):
         # It raises, so there is no result to use.
         _ = file_source.list_directory("a\\long_directory_name")
@@ -200,7 +203,7 @@ def test_file_source_udf_refuses_a_root_that_isnt_a_directory() -> None:
         file_type=PLAIN_FILE_TYPE,
     )
     file_source = make_file_source(make_sector_source(sectors))
-    message = r"^the root directory has file type 5, not 4$"
+    message = r"^the root directory has file type FILE \(DIRECTORY required\)$"
     for path in ("", "BDMV"):
         with pytest.raises(DiscFormatError, match=message):
             # It raises, so there is no result to use.
@@ -270,7 +273,7 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     file_source = make_file_source(make_sector_source(sectors))
     assert file_source.list_directory("") == ("A",)
     assert not file_source.is_file("A")
-    message = r"^the file 'A' has file type 12, not 5$"
+    message = r"^the file 'A' has file type 12 \(FILE required\)$"
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("A")

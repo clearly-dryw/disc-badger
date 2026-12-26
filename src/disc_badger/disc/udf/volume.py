@@ -196,8 +196,12 @@ def _parse_volume(volume_descriptors: VolumeDescriptors) -> UdfVolume:
     lvd = volume_descriptors.logical.data
 
     # Check the volume uses the sectors' size for its blocks.
-    if parse_uint(lvd[_LOGICAL_BLOCK_SIZE_BYTES]) != SECTOR_SIZE_BYTES:
-        message = f"logical block size is not {SECTOR_SIZE_BYTES}"
+    block_size_bytes = parse_uint(lvd[_LOGICAL_BLOCK_SIZE_BYTES])
+    if block_size_bytes != SECTOR_SIZE_BYTES:
+        message = (
+            f"logical block size is {block_size_bytes} bytes "
+            f"({SECTOR_SIZE_BYTES} bytes required)"
+        )
         raise DiscFormatError(message)
 
     # Read the partitions the volume's maps name, each from its Partition
