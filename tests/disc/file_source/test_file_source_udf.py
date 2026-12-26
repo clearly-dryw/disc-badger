@@ -2,7 +2,7 @@
 
 import pytest
 
-from disc_badger.disc import DiscFormatError, UnreadError
+from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
 from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
 from disc_badger.disc.udf import UdfFileSystem
 from tests.fakes import (
@@ -249,6 +249,9 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
         _ = file_source.read_file_size_bytes("B/Y")
     with pytest.raises(DiscFormatError, match=file_message):
         # It raises, so there is no result to use.
+        _ = file_source.read_file_range(path="B/Y", offset=0, size_bytes=0)
+    with pytest.raises(DiscFormatError, match=file_message):
+        # It raises, so there is no result to use.
         _ = file_source.is_file("B/Y")
     directory_message = (
         r"^whether '/' holds 'B' isn't known \(the directory can't be fully "
@@ -280,3 +283,31 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes("A")
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(path="A", offset=0, size_bytes=0)
+
+
+def test_file_source_udf_reads_only_the_sectors_a_range_needs() -> None:
+    # A's File Entry is at block 2, and its three sectors of data at 3 to 5.
+    # Only the last wasn't read.
+    data = bytes(range(256)) * 24  # 6 KiB, three sectors
+    sectors = make_udf_sectors_with_files({"A": data})
+    unread_lba = PARTITION_FIRST_LBA + 5
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(unread_lba,)),
+    )
+    first_two = file_source.read_file_range(
+        path="A",
+        offset=0,
+        size_bytes=2 * SECTOR_SIZE_BYTES,
+    )
+    assert first_two == data[: 2 * SECTOR_SIZE_BYTES]
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(
+            path="A",
+            offset=2 * SECTOR_SIZE_BYTES - 1,
+            size_bytes=2,
+        )
+    assert error_info.value.lba == unread_lba

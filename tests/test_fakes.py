@@ -143,6 +143,9 @@ def test_file_source_fake_raises_the_errors_given() -> None:
     with pytest.raises(UnreadError):
         # It raises, so there is no result to use.
         _ = fake.is_directory("A")
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = fake.read_file_range(path="a/b", offset=0, size_bytes=0)
     assert fake.list_directory("") == ("A", "C")
     assert fake.read_file("C") == b"C"
 

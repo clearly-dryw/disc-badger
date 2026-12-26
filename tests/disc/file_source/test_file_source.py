@@ -96,6 +96,79 @@ def test_file_source_reads_a_file_whole(
 
 
 @each_file_source
+@pytest.mark.parametrize(
+    ("offset", "size_bytes"),
+    [
+        (0, 10),
+        (2000, 2100),
+        (len(STREAM_DATA) - 10, 10),
+        (len(STREAM_DATA), 0),
+    ],
+    ids=["start", "across sectors", "end", "empty at the end"],
+)
+def test_file_source_reads_a_range_of_a_file(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+    offset: int,
+    size_bytes: int,
+) -> None:
+    file_source = make_file_source(FILES)
+    data = file_source.read_file_range(
+        path="BDMV/STREAM/00000.m2ts",
+        offset=offset,
+        size_bytes=size_bytes,
+    )
+    assert data == STREAM_DATA[offset : offset + size_bytes]
+
+
+@each_file_source
+def test_file_source_reads_an_empty_range_of_an_empty_file(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+) -> None:
+    file_source = make_file_source(FILES)
+    data = file_source.read_file_range(
+        path="EMPTY.TXT",
+        offset=0,
+        size_bytes=0,
+    )
+    assert data == b""
+
+
+@each_file_source
+@pytest.mark.parametrize(
+    ("offset", "size_bytes"),
+    [
+        (-1, 10),
+        (0, -1),
+        (len(STREAM_DATA) - 10, 11),
+        (len(STREAM_DATA) + 1, 0),
+    ],
+    ids=[
+        "before the start",
+        "negative size",
+        "past the end",
+        "empty past the end",
+    ],
+)
+def test_file_source_refuses_a_range_outside_the_file(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+    offset: int,
+    size_bytes: int,
+) -> None:
+    file_source = make_file_source(FILES)
+    message = (
+        rf"^the range of {size_bytes} bytes at {offset} isn't all in the file "
+        rf"\(it's {len(STREAM_DATA)} bytes\)$"
+    )
+    with pytest.raises(ValueError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(
+            path="BDMV/STREAM/00000.m2ts",
+            offset=offset,
+            size_bytes=size_bytes,
+        )
+
+
+@each_file_source
 def test_file_source_reads_a_files_size(
     make_file_source: Callable[[Mapping[str, bytes]], FileSource],
 ) -> None:
@@ -126,6 +199,9 @@ def test_file_source_raises_file_not_found_for_a_missing_path(
     with pytest.raises(FileNotFoundError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes(path)
+    with pytest.raises(FileNotFoundError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(path=path, offset=0, size_bytes=0)
 
 
 @each_file_source
@@ -153,6 +229,9 @@ def test_file_source_refuses_to_read_a_directory(
     with pytest.raises(IsADirectoryError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes("BDMV")
+    with pytest.raises(IsADirectoryError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(path="BDMV", offset=0, size_bytes=0)
 
 
 @each_file_source
@@ -179,11 +258,12 @@ def test_file_source_refuses_to_read_a_file_too_large_whole(
 
 
 @each_file_source
-def test_file_source_reads_the_size_of_a_file_too_large_whole(
+def test_file_source_reads_the_size_and_a_range_of_a_file_too_large_whole(
     make_file_source: Callable[[Mapping[str, bytes]], FileSource],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The limit bounds only a file read whole, so the size is still read.
+    # The limit bounds a file read whole, and a range, not the file a range is
+    # in: so the size and a range up to the limit are still read.
     file_source = make_file_source(FILES)
     monkeypatch.setattr(
         "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
@@ -191,6 +271,47 @@ def test_file_source_reads_the_size_of_a_file_too_large_whole(
     )
     size_bytes = file_source.read_file_size_bytes("BDMV/STREAM/00000.m2ts")
     assert size_bytes == len(STREAM_DATA)
+    data = file_source.read_file_range(
+        path="BDMV/STREAM/00000.m2ts",
+        offset=1,
+        size_bytes=len(STREAM_DATA) - 1,
+    )
+    assert data == STREAM_DATA[1:]
+
+
+@each_file_source
+def test_file_source_refuses_a_range_too_large(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The size is checked before the file is looked for, so a range too large is
+    # refused even at a path with no file.
+    file_source = make_file_source(FILES)
+    monkeypatch.setattr(
+        "disc_badger.disc.file_source.READ_MAX_SIZE_BYTES",
+        len(STREAM_DATA) - 1,
+    )
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"^the range of 'BDMV/STREAM/00000\.m2ts' is "
+            rf"{len(STREAM_DATA)} bytes "
+            rf"\(at most {len(STREAM_DATA) - 1} bytes allowed\)$"
+        ),
+    ):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(
+            path="BDMV/STREAM/00000.m2ts",
+            offset=0,
+            size_bytes=len(STREAM_DATA),
+        )
+    with pytest.raises(ValueError, match=r"^the range of 'MISSING' is "):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(
+            path="MISSING",
+            offset=0,
+            size_bytes=len(STREAM_DATA),
+        )
 
 
 @each_file_source
@@ -214,3 +335,6 @@ def test_file_source_refuses_dot_names(
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file("BDMV/..")
+    with pytest.raises(ValueError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_range(path="BDMV/..", offset=0, size_bytes=0)

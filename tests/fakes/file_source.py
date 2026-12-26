@@ -152,3 +152,31 @@ class FileSourceFake(FileSource):
             raise DiscFormatError(message)
 
         return data
+
+    @override
+    def read_file_range(
+        self,
+        path: str,
+        offset: int,
+        size_bytes: int,
+    ) -> bytes:
+        # Restate the range checks of `FileSourceUdf.read_file_range` and
+        # `UdfFileSystem.read_file_range`, with their messages, on purpose, so
+        # the shared tests hold for both: they catch the two drifting apart.
+        if size_bytes > file_source.READ_MAX_SIZE_BYTES:
+            message = (
+                f"the range of {path!a} is {size_bytes} bytes "
+                f"(at most {file_source.READ_MAX_SIZE_BYTES} bytes allowed)"
+            )
+            raise ValueError(message)
+
+        data = self._find_file_data(path)
+        end = offset + size_bytes
+        if offset < 0 or size_bytes < 0 or end > len(data):
+            message = (
+                f"the range of {size_bytes} bytes at {offset} isn't all in the "
+                f"file (it's {len(data)} bytes)"
+            )
+            raise ValueError(message)
+
+        return data[offset:end]

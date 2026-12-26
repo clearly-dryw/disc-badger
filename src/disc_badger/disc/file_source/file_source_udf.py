@@ -326,3 +326,48 @@ class FileSourceUdf(FileSource):
             offset=0,
             size_bytes=file_entry.size_bytes,
         )
+
+    @override
+    def read_file_range(
+        self,
+        path: str,
+        offset: int,
+        size_bytes: int,
+    ) -> bytes:
+        """Return `size_bytes` of the file at `path`, from `offset` bytes in.
+
+        Only the sectors of the file's data holding the range are read, so one
+        outside it that wasn't read doesn't matter.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+            offset: Where the range starts, in bytes from the start of the file:
+                0 or more.
+            size_bytes: How many bytes to read: 0 to `READ_MAX_SIZE_BYTES`, with
+                the range all in the file.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives, or if the file isn't a regular file, such as a symbolic
+                link.
+            ValueError: If the range isn't all in the file, or holds more than
+                `READ_MAX_SIZE_BYTES`, a caller's bug.
+        """
+        # Check the range isn't too large to read at once, before finding the
+        # file: a larger one is a caller's bug, whatever the file.
+        if size_bytes > file_source.READ_MAX_SIZE_BYTES:
+            message = (
+                f"the range of {path!a} is {size_bytes} bytes "
+                f"(at most {file_source.READ_MAX_SIZE_BYTES} bytes allowed)"
+            )
+            raise ValueError(message)
+
+        return self._file_system.read_file_range(
+            file_entry=self._read_file_entry_at_path(path),
+            offset=offset,
+            size_bytes=size_bytes,
+        )

@@ -12,15 +12,21 @@ __all__ = [
     "FileSource",
 ]
 
-# Bound the size of a file read whole, as the disc is untrusted input. Only
-# structure files are read whole, and they're small: a DVD's IFO files, and a
-# Blu-ray's playlist and clip information files, typically take a few kB, rarely
-# more than a few MB. Their standards bound them only through the counts and
-# 32-bit offsets they record, far beyond any real disc. The limit leaves plenty
-# of room, and is still quick to read and small to hold. The video files are far
-# larger, and aren't read whole.
+# Bound how much one call reads into memory, as the disc is untrusted input.
+# Only structure files' data is read through a file source, whole or a range at
+# a time, and they're small: a DVD's IFO files, and a Blu-ray's playlist and
+# clip information files, typically take a few kB, rarely more than a few MB.
+# Their standards bound them only through the counts and 32-bit offsets they
+# record, far beyond any real disc. The limit leaves plenty of room, and is
+# still quick to read and small to hold. The video files are far larger, and are
+# read as sectors instead.
+#
+# A file read whole has its size from the disc, so one over the limit is the
+# disc's fault. A range has its size from the caller, which bounds any size it
+# takes from the disc before asking, so a range over the limit is a caller's
+# bug.
 READ_MAX_SIZE_BYTES = 64 * 2**20  # 64 MiB
-"""The most bytes one call to `FileSource.read_file` returns."""
+"""The most bytes one call to `read_file` or `read_file_range` returns."""
 
 
 class FileSource(Protocol):
@@ -110,5 +116,33 @@ class FileSource(Protocol):
             UnreadError: If a sector it needs wasn't read.
             DiscFormatError: If the structures it needs aren't valid, or the
                 file holds more than `READ_MAX_SIZE_BYTES`.
+        """
+        ...
+
+    def read_file_range(
+        self,
+        path: str,
+        offset: int,
+        size_bytes: int,
+    ) -> bytes:
+        """Return `size_bytes` of the file at `path`, from `offset` bytes in.
+
+        Only the sectors of the file's data holding the range are read, so one
+        outside it that wasn't read doesn't matter.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+            offset: Where the range starts, in bytes from the start of the file:
+                0 or more.
+            size_bytes: How many bytes to read: 0 to `READ_MAX_SIZE_BYTES`, with
+                the range all in the file.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid.
+            ValueError: If the range isn't all in the file, or holds more than
+                `READ_MAX_SIZE_BYTES`, a caller's bug.
         """
         ...

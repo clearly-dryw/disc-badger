@@ -1048,6 +1048,7 @@ class UdfFileSystem:
         Raises:
             UnreadError: If a sector it needs wasn't read.
             DiscFormatError: If a block it needs can't be found.
+            ValueError: If the range isn't all in the file, a caller's bug.
         """
         # Check the range is in the file. An empty one needs no extent.
         end = offset + size_bytes
