@@ -605,8 +605,8 @@ def parse_drive_description(raw: bytes) -> DriveDescription:
     # Check there's enough to read.
     if len(raw) < _DESCRIPTOR_READ_SIZE_BYTES:
         message = (
-            f"Windows drive description is {len(raw)} bytes: "
-            f"at least {_DESCRIPTOR_READ_SIZE_BYTES} bytes required"
+            f"Windows drive description is {len(raw)} bytes "
+            f"(at least {_DESCRIPTOR_READ_SIZE_BYTES} bytes required)"
         )
         raise DriveDescriptionError(message)
 

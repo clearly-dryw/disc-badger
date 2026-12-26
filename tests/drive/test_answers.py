@@ -41,18 +41,18 @@ def test_the_sectors_are_counted_from_the_last_address() -> None:
 @pytest.mark.parametrize(
     ("answer", "report"),
     [
-        (b"", "READ CAPACITY data is 0 bytes: 8 bytes required"),
+        (b"", "READ CAPACITY data is 0 bytes (8 bytes required)"),
         (
             bytes.fromhex("00 1E 84 7F"),
-            "READ CAPACITY data is 4 bytes: 8 bytes required",
+            "READ CAPACITY data is 4 bytes (8 bytes required)",
         ),
         (  # a CD's audio sectors
             bytes.fromhex("00 1E 84 7F 00 00 09 30"),
-            "READ CAPACITY sector size is 2352 bytes: 2048 bytes required",
+            "READ CAPACITY sector size is 2352 bytes (2048 bytes required)",
         ),
         (
             bytes.fromhex("00 1E 84 7F 00 00 00 00"),
-            "READ CAPACITY sector size is 0 bytes: 2048 bytes required",
+            "READ CAPACITY sector size is 0 bytes (2048 bytes required)",
         ),
     ],
     ids=["empty", "short", "CD sectors", "no sector size"],

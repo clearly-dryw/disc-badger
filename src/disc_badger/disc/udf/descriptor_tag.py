@@ -125,7 +125,7 @@ def log_bad_crc(
             partition 0".
     """
     _LOGGER.warning(
-        "UDF %s in %s has a bad CRC; used anyway",
+        "UDF %s in %s used, despite a bad CRC",
         identifier.name,
         descriptor_location,
     )

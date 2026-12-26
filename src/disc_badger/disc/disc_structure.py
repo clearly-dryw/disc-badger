@@ -79,5 +79,5 @@ class DiscStructure:
         try:
             return iso9660.read_volume_identifier(source)
         except UnreadError as error:
-            _LOGGER.warning("%s, so the disc's name may be missing", error)
+            _LOGGER.warning("the disc's name may be missing (%s)", error)
             return None

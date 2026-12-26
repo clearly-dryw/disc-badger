@@ -167,7 +167,7 @@ _PERIPHERAL_DEVICE_TYPE_MEANINGS: dict[int, str] = {
 class InquiryDataError(ValueError):
     """INQUIRY data that can't be read; the message is the report.
 
-    For example "INQUIRY data is 5 bytes: at least 36 bytes required".
+    For example "INQUIRY data is 5 bytes (at least 36 bytes required)".
     """
 
 
@@ -214,8 +214,8 @@ class InquiryData:
         # Check what's left after trimming.
         if len(raw) < _MIN_SIZE_BYTES:
             message = (
-                f"INQUIRY data is {len(raw)} bytes: "
-                f"at least {_MIN_SIZE_BYTES} bytes required"
+                f"INQUIRY data is {len(raw)} bytes "
+                f"(at least {_MIN_SIZE_BYTES} bytes required)"
             )
             raise InquiryDataError(message)
 

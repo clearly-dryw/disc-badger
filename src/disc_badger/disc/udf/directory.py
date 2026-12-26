@@ -174,9 +174,9 @@ def _log_skipped_fid(
         reason: Why it gives no entry.
     """
     _LOGGER.warning(
-        "UDF directory %a: FID %d skipped (%s)",
-        path,
+        "FID %d of UDF directory %a skipped (%s)",
         fid_number,
+        path,
         reason,
     )
 
@@ -376,7 +376,7 @@ def parse_directory(
         if fields.bad_crc:
             log_bad_crc(
                 identifier=TagIdentifier.FILE_IDENTIFIER_DESCRIPTOR,
-                descriptor_location=f"directory {path!a} (FID {fid_number})",
+                descriptor_location=f"directory {path!a} at FID {fid_number}",
             )
 
         # Find the entry it gives. Skip a FID that can't be used, logging why,
@@ -411,9 +411,10 @@ def parse_directory(
     end = fid_list.end
     if isinstance(end, FidListTooLong):
         _LOGGER.warning(
-            "UDF directory %a holds more than %d FIDs; the rest are ignored",
-            path,
+            "only the first %d FIDs of UDF directory %a are used "
+            "(it holds more)",
             _DIRECTORY_MAX_FIDS,
+            path,
         )
     if isinstance(end, FidListInvalid):
         _LOGGER.warning(

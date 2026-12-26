@@ -243,7 +243,7 @@ class DriveAnswer:
         drive was busy". Call it only for a command that failed.
         """
         if self.succeeded():
-            raise ValueError("the command succeeded: no failure reason")
+            raise ValueError("no failure reason (the command succeeded)")
         # With CHECK CONDITION, the sense data says why when it gives a sense
         # key. Otherwise the status itself is the report.
         if (

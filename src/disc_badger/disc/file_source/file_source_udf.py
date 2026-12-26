@@ -154,8 +154,8 @@ class FileSourceUdf(FileSource):
             entry = directory.entries.get(name.casefold())
             if entry is None and directory.partly_parsed:
                 message = (
-                    f"the directory {location.path!a} isn't valid to its end, "
-                    f"so may hold {path!a}"
+                    f"whether {location.path!a} holds {path!a} isn't known "
+                    "(the directory can't be fully parsed)"
                 )
                 raise DiscFormatError(message)
             if entry is None:

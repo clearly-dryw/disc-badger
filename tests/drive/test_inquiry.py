@@ -61,18 +61,18 @@ def test_an_optical_drive_is_read() -> None:
 @pytest.mark.parametrize(
     ("data", "report"),
     [
-        (b"", "INQUIRY data is 0 bytes: at least 36 bytes required"),
+        (b"", "INQUIRY data is 0 bytes (at least 36 bytes required)"),
         (
             INQUIRY_DATA_OPTICAL_DRIVE[:4],
-            "INQUIRY data is 4 bytes: at least 36 bytes required",
+            "INQUIRY data is 4 bytes (at least 36 bytes required)",
         ),
         (
             INQUIRY_DATA_OPTICAL_DRIVE[:35],
-            "INQUIRY data is 35 bytes: at least 36 bytes required",
+            "INQUIRY data is 35 bytes (at least 36 bytes required)",
         ),
         (  # additional length 30: 35 bytes in all, though 96 were sent
             PADDED[:4] + bytes([30]) + PADDED[5:],
-            "INQUIRY data is 35 bytes: at least 36 bytes required",
+            "INQUIRY data is 35 bytes (at least 36 bytes required)",
         ),
     ],
 )

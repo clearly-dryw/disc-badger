@@ -76,8 +76,8 @@ def test_read_anchor_uses_a_copy_with_a_bad_crc_rather_than_none(
         assert read_anchor(make_sector_source(sectors)) == EXPECTED_EXTENTS
     assert caplog.messages == [
         (
-            "UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER in sector 256 has a bad CRC; "
-            "used anyway"
+            "UDF ANCHOR_VOLUME_DESCRIPTOR_POINTER in sector 256 used, despite "
+            "a bad CRC"
         ),
     ]
 

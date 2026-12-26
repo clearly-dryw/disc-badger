@@ -235,7 +235,8 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
     assert file_source.list_directory("/") == ("A",)
     assert file_source.is_directory("A")
     file_message = (
-        r"^the directory '/' isn't valid to its end, so may hold 'B/Y'$"
+        r"^whether '/' holds 'B/Y' isn't known \(the directory can't be fully "
+        r"parsed\)$"
     )
     with pytest.raises(DiscFormatError, match=file_message):
         # It raises, so there is no result to use.
@@ -247,7 +248,8 @@ def test_file_source_udf_refuses_a_name_a_partly_parsed_directory_may_hold(
         # It raises, so there is no result to use.
         _ = file_source.is_file("B/Y")
     directory_message = (
-        r"^the directory '/' isn't valid to its end, so may hold 'B'$"
+        r"^whether '/' holds 'B' isn't known \(the directory can't be fully "
+        r"parsed\)$"
     )
     with pytest.raises(DiscFormatError, match=directory_message):
         # It raises, so there is no result to use.

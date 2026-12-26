@@ -158,7 +158,7 @@ def check_allowed(command: DriveCommand) -> None:
         )
     else:
         return
-    raise CommandNotAllowedError(f"CDB [{cdb.hex(' ')}] not sent: {reason}")
+    raise CommandNotAllowedError(f"CDB [{cdb.hex(' ')}] not sent ({reason})")
 
 
 ################################################################################

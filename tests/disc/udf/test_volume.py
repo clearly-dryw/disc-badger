@@ -160,7 +160,7 @@ def test_read_volume_uses_a_bad_crc_rather_than_nothing(
     assert caplog.messages == [
         (
             "UDF LOGICAL_VOLUME_DESCRIPTOR in sector "
-            f"{MAIN_LOGICAL_LBA} has a bad CRC; used anyway"
+            f"{MAIN_LOGICAL_LBA} used, despite a bad CRC"
         ),
     ]
 
@@ -287,7 +287,10 @@ def make_logical_volume_sectors(
             make_logical_volume_sectors(
                 partition_maps=(make_type_1_map(),) * 17,
             ),
-            "17 partition maps: at most 16 allowed",
+            (
+                "the LOGICAL_VOLUME_DESCRIPTOR lists 17 partition maps "
+                "(at most 16 allowed)"
+            ),
         ),
     ],
     ids=[

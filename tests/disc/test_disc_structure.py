@@ -156,7 +156,7 @@ def test_structure_label_is_none_if_iso9660_sector_is_unread(
         )
     assert structure.label is None
     assert caplog.messages == [
-        "sector 16 wasn't read, so the disc's name may be missing",
+        "the disc's name may be missing (sector 16 wasn't read)",
     ]
 
 
@@ -204,8 +204,8 @@ def test_structure_reads_the_backup_index_if_the_first_is_unread(
     assert structure.disc_type == DiscType.UHD
     assert caplog.messages == [
         (
-            f"sector {unread_lba} wasn't read, so BDMV/index.bdmv can't be "
-            f"{outcome}"
+            f"BDMV/index.bdmv can't be {outcome} "
+            f"(sector {unread_lba} wasn't read)"
         ),
     ]
 

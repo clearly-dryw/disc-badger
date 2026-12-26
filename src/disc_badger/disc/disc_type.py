@@ -139,7 +139,7 @@ def _holds_dvd_video(file_source: FileSource) -> bool:
         try:
             found = file_source.is_file(path)
         except (UnreadError, DiscFormatError) as error:
-            _LOGGER.warning("%s, so %s can't be checked", error, path)
+            _LOGGER.warning("%s can't be checked (%s)", path, error)
             errors.append(error)
             continue
 
@@ -251,7 +251,7 @@ def _read_blu_ray_type(file_source: FileSource) -> DiscType | None:
         try:
             found = file_source.is_file(path)
         except (UnreadError, DiscFormatError) as error:
-            _LOGGER.warning("%s, so %s can't be checked", error, path)
+            _LOGGER.warning("%s can't be checked (%s)", path, error)
             errors.append(error)
             continue
 
@@ -271,7 +271,7 @@ def _read_blu_ray_type(file_source: FileSource) -> DiscType | None:
         try:
             disc_type = _read_index_type(file_source=file_source, path=path)
         except (UnreadError, DiscFormatError) as error:
-            _LOGGER.warning("%s, so %s can't be used", error, path)
+            _LOGGER.warning("%s can't be used (%s)", path, error)
             continue
 
         return disc_type
@@ -286,9 +286,9 @@ def _read_blu_ray_type(file_source: FileSource) -> DiscType | None:
             )
         except (UnreadError, DiscFormatError) as error:
             _LOGGER.warning(
-                "%s, so %s can't be checked",
-                error,
+                "%s can't be checked (%s)",
                 _BLU_RAY_PLAYLIST_DIRECTORY_PATH,
+                error,
             )
             errors.append(error)
 
@@ -301,8 +301,8 @@ def _read_blu_ray_type(file_source: FileSource) -> DiscType | None:
 
     # It's a Blu-ray, but whether it's a UHD isn't known.
     _LOGGER.warning(
-        "neither copy of index.bdmv could be used, so whether the disc is a "
-        "UHD isn't known",
+        "whether the disc is a UHD isn't known "
+        "(neither copy of index.bdmv could be used)",
     )
     return DiscType.BLU_RAY_OR_UHD
 
@@ -354,12 +354,12 @@ def read_disc_type(file_source: FileSource) -> DiscType:
     # over.
     if dvd_video_error is not None:
         _LOGGER.warning(
-            "%s, so whether the disc holds a DVD-Video directory isn't known",
+            "whether the disc holds a DVD-Video directory isn't known (%s)",
             dvd_video_error,
         )
     elif blu_ray_error is not None:
         _LOGGER.warning(
-            "%s, so whether the disc holds a Blu-ray directory isn't known",
+            "whether the disc holds a Blu-ray directory isn't known (%s)",
             blu_ray_error,
         )
 

@@ -146,8 +146,8 @@ def _parse_partition_maps(
     map_count = parse_uint(lvd[_NUMBER_OF_PARTITION_MAPS_BYTES])
     if map_count > _LVD_MAX_PARTITION_MAPS:
         message = (
-            f"{map_count} partition maps: at most {_LVD_MAX_PARTITION_MAPS} "
-            "allowed"
+            f"the LOGICAL_VOLUME_DESCRIPTOR lists {map_count} partition maps "
+            f"(at most {_LVD_MAX_PARTITION_MAPS} allowed)"
         )
         raise DiscFormatError(message)
     table_end = _PARTITION_MAPS_OFFSET + parse_uint(

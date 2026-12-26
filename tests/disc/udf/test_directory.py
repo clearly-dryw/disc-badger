@@ -425,10 +425,10 @@ def test_parse_directory_skips_fids_it_cant_use(
     )
     assert caplog.messages == [
         (
-            "UDF directory '/DIR': FID 4 skipped (Compression ID 7 is neither "
-            "8 nor 16)"
+            "FID 4 of UDF directory '/DIR' skipped (Compression ID 7 is "
+            "neither 8 nor 16)"
         ),
-        "UDF directory '/DIR': FID 5 skipped (the name 'A/B' holds '/')",
+        "FID 5 of UDF directory '/DIR' skipped (the name 'A/B' holds '/')",
     ]
 
 
@@ -450,11 +450,11 @@ def test_parse_directory_keeps_the_first_of_names_alike_ignoring_case(
     )
     assert caplog.messages == [
         (
-            "UDF directory '/DIR': FID 2 skipped ('video_ts' is listed "
+            "FID 2 of UDF directory '/DIR' skipped ('video_ts' is listed "
             "already, ignoring case)"
         ),
         (
-            "UDF directory '/DIR': FID 4 skipped ('stra\\xdfe' is listed "
+            "FID 4 of UDF directory '/DIR' skipped ('stra\\xdfe' is listed "
             "already, ignoring case)"
         ),
     ]
@@ -510,5 +510,8 @@ def test_parse_directory_ignores_the_fids_past_its_limit(
         partly_parsed=False,
     )
     assert caplog.messages == [
-        "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
+        (
+            "only the first 2 FIDs of UDF directory '/DIR' are used "
+            "(it holds more)"
+        ),
     ]

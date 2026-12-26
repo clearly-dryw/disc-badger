@@ -757,7 +757,7 @@ def test_a_description_too_short_to_read_is_refused() -> None:
         # It raises, so there is no result to use.
         _ = parse_drive_description(STORAGE_DESCRIPTOR_OPTICAL_DRIVE[:31])
     assert str(error_info.value) == (
-        "Windows drive description is 31 bytes: at least 32 bytes required"
+        "Windows drive description is 31 bytes (at least 32 bytes required)"
     )
 
 
@@ -868,5 +868,5 @@ def test_describe_reports_a_description_too_short_to_read() -> None:
         _ = describe_drive(drive_name="E:", c_calls=c_calls)
     assert error_info.value.reason is DriveConnectReason.DESCRIPTION_INVALID
     assert error_info.value.report == (
-        "Windows drive description is 8 bytes: at least 32 bytes required"
+        "Windows drive description is 8 bytes (at least 32 bytes required)"
     )

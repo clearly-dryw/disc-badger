@@ -26,7 +26,7 @@ _BLOCK_LENGTH_BYTES = slice(4, 8)
 class CapacityDataError(ValueError):
     """READ CAPACITY data that can't be used; the message is the report.
 
-    For example "READ CAPACITY data is 4 bytes: 8 bytes required".
+    For example "READ CAPACITY data is 4 bytes (8 bytes required)".
     """
 
 
@@ -43,8 +43,8 @@ def parse_sector_count(data: bytes) -> int:
     # Check there's enough to read.
     if len(data) < READ_CAPACITY_SIZE_BYTES:
         message = (
-            f"READ CAPACITY data is {len(data)} bytes: "
-            f"{READ_CAPACITY_SIZE_BYTES} bytes required"
+            f"READ CAPACITY data is {len(data)} bytes "
+            f"({READ_CAPACITY_SIZE_BYTES} bytes required)"
         )
         raise CapacityDataError(message)
 
@@ -52,8 +52,8 @@ def parse_sector_count(data: bytes) -> int:
     block_length = int.from_bytes(data[_BLOCK_LENGTH_BYTES], byteorder="big")
     if block_length != SECTOR_SIZE_BYTES:
         message = (
-            f"READ CAPACITY sector size is {block_length} bytes: "
-            f"{SECTOR_SIZE_BYTES} bytes required"
+            f"READ CAPACITY sector size is {block_length} bytes "
+            f"({SECTOR_SIZE_BYTES} bytes required)"
         )
         raise CapacityDataError(message)
 

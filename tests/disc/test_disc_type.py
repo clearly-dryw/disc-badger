@@ -70,7 +70,7 @@ def test_a_dvd_is_found_by_its_backup_if_its_ifo_cant_be_checked(
         )
     assert disc_type == DiscType.DVD_VIDEO
     assert caplog.messages == [
-        "sector 1 wasn't read, so VIDEO_TS/VIDEO_TS.IFO can't be checked",
+        "VIDEO_TS/VIDEO_TS.IFO can't be checked (sector 1 wasn't read)",
     ]
 
 
@@ -90,7 +90,7 @@ def test_a_dvd_whose_backup_alone_cant_be_checked_raises(
     assert error_info.value is NOT_VALID
     assert caplog.messages == [
         "no file VIDEO_TS/VIDEO_TS.IFO",
-        "not valid, so VIDEO_TS/VIDEO_TS.BUP can't be checked",
+        "VIDEO_TS/VIDEO_TS.BUP can't be checked (not valid)",
     ]
 
 
@@ -154,8 +154,8 @@ def test_a_playlist_directory_makes_a_blu_ray_without_an_index(
         "no file BDMV/index.bdmv",
         "no file BDMV/BACKUP/index.bdmv",
         (
-            "neither copy of index.bdmv could be used, so whether the disc is "
-            "a UHD isn't known"
+            "whether the disc is a UHD isn't known "
+            "(neither copy of index.bdmv could be used)"
         ),
     ]
 
@@ -195,7 +195,7 @@ def test_an_index_that_cant_be_used_falls_back_to_its_backup(
     with caplog.at_level(logging.WARNING):
         disc_type = read_type(files)
     assert disc_type == DiscType.UHD
-    assert caplog.messages == [f"{report}, so BDMV/index.bdmv can't be used"]
+    assert caplog.messages == [f"BDMV/index.bdmv can't be used ({report})"]
 
 
 def test_an_index_that_cant_be_checked_falls_back_to_its_backup(
@@ -212,7 +212,7 @@ def test_an_index_that_cant_be_checked_falls_back_to_its_backup(
         )
     assert disc_type == DiscType.UHD
     assert caplog.messages == [
-        "sector 1 wasn't read, so BDMV/index.bdmv can't be checked",
+        "BDMV/index.bdmv can't be checked (sector 1 wasn't read)",
     ]
 
 
@@ -245,8 +245,8 @@ def test_an_index_too_large_to_read_falls_back_to_its_backup(
     assert disc_type == DiscType.UHD
     assert caplog.messages == [
         (
-            f"the file 'BDMV/index.bdmv' holds {limit + 1} bytes, more than "
-            f"{limit}, so BDMV/index.bdmv can't be used"
+            "BDMV/index.bdmv can't be used (the file 'BDMV/index.bdmv' holds "
+            f"{limit + 1} bytes, more than {limit})"
         ),
     ]
 
@@ -273,8 +273,8 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             {},
             [
                 (
-                    "'BDMV/index.bdmv' starts with b'MPLS', not b'INDX', so "
-                    "BDMV/index.bdmv can't be used"
+                    "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
+                    "with b'MPLS', not b'INDX')"
                 ),
             ],
         ),
@@ -286,12 +286,12 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             {"BDMV/BACKUP/index.bdmv": UNREAD},
             [
                 (
-                    "'BDMV/index.bdmv' starts with b'MPLS', not b'INDX', so "
-                    "BDMV/index.bdmv can't be used"
+                    "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
+                    "with b'MPLS', not b'INDX')"
                 ),
                 (
-                    "sector 1 wasn't read, so BDMV/BACKUP/index.bdmv can't be "
-                    "checked"
+                    "BDMV/BACKUP/index.bdmv can't be checked "
+                    "(sector 1 wasn't read)"
                 ),
             ],
         ),
@@ -303,8 +303,8 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             },
             {"BDMV/index.bdmv": UNREAD, "BDMV/BACKUP/index.bdmv": NOT_VALID},
             [
-                "sector 1 wasn't read, so BDMV/index.bdmv can't be checked",
-                "not valid, so BDMV/BACKUP/index.bdmv can't be checked",
+                "BDMV/index.bdmv can't be checked (sector 1 wasn't read)",
+                "BDMV/BACKUP/index.bdmv can't be checked (not valid)",
             ],
         ),
         (
@@ -315,8 +315,8 @@ def test_an_index_too_large_to_read_still_makes_a_blu_ray(
             {"BDMV/PLAYLIST": UNREAD},
             [
                 (
-                    "'BDMV/index.bdmv' starts with b'MPLS', not b'INDX', so "
-                    "BDMV/index.bdmv can't be used"
+                    "BDMV/index.bdmv can't be used ('BDMV/index.bdmv' starts "
+                    "with b'MPLS', not b'INDX')"
                 ),
             ],
         ),
@@ -340,8 +340,8 @@ def test_a_blu_ray_with_no_index_that_can_be_used_may_be_a_uhd(
     assert caplog.messages == [
         *messages,
         (
-            "neither copy of index.bdmv could be used, so whether the disc is "
-            "a UHD isn't known"
+            "whether the disc is a UHD isn't known "
+            "(neither copy of index.bdmv could be used)"
         ),
     ]
 
@@ -545,16 +545,16 @@ def test_a_disc_holding_both_is_refused(files: dict[str, bytes]) -> None:
             {"BDMV": UNREAD},
             DiscType.DVD_VIDEO,
             (
-                "sector 1 wasn't read, so whether the disc holds a Blu-ray "
-                "directory isn't known"
+                "whether the disc holds a Blu-ray directory isn't known "
+                "(sector 1 wasn't read)"
             ),
         ),
         (
             {"VIDEO_TS": UNREAD},
             DiscType.UHD,
             (
-                "sector 1 wasn't read, so whether the disc holds a DVD-Video "
-                "directory isn't known"
+                "whether the disc holds a DVD-Video directory isn't known "
+                "(sector 1 wasn't read)"
             ),
         ),
     ],

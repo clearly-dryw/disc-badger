@@ -236,7 +236,7 @@ def test_a_device_with_unreadable_inquiry_data_is_left_alone(
     no_data = GOOD  # GOOD, but with no INQUIRY data
     assert _eject_device(inquiry_answer=no_data, capsys=capsys) == (
         "D: said what kind of device it is in a form Disc Badger can't read "
-        "(INQUIRY data is 0 bytes: at least 36 bytes required). Press its "
+        "(INQUIRY data is 0 bytes (at least 36 bytes required)). Press its "
         "eject button.\n"
     )
 

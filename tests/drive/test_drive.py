@@ -128,7 +128,7 @@ def test_the_device_type_is_checked_before_the_qualifier() -> None:
         (
             GOOD,  # it sent no data
             DriveConnectReason.INQUIRY_INVALID,
-            "INQUIRY data is 0 bytes: at least 36 bytes required",
+            "INQUIRY data is 0 bytes (at least 36 bytes required)",
         ),
         (
             DriveAnswer(
@@ -137,7 +137,7 @@ def test_the_device_type_is_checked_before_the_qualifier() -> None:
                 data=INQUIRY_DATA_OPTICAL_DRIVE[:35],  # SPC-3 requires 36
             ),
             DriveConnectReason.INQUIRY_INVALID,
-            "INQUIRY data is 35 bytes: at least 36 bytes required",
+            "INQUIRY data is 35 bytes (at least 36 bytes required)",
         ),
     ],
 )

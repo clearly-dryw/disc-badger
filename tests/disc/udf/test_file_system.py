@@ -218,8 +218,8 @@ def test_file_system_uses_a_file_set_descriptor_with_a_bad_crc(
         assert read_file_system(sectors).root_address.block == ROOT_BLOCK
     assert caplog.messages == [
         (
-            "UDF FILE_SET_DESCRIPTOR in block 0 of partition 0 has a bad CRC; "
-            "used anyway"
+            "UDF FILE_SET_DESCRIPTOR in block 0 of partition 0 used, despite a "
+            "bad CRC"
         ),
     ]
 
@@ -370,7 +370,7 @@ def test_read_file_entry_uses_one_with_a_bad_crc(
     with caplog.at_level(logging.WARNING):
         assert file_system.read_file_entry(ENTRY_ADDRESS).size_bytes == 0
     assert caplog.messages == [
-        "UDF FILE_ENTRY in block 10 of partition 0 has a bad CRC; used anyway",
+        "UDF FILE_ENTRY in block 10 of partition 0 used, despite a bad CRC",
     ]
 
 
@@ -401,8 +401,8 @@ def test_read_file_entry_uses_an_allocation_extent_descriptor_with_a_bad_crc(
         )
     assert caplog.messages == [
         (
-            "UDF ALLOCATION_EXTENT_DESCRIPTOR in block 50 of partition 0 has a "
-            "bad CRC; used anyway"
+            "UDF ALLOCATION_EXTENT_DESCRIPTOR in block 50 of partition 0 used, "
+            "despite a bad CRC"
         ),
     ]
 
@@ -1175,8 +1175,8 @@ def test_metadata_uses_a_bad_crc_if_the_mirror_has_no_good_copy(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
-            "CRC; used anyway"
+            "UDF FILE_ENTRY in block 1 of the metadata partition used, despite "
+            "a bad CRC"
         ),
     ]
 
@@ -1197,8 +1197,8 @@ def test_metadata_keeps_a_bad_crc_over_a_terminating_descriptor(
     assert file_system.root_address == ROOT_ADDRESS
     assert caplog.messages == [
         (
-            "UDF FILE_SET_DESCRIPTOR in block 0 of the metadata partition has "
-            "a bad CRC; used anyway"
+            "UDF FILE_SET_DESCRIPTOR in block 0 of the metadata partition "
+            "used, despite a bad CRC"
         ),
     ]
 
@@ -1278,8 +1278,8 @@ def test_metadata_uses_a_bad_crc_in_the_mirror_if_the_tag_isnt_valid(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
-            "CRC; used anyway"
+            "UDF FILE_ENTRY in block 1 of the metadata partition used, despite "
+            "a bad CRC"
         ),
     ]
 
@@ -1378,8 +1378,8 @@ def test_metadata_uses_a_bad_crc_if_only_the_mirror_was_read(
     assert root.file_type == DIRECTORY_FILE_TYPE
     assert caplog.messages == [
         (
-            "UDF FILE_ENTRY in block 1 of the metadata partition has a bad "
-            "CRC; used anyway"
+            "UDF FILE_ENTRY in block 1 of the metadata partition used, despite "
+            "a bad CRC"
         ),
     ]
 
@@ -1567,8 +1567,8 @@ def test_metadata_refuses_metadata_files_it_cant_use(
 
 
 BAD_CRC_MESSAGE = (
-    "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 2) has a bad "
-    "CRC; used anyway"
+    "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' at FID 2 used, despite "
+    "a bad CRC"
 )
 
 # The directory's data in the metadata partition starts at this block.
@@ -1844,8 +1844,8 @@ def test_read_directory_tries_an_unread_mirror_sector_once(
     )
     assert caplog.messages == [
         (
-            "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' (FID 1) has a "
-            "bad CRC; used anyway"
+            "UDF FILE_IDENTIFIER_DESCRIPTOR in directory '/DIR' at FID 1 used, "
+            "despite a bad CRC"
         ),
         BAD_CRC_MESSAGE,
     ]
@@ -2312,5 +2312,8 @@ def test_read_directory_counts_fids_from_the_mirror_toward_its_limit(
         make_directory_entry(name="B", block=12),
     )
     assert caplog.messages == [
-        "UDF directory '/DIR' holds more than 2 FIDs; the rest are ignored",
+        (
+            "only the first 2 FIDs of UDF directory '/DIR' are used "
+            "(it holds more)"
+        ),
     ]
