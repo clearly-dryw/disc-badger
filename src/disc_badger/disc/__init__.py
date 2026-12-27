@@ -25,6 +25,9 @@ read through a source, so they work the same whichever one they're given, and
 # - libbluray (the open-source Blu-ray library, for the files the Blu-ray
 #   standard defines), commit c0aaaab2 of 7 December 2026:
 #   https://code.videolan.org/videolan/libbluray/-/tree/c0aaaab2150192aa329dd11c5531db545e5d902b
+# - libdvdread (the open-source DVD-Video library, for the files the DVD-Video
+#   standard defines), commit 9acbe44d of 18 December 2026:
+#   https://code.videolan.org/videolan/libdvdread/-/tree/9acbe44df417baad08c4b8d896d876d8f8bce6e8
 #
 # The terms the disc layer uses:
 #

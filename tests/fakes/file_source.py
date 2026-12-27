@@ -4,7 +4,12 @@
 from collections.abc import Mapping
 from typing import override
 
-from disc_badger.disc import DiscFormatError, UnreadError, file_source
+from disc_badger.disc import (
+    SECTOR_SIZE_BYTES,
+    DiscFormatError,
+    UnreadError,
+    file_source,
+)
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
 
@@ -26,6 +31,9 @@ class FileSourceFake(FileSource):
         self,
         files: Mapping[str, bytes],
         errors: Mapping[str, UnreadError | DiscFormatError] | None = None,
+        sector_errors: (
+            Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
+        ) = None,
     ) -> None:
         """Hold `files`, each file's data by its path.
 
@@ -40,6 +48,11 @@ class FileSourceFake(FileSource):
                 None for none. It's raised for any path at or under the path
                 given, as if the File Entry recorded there couldn't be used, so
                 the path must be a file's or a directory's in `files`.
+            sector_errors: The error a read of a sector of a file's data raises,
+                by the file's path and the sector's index in it, from 0, or None
+                for none. It's raised by any read including the sector, as if
+                that sector couldn't be read, so the path must be a file's in
+                `files`.
         """
         # Each file's data, and each directory's names, by its path's names,
         # case folded. The root directory's path has no names.
@@ -77,6 +90,17 @@ class FileSourceFake(FileSource):
             )
             self._errors[folded] = error
 
+        # Keep the error for each sector of a file's data, by the file's names,
+        # case folded, and the sector's index, checking the file is there.
+        self._sector_errors: dict[
+            tuple[tuple[str, ...], int],
+            UnreadError | DiscFormatError,
+        ] = {}
+        for (path, index), error in (sector_errors or {}).items():
+            folded = _fold_path(path)
+            assert folded in self._files, f"no file {path!a} for its sector"
+            self._sector_errors[folded, index] = error
+
     def _raise_error(self, path: str) -> None:
         """Raise the error given for `path`, or for a path it's under, if any.
 
@@ -90,6 +114,36 @@ class FileSourceFake(FileSource):
         folded = _fold_path(path)
         for depth in range(len(folded) + 1):
             error = self._errors.get(folded[:depth])
+            if error is not None:
+                raise error
+
+    def _raise_sector_error(
+        self,
+        path: str,
+        offset: int,
+        size_bytes: int,
+    ) -> None:
+        """Raise the error given for a sector holding part of a range, if any.
+
+        Args:
+            path: The file's path.
+            offset: Where the range starts, in bytes from the start of the file.
+            size_bytes: How many bytes it holds.
+
+        Raises:
+            UnreadError: If that's the error given for the first such sector.
+            DiscFormatError: If that's the error given likewise.
+        """
+        # An empty range holds no sector, as `UdfFileSystem.read_file_range`
+        # reads none for it.
+        if size_bytes == 0:
+            return
+
+        folded = _fold_path(path)
+        first_index = offset // SECTOR_SIZE_BYTES
+        last_index = (offset + size_bytes - 1) // SECTOR_SIZE_BYTES
+        for index in range(first_index, last_index + 1):
+            error = self._sector_errors.get((folded, index))
             if error is not None:
                 raise error
 
@@ -151,6 +205,7 @@ class FileSourceFake(FileSource):
             )
             raise DiscFormatError(message)
 
+        self._raise_sector_error(path=path, offset=0, size_bytes=len(data))
         return data
 
     @override
@@ -179,4 +234,9 @@ class FileSourceFake(FileSource):
             )
             raise ValueError(message)
 
+        self._raise_sector_error(
+            path=path,
+            offset=offset,
+            size_bytes=size_bytes,
+        )
         return data[offset:end]

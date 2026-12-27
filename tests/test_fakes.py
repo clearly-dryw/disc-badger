@@ -150,6 +150,55 @@ def test_file_source_fake_raises_the_errors_given() -> None:
     assert fake.read_file("C") == b"C"
 
 
+def test_file_source_fake_raises_the_sector_errors_given() -> None:
+    # Only a read including the sector raises.
+    error = UnreadError(lba=1)
+    data = bytes(3 * SECTOR_SIZE_BYTES)
+    fake = FileSourceFake(files={"A": data}, sector_errors={("a", 1): error})
+    first = fake.read_file_range(
+        path="A",
+        offset=0,
+        size_bytes=SECTOR_SIZE_BYTES,
+    )
+    assert first == data[:SECTOR_SIZE_BYTES]
+    last = fake.read_file_range(
+        path="A",
+        offset=2 * SECTOR_SIZE_BYTES,
+        size_bytes=SECTOR_SIZE_BYTES,
+    )
+    assert last == data[2 * SECTOR_SIZE_BYTES :]
+    empty = fake.read_file_range(
+        path="A",
+        offset=SECTOR_SIZE_BYTES + 1,
+        size_bytes=0,
+    )
+    assert empty == b""
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = fake.read_file_range(
+            path="A",
+            offset=SECTOR_SIZE_BYTES - 1,
+            size_bytes=2,
+        )
+    assert error_info.value is error
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = fake.read_file("A")
+    assert fake.read_file_size_bytes("A") == len(data)
+
+
+@pytest.mark.parametrize("path", ["B", "D"], ids=["missing", "a directory"])
+def test_file_source_fake_refuses_a_sector_error_for_a_missing_file(
+    path: str,
+) -> None:
+    with pytest.raises(AssertionError, match=rf"^no file '{path}' for its"):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake(
+            files={"A": b"", "D/E": b""},
+            sector_errors={(path, 0): UnreadError(lba=1)},
+        )
+
+
 def test_file_source_fake_refuses_an_error_for_a_missing_path() -> None:
     with pytest.raises(AssertionError, match=r"^no file or directory 'B' for"):
         # It raises, so there is no result to use.

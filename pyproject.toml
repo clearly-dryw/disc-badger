@@ -280,6 +280,19 @@ unmatched_ignore_imports_alerting = "none"
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "From outside it, import only disc_badger.disc.dvd_video itself"
+type = "forbidden"
+source_modules = ["disc_badger", "disc_badger.**"]
+as_packages = false
+forbidden_modules = ["disc_badger.disc.dvd_video.**"]
+ignore_imports = [
+    "disc_badger.disc.dvd_video -> disc_badger.disc.dvd_video.**",
+    "disc_badger.disc.dvd_video.** -> disc_badger.disc.dvd_video.**",
+]
+unmatched_ignore_imports_alerting = "none"
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "From outside it, import only disc_badger.disc.file_source itself"
 type = "forbidden"
 source_modules = ["disc_badger", "disc_badger.**"]
