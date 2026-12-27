@@ -36,8 +36,10 @@ from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES, UnreadError
 
 _LOGGER = logging.getLogger(__name__)
 
-# The Video Manager's IFO, and its signature.
-_VMG_NAME = "VIDEO_TS"
+VMG_NAME = "VIDEO_TS"
+"""The name of the Video Manager's IFO, without its directory or extension."""
+
+# The Video Manager's IFO's signature.
 _VMG_SIGNATURE = b"DVDVIDEO-VMG"
 
 # A title set's IFO, numbered from 01 to 99, and its signature.
@@ -54,7 +56,7 @@ def _find_signature(name: str) -> bytes:
     Raises:
         ValueError: If no IFO is named `name`.
     """
-    if name == _VMG_NAME:
+    if name == VMG_NAME:
         return _VMG_SIGNATURE
     if _VTS_NAME_PATTERN.fullmatch(name) is None:
         message = (

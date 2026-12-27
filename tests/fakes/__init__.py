@@ -101,6 +101,7 @@ from tests.fakes.udf import (
     with_other_location,
     zeroed,
 )
+from tests.fakes.vmg import VMG_TT_SRPT_SECTOR, make_vmg_ifo
 
 __all__ = [
     "ANCHOR_LBAS",
@@ -152,6 +153,7 @@ __all__ = [
     "TERMINATING_OFFSET",
     "UDF_SECTOR_COUNT",
     "UHD_INDEX",
+    "VMG_TT_SRPT_SECTOR",
     "VOLUME_IDENTIFIER",
     "CommandFake",
     "FileSourceFake",
@@ -185,6 +187,7 @@ __all__ = [
     "make_type_2_map",
     "make_udf_sectors",
     "make_udf_sectors_with_files",
+    "make_vmg_ifo",
     "make_volume_descriptor_pointer",
     "pretend_windows",
     "use_only_command",

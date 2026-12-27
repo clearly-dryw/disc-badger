@@ -2,6 +2,7 @@
 """DVD-Video: the structures describing a video DVD's titles."""
 
 # The DVD-Video standard isn't free to read, so this package follows libdvdread.
+# Every number in a DVD-Video structure is big-endian.
 #
 # The terms this package uses, besides those the disc layer defines in
 # `disc/__init__.py`, such as IFO file:
