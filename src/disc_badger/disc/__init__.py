@@ -42,6 +42,7 @@ read through a source, so they work the same whichever one they're given, and
 # - Regular file: a file that holds data, not a directory or a symbolic link.
 #   It's the term POSIX and Python use.
 # - Rip folder: the directory Disc Badger keeps a disc's rip in.
+# - Title: one of the videos a video disc lists, such as the film or an extra.
 # - DVD-Video: the format of video DVDs, as opposed to DVDs of data files.
 # - UHD (Ultra HD Blu-ray): the kind of Blu-ray made for 4K video.
 # - IFO file (information file): one of a DVD's files describing its titles and
