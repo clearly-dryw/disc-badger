@@ -28,6 +28,9 @@ read through a source, so they work the same whichever one they're given, and
 # - libdvdread (the open-source DVD-Video library, for the files the DVD-Video
 #   standard defines), commit 9acbe44d of 18 December 2026:
 #   https://code.videolan.org/videolan/libdvdread/-/tree/9acbe44df417baad08c4b8d896d876d8f8bce6e8
+# - libdvdnav (the open-source DVD navigation library players use, built on
+#   libdvdread), commit 39e8c210 of 22 December 2026:
+#   https://code.videolan.org/videolan/libdvdnav/-/tree/39e8c210d07b718779f9b5cf316219bdf3350bb3
 #
 # The terms the disc layer uses:
 #
