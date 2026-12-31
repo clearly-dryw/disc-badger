@@ -12,6 +12,11 @@
 #   whole, such as its list of titles, in the IFO file `VIDEO_TS`.
 # - Title set (VTS, Video Title Set): a group of titles sharing their video
 #   files, described in its own IFO file, `VTS_01_0` for the first.
+# - VOB file (Video Object): a file holding a DVD's video, named with the
+#   extension `.VOB`.
+# - Title VOBs: the VOB files holding a title set's titles' video,
+#   `VTS_01_1.VOB` onward for the first title set, read as one run of sectors in
+#   the order of their numbers.
 # - Primary copy: one of the two copies an IFO file is recorded in, named with
 #   the extension `.IFO`, such as `VIDEO_TS.IFO`.
 # - Backup copy: the other copy of an IFO file, named with the extension `.BUP`,
@@ -22,6 +27,8 @@
 #   sector the chosen copy can't.
 # - Cell: a run of sectors of a title set's video, the smallest stretch of a
 #   title a player is told to play.
+# - Angle block: cells holding the same stretch of a title, each seen from
+#   another camera angle, of which a player plays one.
 # - Program: a run of cells, starting at the cell a viewer can skip to.
 # - Program chain (PGC): the cells a player plays in order, divided into
 #   programs. A title plays one program chain or several.
