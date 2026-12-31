@@ -38,6 +38,11 @@ from dataclasses import dataclass
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.dvd_video.ifo import VMG_NAME, IfoFile
+from disc_badger.disc.dvd_video.vts import (
+    TITLE_MAX_CHAPTERS,
+    VTS_MAX_NUMBER,
+    VTS_MAX_TITLES,
+)
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES
 
@@ -69,23 +74,14 @@ _TT_SRPT_MIN_LAST_BYTE = (
     _TT_SRPT_HEADER_SIZE_BYTES + _TITLE_ENTRY_SIZE_BYTES - 1  # 19
 )
 
-# A disc's title sets are numbered from 1 to 99, as their files' names hold two
-# digits, from `VTS_01_0.IFO` to `VTS_99_0.IFO`. libdvdread also checks that a
-# disc lists at most 99 titles, and a title set at most 99. A real disc
-# typically has a few title sets, and from a few titles to a few dozen.
-_VMG_MAX_TITLE_SETS = 99
+# A disc lists at most 99 titles, as libdvdread checks. A real disc typically
+# lists from a few titles to a few dozen.
 _VMG_MAX_TITLES = 99
-_VTS_MAX_TITLES = 99
 
 # A title has from 1 to 9 angles, as libdvdread checks, but libdvdread only logs
 # a count outside them: so does Disc Badger. A real title typically has one.
 _TITLE_MIN_ANGLES = 1
 _TITLE_MAX_ANGLES = 9
-
-# A title has at most 999 chapters, as libdvdread checks, but libdvdread only
-# logs a title with more: so does Disc Badger. A real title typically has a few
-# dozen.
-_TITLE_MAX_CHAPTERS = 999
 
 
 @dataclass(frozen=True)
@@ -116,8 +112,9 @@ class VmgTitle:
             its VTS_TTN.
         angle_count: How many angles the title has.
         chapter_count: How many chapters the title has, as the title table gives
-            it. The title set's own list of the title's chapters is what locates
-            them; this count is for checking that list against.
+            it. The title set's own list of the title's chapters
+            (`Vts.read_chapters`) is what locates them; this count is for
+            checking that list against.
     """
 
     title_set_number: int
@@ -166,10 +163,10 @@ def _read_vmgi_mat(ifo: IfoFile) -> _VmgiMat:
         vmgi_mat[_TITLE_SET_COUNT_BYTES],
         byteorder="big",
     )
-    if not (1 <= title_set_count <= _VMG_MAX_TITLE_SETS):
+    if not (1 <= title_set_count <= VTS_MAX_NUMBER):
         message = (
             f"the VMGI_MAT gives {title_set_count} title sets (1 to "
-            f"{_VMG_MAX_TITLE_SETS} required)"
+            f"{VTS_MAX_NUMBER} required)"
         )
         raise DiscFormatError(message)
 
@@ -281,10 +278,10 @@ def _parse_title(
             f"{title_set_number} (1 to {title_set_count} required)",
         )
     title_set_title_number = entry[_TITLE_SET_TITLE_NUMBER_BYTE]
-    if not (1 <= title_set_title_number <= _VTS_MAX_TITLES):
+    if not (1 <= title_set_title_number <= VTS_MAX_TITLES):
         return DiscFormatError(
             f"title {title_number}'s entry in the TT_SRPT gives VTS_TTN "
-            f"{title_set_title_number} (1 to {_VTS_MAX_TITLES} required)",
+            f"{title_set_title_number} (1 to {VTS_MAX_TITLES} required)",
         )
 
     # Log an angle count outside 1 to 9, or a chapter count over 999, but take
@@ -305,13 +302,13 @@ def _parse_title(
         entry[_CHAPTER_COUNT_BYTES],
         byteorder="big",
     )
-    if chapter_count > _TITLE_MAX_CHAPTERS:
+    if chapter_count > TITLE_MAX_CHAPTERS:
         _LOGGER.warning(
             "title %d's entry in the TT_SRPT gives %d chapters, taken as they "
             "are (at most %d allowed)",
             title_number,
             chapter_count,
-            _TITLE_MAX_CHAPTERS,
+            TITLE_MAX_CHAPTERS,
         )
     return VmgTitle(
         title_set_number=title_set_number,

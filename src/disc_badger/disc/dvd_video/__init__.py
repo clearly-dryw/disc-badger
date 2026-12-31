@@ -20,5 +20,12 @@
 #   backup copy if the primary copy can't be used.
 # - Spare: the copy of an IFO file that isn't the chosen copy, which gives a
 #   sector the chosen copy can't.
+# - Cell: a run of sectors of a title set's video, the smallest stretch of a
+#   title a player is told to play.
+# - Program: a run of cells, starting at the cell a viewer can skip to.
+# - Program chain (PGC): the cells a player plays in order, divided into
+#   programs. A title plays one program chain or several.
+# - Chapter (PTT, Part of Title): a stretch of a title a viewer can skip to,
+#   from the start of one of its program chains' programs to the next chapter's.
 
 __all__: list[str] = []

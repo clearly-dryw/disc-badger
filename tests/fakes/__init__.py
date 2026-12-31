@@ -102,6 +102,7 @@ from tests.fakes.udf import (
     zeroed,
 )
 from tests.fakes.vmg import VMG_TT_SRPT_SECTOR, make_vmg_ifo
+from tests.fakes.vts import VTS_PTT_SRPT_SECTOR, make_vts_ifo
 
 __all__ = [
     "ANCHOR_LBAS",
@@ -155,6 +156,7 @@ __all__ = [
     "UHD_INDEX",
     "VMG_TT_SRPT_SECTOR",
     "VOLUME_IDENTIFIER",
+    "VTS_PTT_SRPT_SECTOR",
     "CommandFake",
     "FileSourceFake",
     "SectorSourceFake",
@@ -189,6 +191,7 @@ __all__ = [
     "make_udf_sectors_with_files",
     "make_vmg_ifo",
     "make_volume_descriptor_pointer",
+    "make_vts_ifo",
     "pretend_windows",
     "use_only_command",
     "with_bad_checksum",
