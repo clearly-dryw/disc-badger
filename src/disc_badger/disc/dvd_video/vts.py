@@ -922,7 +922,7 @@ class Vts:
 
     @property
     def used_backup(self) -> bool:
-        """Whether the IFO's backup copy gave any sector read so far."""
+        """Whether the IFO's backup copy gave any sector used so far."""
         return self._ifo.used_backup
 
     # Chapters -----------------------------------------------------------------
@@ -958,7 +958,9 @@ class Vts:
                 f"the title's number is {title_number} (1 or more required)"
             )
             raise ValueError(message)
-        return self._read_chapters(title_number)
+        return self._ifo.read_table(
+            lambda: self._read_chapters(title_number),
+        )
 
     # Program chains -----------------------------------------------------------
 
@@ -973,7 +975,7 @@ class Vts:
             DiscFormatError: If the IFO is too short to hold what it needs, or
                 the VTSI_MAT gives the VTS_PGCIT no sector.
         """
-        return self._read_pgc_count()
+        return self._ifo.read_table(self._read_pgc_count)
 
     def read_pgc(self, pgc_number: int) -> VtsPgc:
         """Read a program chain.
@@ -1008,4 +1010,4 @@ class Vts:
                 "required)"
             )
             raise ValueError(message)
-        return self._read_pgc(pgc_number)
+        return self._ifo.read_table(lambda: self._read_pgc(pgc_number))

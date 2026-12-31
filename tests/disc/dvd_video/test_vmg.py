@@ -132,6 +132,25 @@ def test_vmg_reads_a_sector_from_the_backup() -> None:
     assert vmg.used_backup
 
 
+def test_vmg_reads_the_title_table_from_the_backup_if_the_ifos_isnt_valid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    file_source = FileSourceFake(
+        files={IFO_PATH: make_vmg_ifo(last_byte=1), BUP_PATH: make_vmg_ifo()},
+    )
+    with caplog.at_level(logging.WARNING):
+        vmg = read_vmg(file_source)
+    assert vmg.titles == EXPECTED_TITLES
+    assert vmg.used_backup
+    assert caplog.messages == [
+        (
+            f"a table in {IFO_PATH} is read from {BUP_PATH} instead (the "
+            "TT_SRPT ends at byte 1 (at least 19 required, to hold its first "
+            "title's entry))"
+        ),
+    ]
+
+
 @pytest.mark.parametrize(
     ("title", "message"),
     [

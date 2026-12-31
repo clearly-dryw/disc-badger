@@ -133,8 +133,8 @@ class Vmg:
             why its entry can't be used. One entry that can't be used leaves
             only its own title unreadable, so a caller checks each with
             `isinstance`, and reads the others.
-        used_backup: Whether `VIDEO_TS.BUP` gave any sector read, because
-            `VIDEO_TS.IFO` couldn't.
+        used_backup: Whether `VIDEO_TS.BUP` gave any sector used, because
+            `VIDEO_TS.IFO` couldn't give it, or its title table wasn't valid.
     """
 
     titles: tuple[VmgTitle | DiscFormatError, ...]
@@ -374,5 +374,5 @@ def read_vmg(file_source: FileSource) -> Vmg:
         DiscFormatError: If the structures it needs aren't valid.
     """
     ifo = IfoFile(file_source=file_source, name=VMG_NAME)
-    titles = _read_titles(ifo)
+    titles = ifo.read_table(lambda: _read_titles(ifo))
     return Vmg(titles=titles, used_backup=ifo.used_backup)

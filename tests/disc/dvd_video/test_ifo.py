@@ -11,6 +11,7 @@ from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
 from disc_badger.disc.udf import UdfFileSystem
 from tests.fakes import (
     FileSourceFake,
+    SectorSourceFake,
     make_sector_source,
     make_udf_sectors_with_files,
 )
@@ -835,3 +836,324 @@ def test_ifo_reads_an_empty_range_at_its_end() -> None:
         size_bytes=0,
     )
     assert data == b""
+
+
+################################################################################
+# Tables
+################################################################################
+
+# How many bytes a test reads as a table: a sector's marker and index, as
+# `make_ifo` writes them.
+MARKER_SIZE_BYTES = 8
+
+
+def read_marker(
+    ifo: IfoFile,
+    index: int,
+    invalid_markers: tuple[bytes, ...] = (b"PRIMARY",),
+) -> bytes:
+    """Return what sector `index` of `ifo` starts with, read as a table.
+
+    Args:
+        ifo: The IFO file.
+        index: The sector's index in the IFO, from 0.
+        invalid_markers: The markers of a table that isn't valid.
+
+    Raises:
+        DiscFormatError: If the sector starts with one of `invalid_markers`.
+    """
+    marker = ifo.read_range(
+        offset=index * SECTOR_SIZE_BYTES,
+        size_bytes=MARKER_SIZE_BYTES,
+    )
+    if marker.startswith(invalid_markers):
+        message = f"sector {index} starts with {marker!a}"
+        raise DiscFormatError(message)
+    return marker
+
+
+def test_ifo_reads_a_valid_table_without_the_backup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # If read, the backup copy's second sector raises.
+    ifo = read_ifo(sector_errors={(BACKUP_PATH, 1): UNREAD})
+    with caplog.at_level(logging.WARNING):
+        table = ifo.read_table(
+            lambda: read_marker(ifo=ifo, index=1, invalid_markers=()),
+        )
+    assert table == b"PRIMARY\x01"
+    assert not ifo.used_backup
+    assert caplog.messages == []
+
+
+def test_ifo_reads_a_table_from_the_backup_if_the_primarys_isnt_valid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ifo = read_ifo()
+    with caplog.at_level(logging.WARNING):
+        table = ifo.read_table(lambda: read_marker(ifo=ifo, index=1))
+    assert table == b"BACKUP\x01-"
+    assert ifo.used_backup
+    assert caplog.messages == [
+        (
+            f"a table in {PRIMARY_PATH} is read from {BACKUP_PATH} instead "
+            r"(sector 1 starts with b'PRIMARY\x01')"
+        ),
+    ]
+
+    # Reads after it read the primary copy first again.
+    assert read_whole(ifo) == PRIMARY
+
+
+def test_ifo_reads_a_sector_of_the_backups_table_from_the_primary() -> None:
+    # The backup copy's table goes on to sector 2, which the backup copy can't
+    # give, and the primary copy's table never reached.
+    ifo = read_ifo(sector_errors={(BACKUP_PATH, 2): UNREAD})
+
+    def read() -> bytes:
+        first = read_marker(ifo=ifo, index=1)
+        return first + read_marker(ifo=ifo, index=2, invalid_markers=())
+
+    assert ifo.read_table(read) == b"BACKUP\x01-" + b"PRIMARY\x02"
+
+
+def test_ifo_raises_the_primarys_error_if_neither_table_is_valid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ifo = read_ifo()
+    message = r"^sector 1 starts with b'PRIMARY\\x01'$"
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(DiscFormatError, match=message),
+    ):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(
+            lambda: read_marker(
+                ifo=ifo,
+                index=1,
+                invalid_markers=(b"PRIMARY", b"BACKUP"),
+            ),
+        )
+    assert caplog.messages == [
+        (
+            f"a table in {PRIMARY_PATH} can't be read from {BACKUP_PATH} "
+            r"either (sector 1 starts with b'BACKUP\x01-')"
+        ),
+    ]
+
+    # The backup copy gave a sector read, but its table wasn't used.
+    assert not ifo.used_backup
+
+
+def test_ifo_raises_unread_if_the_backups_table_needs_an_unread_sector() -> (
+    None
+):
+    # The backup copy's table goes on to sector 2, which neither copy gives.
+    ifo = read_ifo(
+        sector_errors={
+            (PRIMARY_PATH, 2): UNREAD,
+            (BACKUP_PATH, 2): UNREAD_LATER,
+        },
+    )
+
+    def read() -> bytes:
+        first = read_marker(ifo=ifo, index=1)
+        return first + read_marker(ifo=ifo, index=2, invalid_markers=())
+
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+    assert error_info.value is UNREAD_LATER
+    assert not ifo.used_backup
+
+
+def test_ifo_doesnt_count_a_spare_sector_of_a_table_not_used() -> None:
+    # The backup copy stands in for the primary copy's sector 1, but neither
+    # copy's table is valid.
+    ifo = read_ifo(sector_errors={(PRIMARY_PATH, 1): UNREAD})
+    with pytest.raises(DiscFormatError):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(
+            lambda: read_marker(ifo=ifo, index=1, invalid_markers=(b"BACKUP",)),
+        )
+    assert not ifo.used_backup
+
+
+def test_ifo_doesnt_count_a_spare_sector_of_a_table_left_unread() -> None:
+    # The backup copy stands in for the primary copy's sector 1, but neither
+    # copy gives sector 2.
+    ifo = read_ifo(
+        sector_errors={
+            (PRIMARY_PATH, 1): UNREAD,
+            (PRIMARY_PATH, 2): UNREAD,
+            (BACKUP_PATH, 2): UNREAD_LATER,
+        },
+    )
+
+    def read() -> bytes:
+        first = read_marker(ifo=ifo, index=1, invalid_markers=())
+        return first + read_marker(ifo=ifo, index=2, invalid_markers=())
+
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+    assert not ifo.used_backup
+
+
+@pytest.mark.parametrize(
+    ("files", "sector_errors"),
+    [
+        ({PRIMARY_PATH: PRIMARY_OF_ANOTHER_KIND, BACKUP_PATH: BACKUP}, {}),
+        (FILES, {(PRIMARY_PATH, 0): UNREAD}),
+        ({PRIMARY_PATH: PRIMARY}, {}),
+        ({PRIMARY_PATH: PRIMARY, BACKUP_PATH: BACKUP + b"-"}, {}),
+    ],
+    ids=[
+        "backup chosen alone",
+        "backup chosen, primary its spare",
+        "no backup",
+        "backup of another size",
+    ],
+)
+def test_ifo_reads_a_table_once_without_a_backup_to_stand_in(
+    files: dict[str, bytes],
+    sector_errors: dict[tuple[str, int], UnreadError | DiscFormatError],
+) -> None:
+    ifo = read_ifo(files=files, sector_errors=sector_errors)
+    call_count = 0
+
+    def read() -> bytes:
+        nonlocal call_count
+        call_count += 1
+        return read_marker(
+            ifo=ifo,
+            index=1,
+            invalid_markers=(b"PRIMARY", b"BACKUP"),
+        )
+
+    with pytest.raises(DiscFormatError):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+    assert call_count == 1
+
+
+def test_ifo_passes_up_an_unread_sector_from_the_first_read() -> None:
+    # Only a table that isn't valid is read again.
+    ifo = read_ifo(
+        sector_errors={
+            (PRIMARY_PATH, 1): UNREAD,
+            (BACKUP_PATH, 1): UNREAD_LATER,
+        },
+    )
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(lambda: read_marker(ifo=ifo, index=1))
+    assert error_info.value is UNREAD
+
+
+def read_ifo_from_a_disc(
+    unread_markers: tuple[bytes, ...],
+) -> tuple[IfoFile, SectorSourceFake]:
+    """Return `VIDEO_TS`'s IFO file from a disc holding `FILES`, and the disc.
+
+    Args:
+        unread_markers: The markers of the copies' sectors the disc doesn't
+            give, each with its index, as `make_ifo` writes them.
+    """
+    sectors = make_udf_sectors_with_files(FILES)
+    unread_lbas = tuple(
+        lba
+        for lba, sector in sectors.items()
+        if sector.startswith(unread_markers)
+    )
+    assert len(unread_lbas) == len(unread_markers)
+    source = make_sector_source(sectors=sectors, unread=unread_lbas)
+    ifo = IfoFile(
+        file_source=FileSourceUdf(UdfFileSystem(source)),
+        name="VIDEO_TS",
+    )
+    return ifo, source
+
+
+@pytest.mark.parametrize(
+    "sector_errors",
+    [{}, {(PRIMARY_PATH, 2): UNREAD, (BACKUP_PATH, 2): UNREAD_LATER}],
+    ids=["neither table valid", "backup's table unread"],
+)
+def test_ifo_reads_the_primary_first_after_a_table_read_again_raises(
+    sector_errors: dict[tuple[str, int], UnreadError | DiscFormatError],
+) -> None:
+    # The backup copy's table goes on to sector 2, which isn't valid either, or
+    # which neither copy gives.
+    ifo = read_ifo(sector_errors=sector_errors)
+
+    def read() -> bytes:
+        first = read_marker(ifo=ifo, index=1)
+        return first + read_marker(
+            ifo=ifo,
+            index=2,
+            invalid_markers=(b"BACKUP",),
+        )
+
+    with pytest.raises((UnreadError, DiscFormatError)):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+    second = ifo.read_range(
+        offset=SECTOR_SIZE_BYTES,
+        size_bytes=MARKER_SIZE_BYTES,
+    )
+    assert second == b"PRIMARY\x01"
+
+
+@pytest.mark.parametrize(
+    ("unread_marker", "table"),
+    [
+        (b"BACKUP\x02", b"BACKUP\x01-" + b"PRIMARY\x02"),
+        (b"PRIMARY\x02", b"BACKUP\x01-" + b"BACKUP\x02-"),
+    ],
+    ids=["backup's third sector unread", "primary's third sector unread"],
+)
+def test_ifo_asks_once_for_each_sector_of_a_table_read_again(
+    unread_marker: bytes,
+    table: bytes,
+) -> None:
+    ifo, source = read_ifo_from_a_disc(unread_markers=(unread_marker,))
+
+    # The table's third sector is read before its second is checked, so a copy
+    # has given it, or failed to, before the table is read again.
+    def read() -> bytes:
+        third = read_marker(ifo=ifo, index=2, invalid_markers=())
+        return read_marker(ifo=ifo, index=1) + third
+
+    # No sector is asked for twice, the copies' first sectors, read when the IFO
+    # was opened, included.
+    assert ifo.read_table(read) == table
+    lbas = [lba for lba, _ in source.reads]
+    assert len(lbas) == len(set(lbas))
+
+    # Reading the table again asks the disc for nothing.
+    reads_before = len(source.reads)
+    assert ifo.read_table(read) == table
+    assert len(source.reads) == reads_before
+
+
+def test_ifo_asks_once_for_a_sector_neither_copy_gives_in_a_table() -> None:
+    # The backup copy's table goes on to sector 2, which neither copy gives.
+    ifo, source = read_ifo_from_a_disc(
+        unread_markers=(b"PRIMARY\x02", b"BACKUP\x02"),
+    )
+
+    def read() -> bytes:
+        first = read_marker(ifo=ifo, index=1)
+        return first + read_marker(ifo=ifo, index=2, invalid_markers=())
+
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+
+    # Reading the table again asks the disc for nothing.
+    reads_before = len(source.reads)
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = ifo.read_table(read)
+    assert len(source.reads) == reads_before

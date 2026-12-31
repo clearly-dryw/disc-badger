@@ -8,7 +8,15 @@
 # sector is read only when a range holding it is asked for, except both copies'
 # first sectors, which are read when the IFO is opened to check them, as both
 # copies' sizes are. None of the backup copy's other sectors is read while the
-# primary copy gives every sector.
+# primary copy gives every sector, and every table read from it is valid.
+#
+# A table the primary copy gives but that isn't valid is read again, each sector
+# from the backup copy first, as libdvdread reads the backup copy when the
+# primary copy's tables can't be used (`ifoOpen` in `src/ifo_read.c`).
+# libdvdread then reads every table from the backup copy; only the table that
+# isn't valid is read again here, so a table the primary copy gives correctly is
+# never taken from the backup copy. Each copy keeps the sectors read from it, so
+# no sector of either copy is read twice, whichever copy is read first.
 #
 # Each sector of a copy is one sector on the disc: UDF records a file's data in
 # extents starting at a block, each block a sector, and all but the last extent
@@ -26,6 +34,7 @@
 
 import logging
 import re
+from collections.abc import Callable
 
 # Import the file source package by its full name: `file_source` names a
 # parameter and a field here.
@@ -212,8 +221,9 @@ def _find_copy(
         return None
 
     # Bound the copy's size as a file read whole is bounded: its sectors are
-    # kept as they're read, so a whole copy may end up held, though it's read a
-    # sector at a time. A real IFO typically holds tens of kB.
+    # kept as they're read, so a whole copy may end up held, and both copies at
+    # worst, though each is read a sector at a time. A real IFO typically holds
+    # tens of kB.
     limit = disc_badger.disc.file_source.READ_MAX_SIZE_BYTES
     if size_bytes > limit:
         message = (
@@ -278,13 +288,15 @@ class IfoFile:
     copy if the primary copy can't be used. A sector the chosen copy can't give
     is read from the other copy, the spare, unless opening the IFO ruled it out:
     its size couldn't be read, is too large to read, or differs from the chosen
-    copy's, or its first sector read but doesn't start with the signature.
+    copy's, or its first sector read but doesn't start with the signature. A
+    table read with `read_table` that the primary copy gives but that isn't
+    valid is read again, from the backup copy first.
 
     Attributes:
         name: The IFO's name, without its directory or extension, such as
             `VTS_01_0`.
         size_bytes: How many bytes it holds.
-        used_backup: Whether the backup copy gave any sector read so far.
+        used_backup: Whether the backup copy gave any sector used so far.
     """
 
     name: str
@@ -299,8 +311,8 @@ class IfoFile:
         """Find a copy of the IFO file `name` that starts with its signature.
 
         Both copies' sizes and first sectors are read. None of the backup copy's
-        other sectors is read while the primary copy gives every sector. A copy
-        that can't be used is logged.
+        other sectors is read while the primary copy gives every sector, and
+        every table read from it is valid. A copy that can't be used is logged.
 
         Args:
             file_source: The disc's files.
@@ -326,9 +338,13 @@ class IfoFile:
         self.name = name
         self._primary_path, self._backup_path = _make_ifo_copy_paths(name)
 
-        # The sectors the chosen copy couldn't give that the spare gave, by
-        # index, so each is logged once.
-        self._logged_stand_ins: set[int] = set()
+        # While a table is read again from the backup copy, the backup copy, or
+        # None.
+        self._backup_first_copy: _IfoCopy | None = None
+
+        # The sectors a copy couldn't give that the other gave, by the path of
+        # the copy that couldn't and the sector's index, so each is logged once.
+        self._logged_stand_ins: set[tuple[str, int]] = set()
 
         self._chosen_copy, self._spare_copy = self._find_copies(signature)
         self.size_bytes = self._chosen_copy.size_bytes
@@ -449,40 +465,104 @@ class IfoFile:
             DiscFormatError: If neither copy's structures give the sector, or
                 the chosen copy's don't if there's no spare.
         """
-        # Read the sector from the chosen copy. If it reads, use it.
+        # Read from the chosen copy first, or from the backup copy first while a
+        # table is read again from it.
+        first_copy, second_copy = self._chosen_copy, self._spare_copy
+        if self._backup_first_copy is not None:
+            first_copy, second_copy = self._backup_first_copy, self._chosen_copy
+
+        # Read the sector from the first copy. If it reads, note whether the
+        # backup copy gave it, and use it.
         try:
-            sector = self._chosen_copy.read_sector(index)
+            sector = first_copy.read_sector(index)
         except (UnreadError, DiscFormatError) as error:
-            chosen_error = error
+            first_error = error
         else:
+            self.used_backup = (
+                self.used_backup or first_copy.path == self._backup_path
+            )
             return sector
 
-        # If there's no spare, raise.
-        if self._spare_copy is None:
-            raise chosen_error
+        # If there's no second copy, raise.
+        if second_copy is None:
+            raise first_error
 
-        # Read it from the spare. If the spare can't give it either, raise, an
+        # Read it from the second copy. If it can't give it either, raise, an
         # unread sector first.
         try:
-            sector = self._spare_copy.read_sector(index)
-        except (UnreadError, DiscFormatError) as spare_error:
-            raise _pick_error([chosen_error, spare_error]) from None
+            sector = second_copy.read_sector(index)
+        except (UnreadError, DiscFormatError) as second_error:
+            raise _pick_error([first_error, second_error]) from None
 
-        # The spare gave it: log it the first time, note whether the backup copy
-        # gave it, and use it.
-        if index not in self._logged_stand_ins:
+        # The second copy gave it: log it the first time, note whether the
+        # backup copy gave it, and use it.
+        if (first_copy.path, index) not in self._logged_stand_ins:
             _LOGGER.debug(
                 "sector %d of %s read from %s (%s)",
                 index,
-                self._chosen_copy.path,
-                self._spare_copy.path,
-                chosen_error,
+                first_copy.path,
+                second_copy.path,
+                first_error,
             )
-            self._logged_stand_ins.add(index)
+            self._logged_stand_ins.add((first_copy.path, index))
         self.used_backup = (
-            self.used_backup or self._spare_copy.path == self._backup_path
+            self.used_backup or second_copy.path == self._backup_path
         )
         return sector
+
+    def _read_table[T](self, read: Callable[[], T]) -> T:
+        """Return what `read` reads from the IFO, or the backup copy's table.
+
+        Args:
+            read: Reads a table, as `read_table` takes it.
+
+        Returns:
+            What `read` returns.
+
+        Raises:
+            UnreadError: As `read_table` raises it.
+            DiscFormatError: As `read_table` raises it.
+        """
+        # Read the table. If it's valid, use it.
+        try:
+            table = read()
+        except DiscFormatError as error:
+            primary_error = error
+        else:
+            return table
+
+        # If the backup copy is chosen, or can't stand in for the primary copy,
+        # there's no other copy to read the table from, so raise.
+        backup_copy = self._spare_copy
+        if backup_copy is None or backup_copy.path != self._backup_path:
+            raise primary_error
+
+        # Read the table again, each sector from the backup copy first. If it
+        # isn't valid either, raise, an unread sector first, as reading the disc
+        # again may give it, and the primary copy's error before the backup
+        # copy's.
+        self._backup_first_copy = backup_copy
+        try:
+            table = read()
+        except (UnreadError, DiscFormatError) as backup_error:
+            _LOGGER.debug(
+                "a table in %s can't be read from %s either (%s)",
+                self._chosen_copy.path,
+                backup_copy.path,
+                backup_error,
+            )
+            raise _pick_error([primary_error, backup_error]) from None
+        finally:
+            self._backup_first_copy = None
+
+        # The backup copy's table is valid: use it, and say so.
+        _LOGGER.warning(
+            "a table in %s is read from %s instead (%s)",
+            self._chosen_copy.path,
+            backup_copy.path,
+            primary_error,
+        )
+        return table
 
     def read_range(
         self,
@@ -539,3 +619,34 @@ class IfoFile:
         )
         start = offset - first_index * SECTOR_SIZE_BYTES
         return sectors[start : start + size_bytes]
+
+    def read_table[T](self, read: Callable[[], T]) -> T:
+        """Return what `read` reads from the IFO, or the backup copy's table.
+
+        If `read` raises `DiscFormatError`, it's called again, with each sector
+        read from the backup copy first, then the primary copy, if the primary
+        copy is chosen and the backup copy is its spare. If the backup copy's
+        table is valid, it's used, and that's logged.
+
+        Args:
+            read: Reads a table from this IFO with `read_range`. It mustn't call
+                `read_table`.
+
+        Returns:
+            What `read` returns.
+
+        Raises:
+            UnreadError: If a sector it needs wasn't read from either copy, or
+                the backup copy's table needs a sector neither copy gives.
+            DiscFormatError: If the chosen copy's table isn't valid, and the
+                backup copy's can't be read instead, or isn't valid either; the
+                chosen copy's error is raised.
+        """
+        # Read the table. If it can't be read, none of the sectors read for it
+        # is used, so the backup copy counts as used only if it was before.
+        used_backup = self.used_backup
+        try:
+            return self._read_table(read)
+        except (UnreadError, DiscFormatError):
+            self.used_backup = used_backup
+            raise

@@ -304,6 +304,29 @@ def test_vts_reads_a_sector_from_the_backup() -> None:
     assert vts.used_backup
 
 
+def test_vts_reads_chapters_from_the_backup_if_the_ifos_arent_valid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    file_source = FileSourceFake(
+        files={
+            IFO_PATH: make_vts_ifo(ptt_srpt_sector=0),
+            BUP_PATH: make_vts_ifo(),
+        },
+    )
+    vts = Vts(file_source=file_source, number=1)
+    with caplog.at_level(logging.WARNING):
+        chapters = vts.read_chapters(1)
+    assert chapters == EXPECTED_TITLES[0]
+    assert vts.used_backup
+    assert caplog.messages == [
+        (
+            f"a table in {IFO_PATH} is read from {BUP_PATH} instead (the "
+            "VTSI_MAT of VTS_01_0 gives the VTS_PTT_SRPT's sector as 0 (1 or "
+            "more required))"
+        ),
+    ]
+
+
 def test_vts_refuses_a_title_number_below_1() -> None:
     vts = read_from(make_vts_ifo())
     message = r"^the title's number is 0 \(1 or more required\)$"
@@ -816,6 +839,31 @@ def test_vts_reads_a_pgc_from_the_backup() -> None:
     )
     assert vts.read_pgc(1) == EXPECTED_PGC_1
     assert vts.used_backup
+
+
+def test_vts_reads_pgcs_from_the_backup_if_the_ifos_arent_valid(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The IFO's VTSI_MAT gives the VTS_PGCIT's sector, at bytes 204-207, as 0.
+    ifo = make_vts_ifo(pgcit=make_vts_pgcit(pgcs=PGCS))
+    file_source = FileSourceFake(
+        files={
+            IFO_PATH: replace_bytes(data=ifo, start=204, new=bytes(4)),
+            BUP_PATH: ifo,
+        },
+    )
+    vts = Vts(file_source=file_source, number=1)
+    with caplog.at_level(logging.WARNING):
+        pgc_count = vts.read_pgc_count()
+        pgc = vts.read_pgc(1)
+    assert pgc_count == len(PGCS)
+    assert pgc == EXPECTED_PGC_1
+    assert vts.used_backup
+    message = (
+        f"a table in {IFO_PATH} is read from {BUP_PATH} instead (the VTSI_MAT "
+        "of VTS_01_0 gives the VTS_PGCIT's sector as 0 (1 or more required))"
+    )
+    assert caplog.messages == [message, message]
 
 
 def test_vts_refuses_pgc_number_0() -> None:
