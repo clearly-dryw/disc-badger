@@ -73,6 +73,35 @@ def test_file_source_udf_reads_each_file_entry_once() -> None:
     assert source.reads.count((PLAYLIST_FILE_LBA, 1)) == 1
 
 
+def test_file_source_udf_prefetches_file_entries_without_the_data() -> None:
+    source = make_sector_source(make_udf_sectors_with_files(FILES))
+    file_source = make_file_source(source)
+    file_source.prefetch_files(list(FILES))
+    assert (PLAYLIST_FILE_LBA, 1) in source.reads
+    assert (PLAYLIST_DATA_LBA, 1) not in source.reads
+
+    # Finding the files again reads nothing more.
+    read_count = len(source.reads)
+    for path, data in FILES.items():
+        assert file_source.read_file_size_bytes(path) == len(data)
+    assert len(source.reads) == read_count
+
+
+def test_file_source_udf_skips_a_file_entry_not_read_when_prefetching() -> None:
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_FILE_LBA,)),
+    )
+    path = "BDMV/PLAYLIST/00000.mpls"
+    file_source.prefetch_files([path])
+
+    # Reading the file reports the File Entry that wasn't read.
+    with pytest.raises(UnreadError) as error_info:
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_size_bytes(path)
+    assert error_info.value.lba == PLAYLIST_FILE_LBA
+
+
 def test_file_source_udf_names_a_directory_by_its_recorded_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

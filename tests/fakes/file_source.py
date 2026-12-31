@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A stand-in for a file source: `FileSourceFake`."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import override
 
 from disc_badger.disc import (
@@ -25,7 +25,15 @@ def _fold_path(path: str) -> tuple[str, ...]:
 
 
 class FileSourceFake(FileSource):
-    """Synthetic files in memory, in directories their paths make."""
+    """Synthetic files in memory, in directories their paths make.
+
+    Attributes:
+        calls: Each call made that reads or prefetches a file, as the method's
+            name and the path, in the order made: one for each path a prefetch
+            is given.
+    """
+
+    calls: list[tuple[str, str]]
 
     def __init__(
         self,
@@ -54,6 +62,8 @@ class FileSourceFake(FileSource):
                 that sector couldn't be read, so the path must be a file's in
                 `files`.
         """
+        self.calls = []
+
         # Each file's data, and each directory's names, by its path's names,
         # case folded. The root directory's path has no names.
         self._files: dict[tuple[str, ...], bytes] = {}
@@ -189,11 +199,21 @@ class FileSourceFake(FileSource):
         return _fold_path(path) in self._files
 
     @override
+    def prefetch_files(self, paths: Sequence[str]) -> None:
+        # Check each path as `FileSourceUdf` does, refusing dot names. There's
+        # nothing to read ahead.
+        for path in paths:
+            _ = _fold_path(path)
+            self.calls.append(("prefetch_files", path))
+
+    @override
     def read_file_size_bytes(self, path: str) -> int:
+        self.calls.append(("read_file_size_bytes", path))
         return len(self._find_file_data(path))
 
     @override
     def read_file(self, path: str) -> bytes:
+        self.calls.append(("read_file", path))
         data = self._find_file_data(path)
 
         # Restate `FileSourceUdf.read_file`'s size check and message on purpose,
@@ -215,6 +235,8 @@ class FileSourceFake(FileSource):
         offset: int,
         size_bytes: int,
     ) -> bytes:
+        self.calls.append(("read_file_range", path))
+
         # Restate the range checks of `FileSourceUdf.read_file_range` and
         # `UdfFileSystem.read_file_range`, with their messages, on purpose, so
         # the shared tests hold for both: they catch the two drifting apart.

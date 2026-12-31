@@ -150,6 +150,22 @@ def test_file_source_fake_raises_the_errors_given() -> None:
     assert fake.read_file("C") == b"C"
 
 
+def test_file_source_fake_records_the_reads_made() -> None:
+    fake = FileSourceFake(files={"A": bytes(SECTOR_SIZE_BYTES)})
+    fake.prefetch_files(["A", "B"])
+    # The results aren't needed: only the record of the calls is checked.
+    _ = fake.read_file_size_bytes("A")
+    _ = fake.read_file("A")
+    _ = fake.read_file_range(path="A", offset=0, size_bytes=1)
+    assert fake.calls == [
+        ("prefetch_files", "A"),
+        ("prefetch_files", "B"),
+        ("read_file_size_bytes", "A"),
+        ("read_file", "A"),
+        ("read_file_range", "A"),
+    ]
+
+
 def test_file_source_fake_raises_the_sector_errors_given() -> None:
     # Only a read including the sector raises.
     error = UnreadError(lba=1)

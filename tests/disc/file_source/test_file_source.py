@@ -205,6 +205,19 @@ def test_file_source_raises_file_not_found_for_a_missing_path(
 
 
 @each_file_source
+def test_file_source_prefetches_files_skipping_any_not_found(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+) -> None:
+    # A directory is prefetched too, without error.
+    file_source = make_file_source(FILES)
+    file_source.prefetch_files(
+        ["VIDEO_TS/VIDEO_TS.IFO", "MISSING", "EMPTY.TXT/MISSING", "BDMV"],
+    )
+    path = "VIDEO_TS/VIDEO_TS.IFO"
+    assert file_source.read_file(path) == FILES[path]
+
+
+@each_file_source
 def test_file_source_refuses_to_list_a_file(
     make_file_source: Callable[[Mapping[str, bytes]], FileSource],
 ) -> None:
@@ -329,6 +342,8 @@ def test_file_source_refuses_dot_names(
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.is_file("BDMV/..")
+    with pytest.raises(ValueError, match=message):
+        file_source.prefetch_files(["BDMV/.."])
     with pytest.raises(ValueError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_size_bytes("BDMV/..")

@@ -5,6 +5,7 @@
 the files in a disc's UDF file system, read through a sector source.
 """
 
+from collections.abc import Sequence
 from typing import Protocol
 
 __all__ = [
@@ -85,6 +86,23 @@ class FileSource(Protocol):
                 file.
             DiscFormatError: If the structures it needs aren't valid, as that
                 may hide a file.
+        """
+        ...
+
+    def prefetch_files(self, paths: Sequence[str]) -> None:
+        """Read now what finding each file at `paths` takes, and keep it.
+
+        This is only an optimization, to make reading faster overall by cutting
+        the time the drive's head spends moving. A caller about to read files
+        recorded far apart on the disc prefetches them first, so what finds
+        them, typically recorded together, is read in one pass, rather than the
+        head moving back to it before each file. A file that can't be found is
+        skipped, left for the operation reading it to report. A source with
+        nothing to read ahead, such as a directory on the computer, does
+        nothing.
+
+        Args:
+            paths: The files' paths. None may hold the names `.` or `..`.
         """
         ...
 

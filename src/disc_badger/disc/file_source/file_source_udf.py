@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """`FileSourceUdf`: the files in a disc's UDF file system."""
 
+from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import override
 
@@ -8,6 +10,7 @@ from disc_badger.disc import file_source, udf
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
+from disc_badger.disc.sector_source import UnreadError
 from disc_badger.disc.udf import (
     UdfBlockAddress,
     UdfDirectoryEntry,
@@ -285,6 +288,23 @@ class FileSourceUdf(FileSource):
             return False
         file_entry = self._read_file_entry_at_address(location.address)
         return file_entry.file_type == udf.FileType.FILE
+
+    @override
+    def prefetch_files(self, paths: Sequence[str]) -> None:
+        """Read the File Entry of each file at `paths`, and keep it.
+
+        The directories on the way are read and kept too. A file that can't be
+        found, or whose File Entry can't be read, is skipped, left for the
+        operation reading it to report.
+
+        Args:
+            paths: The files' paths. None may hold the names `.` or `..`.
+        """
+        for path in paths:
+            with suppress(FileNotFoundError, UnreadError, DiscFormatError):
+                # The File Entry is kept as it's read, which is all that's
+                # wanted, so the one returned isn't needed.
+                _ = self._read_file_entry_at_address(self._find(path).address)
 
     @override
     def read_file_size_bytes(self, path: str) -> int:
