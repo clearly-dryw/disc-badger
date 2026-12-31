@@ -34,5 +34,20 @@
 #   programs. A title plays one program chain or several.
 # - Chapter (PTT, Part of Title): a stretch of a title a viewer can skip to,
 #   from the start of one of its program chains' programs to the next chapter's.
+# - Part: a cell as Disc Badger lists a title's video: a cell outside an angle
+#   block, or angle 1's cell of one. Not the standard's Part of Title, which is
+#   a chapter.
 
-__all__: list[str] = []
+from disc_badger.disc.dvd_video.title import (
+    DvdPart,
+    DvdTitle,
+    DvdTitles,
+    read_dvd_titles,
+)
+
+__all__ = [
+    "DvdPart",
+    "DvdTitle",
+    "DvdTitles",
+    "read_dvd_titles",
+]

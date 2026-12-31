@@ -410,7 +410,7 @@ def _log_if_past_end(
         )
 
 
-def _make_vts_ifo_name(number: int) -> str:
+def make_vts_ifo_name(number: int) -> str:
     """Return the name of a title set's IFO file, such as `VTS_01_0`.
 
     The name is without its directory or extension, as `IfoFile` takes it.
@@ -452,7 +452,7 @@ class Vts:
         self.number = number
         self._ifo = IfoFile(
             file_source=file_source,
-            name=_make_vts_ifo_name(number),
+            name=make_vts_ifo_name(number),
         )
         self._ptt_srpt_name = f"the VTS_PTT_SRPT of {self._ifo.name}"
         self._pgcit_name = f"the VTS_PGCIT of {self._ifo.name}"

@@ -268,7 +268,7 @@ def _find_spare(
     return other_copy
 
 
-def _make_ifo_copy_paths(name: str) -> tuple[str, str]:
+def make_ifo_copy_paths(name: str) -> tuple[str, str]:
     """Return the paths of an IFO file's primary and backup copies.
 
     Args:
@@ -336,7 +336,7 @@ class IfoFile:
 
         self._file_source = file_source
         self.name = name
-        self._primary_path, self._backup_path = _make_ifo_copy_paths(name)
+        self._primary_path, self._backup_path = make_ifo_copy_paths(name)
 
         # While a table is read again from the backup copy, the backup copy, or
         # None.
