@@ -63,8 +63,8 @@ _CHARACTERISTICS_NOT_LISTED = (
 # separators of paths, and NUL, which ends a string in C.
 _NAME_FORBIDDEN_CHARACTERS = ("/", "\\", "\0")
 
-# Bound a directory's data and the FIDs read from it, as the disc is untrusted
-# input. A real disc's directories typically list tens of files, in a few kB.
+# Bound a directory's data and the FIDs read from it, as a disc may hold any
+# value. A real disc's directories typically list tens of files, in a few kB.
 # The standards allow far more: a Blu-ray's directory may list 100,000 clips,
 # numbered 00000 to 99999, each in a FID of 52 bytes or more, at least 5 MiB in
 # all. These limits allow that with room to spare, and refuse a directory far

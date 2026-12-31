@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The data in drives' answers to commands, read from untrusted bytes.
+"""The data in drives' answers to commands.
 
 Each section reads the answer to one command in `commands`. Larger answers have
 modules of their own: `inquiry` and `sense_data`.

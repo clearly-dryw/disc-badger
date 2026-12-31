@@ -12,14 +12,14 @@ __all__ = [
     "FileSource",
 ]
 
-# Bound how much one call reads into memory, as the disc is untrusted input.
-# Only structure files' data is read through a file source, whole or a range at
-# a time, and they're small: a DVD's IFO files, and a Blu-ray's playlist and
-# clip information files, typically take a few kB, rarely more than a few MB.
-# Their standards bound them only through the counts and 32-bit offsets they
-# record, far beyond any real disc. The limit leaves plenty of room, and is
-# still quick to read and small to hold. The video files are far larger, and are
-# read as sectors instead.
+# Bound how much one call reads into memory, as a disc may hold any value. Only
+# structure files' data is read through a file source, whole or a range at a
+# time, and they're small: a DVD's IFO files, and a Blu-ray's playlist and clip
+# information files, typically take a few kB, rarely more than a few MB. Their
+# standards bound them only through the counts and 32-bit offsets they record,
+# far beyond any real disc. The limit leaves plenty of room, and is still quick
+# to read and small to hold. The video files are far larger, and are read as
+# sectors instead.
 #
 # A file read whole has its size from the disc, so one over the limit is the
 # disc's fault. A range has its size from the caller, which bounds any size it

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sense data, read from untrusted bytes, and what each sense key means."""
+"""Sense data, and what each sense key means."""
 
 # The layouts of sense data, from SPC-3 section 4.5. It comes in two standard
 # formats, told apart by the response code. Response code 7Fh is vendor

@@ -651,8 +651,8 @@ FAKE_DESCRIPTION = DriveDescription(
     connection="USB",
 )
 
-# Windows' answer is untrusted, like the drive's, so the parser must cope with
-# any bytes at all, raising only DriveDescriptionError. The answers are
+# Windows' answer may hold any bytes, like the drive's, so the parser must cope
+# with them all, raising only DriveDescriptionError. The answers are
 # pseudo-random, from SHAKE-256, so every run checks the same ones.
 DESCRIPTION_FUZZ_CASES = 3000
 DESCRIPTOR_FUZZ_MAX_SIZE_BYTES = 200

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The UDF file system's volume, read from untrusted sectors.
+"""The UDF file system's volume, read from a disc's sectors.
 
 A `UdfFileSystem` finds the volume through its anchor and reads the descriptors
 that describe it, using another copy of each where one can't be used, then reads
