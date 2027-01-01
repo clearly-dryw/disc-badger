@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import pytest
 
-from disc_badger.disc import SECTOR_SIZE_BYTES, UnreadError
+from disc_badger.disc import (
+    SECTOR_SIZE_BYTES,
+    DiscUnsupportedError,
+    UnreadError,
+)
 from disc_badger.disc.sector_source import SectorRange
 from disc_badger.drive.commands import make_eject, make_inquiry
 from disc_badger.drive.inquiry import (
@@ -244,6 +248,22 @@ def test_file_source_fake_lays_out_files_back_to_back() -> None:
     )
 
 
+def test_file_source_fake_raises_the_file_sectors_errors_given() -> None:
+    # Only finding the file's sectors raises the error: the file is there, and
+    # its data can be read.
+    unsupported = DiscUnsupportedError("FAKE")
+    fake = FileSourceFake(
+        files={"A": b"A"},
+        file_sectors_errors={"a": unsupported},
+    )
+    assert fake.read_file_size_bytes("A") == 1
+    assert fake.read_file("A") == b"A"
+    with pytest.raises(DiscUnsupportedError) as error_info:
+        # It raises, so there is no result to use.
+        _ = fake.read_file_sectors("A")
+    assert error_info.value is unsupported
+
+
 @pytest.mark.parametrize("path", ["B", "D"], ids=["missing", "a directory"])
 def test_file_source_fake_refuses_sectors_for_a_missing_file(
     path: str,
@@ -253,6 +273,21 @@ def test_file_source_fake_refuses_sectors_for_a_missing_file(
         _ = FileSourceFake(
             files={"A": b"", "D/E": b""},
             file_sectors={path: ()},
+        )
+
+
+@pytest.mark.parametrize("path", ["B", "D"], ids=["missing", "a directory"])
+def test_file_source_fake_refuses_a_sectors_error_for_a_missing_file(
+    path: str,
+) -> None:
+    with pytest.raises(
+        AssertionError,
+        match=rf"^no file '{path}' for its sectors' error$",
+    ):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake(
+            files={"A": b"", "D/E": b""},
+            file_sectors_errors={path: DiscUnsupportedError("FAKE")},
         )
 
 

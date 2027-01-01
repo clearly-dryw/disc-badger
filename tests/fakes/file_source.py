@@ -8,6 +8,7 @@ from typing import override
 from disc_badger.disc import (
     SECTOR_SIZE_BYTES,
     DiscFormatError,
+    DiscUnsupportedError,
     UnreadError,
     file_source,
 )
@@ -45,6 +46,9 @@ class FileSourceFake(FileSource):
             Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
         ) = None,
         file_sectors: Mapping[str, tuple[SectorRange, ...]] | None = None,
+        file_sectors_errors: (
+            Mapping[str, DiscFormatError | DiscUnsupportedError] | None
+        ) = None,
     ) -> None:
         """Hold `files`, each file's data by its path.
 
@@ -70,6 +74,10 @@ class FileSourceFake(FileSource):
                 it's empty: the files are laid out back to back from sector 0,
                 in the order `files` gives them, as a pressed DVD lays out a
                 title set's VOB files.
+            file_sectors_errors: The error `read_file_sectors` raises for a
+                file, by its path, or None for none, as if the disc recorded
+                where its data is in a way that can't be used. The path must be
+                a file's in `files`.
         """
         self.calls = []
 
@@ -136,6 +144,19 @@ class FileSourceFake(FileSource):
             folded = _fold_path(path)
             assert folded in self._files, f"no file {path!a} for its sectors"
             self._file_sectors[folded] = sector_ranges
+
+        # Keep the error finding each file's sectors raises, by its names, case
+        # folded, checking the file is there.
+        self._file_sectors_errors: dict[
+            tuple[str, ...],
+            DiscFormatError | DiscUnsupportedError,
+        ] = {}
+        for path, error in (file_sectors_errors or {}).items():
+            folded = _fold_path(path)
+            assert folded in self._files, (
+                f"no file {path!a} for its sectors' error"
+            )
+            self._file_sectors_errors[folded] = error
 
     def _raise_error(self, path: str) -> None:
         """Raise the error given for `path`, or for a path it's under, if any.
@@ -307,4 +328,8 @@ class FileSourceFake(FileSource):
     @override
     def read_file_sectors(self, path: str) -> tuple[SectorRange, ...]:
         self.calls.append(("read_file_sectors", path))
-        return self._file_sectors[self._find_file(path)]
+        folded = self._find_file(path)
+        error = self._file_sectors_errors.get(folded)
+        if error is not None:
+            raise error
+        return self._file_sectors[folded]
