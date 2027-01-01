@@ -23,12 +23,13 @@ from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.dvd_video.ifo import make_ifo_copy_paths
 from disc_badger.disc.dvd_video.vmg import VmgTitle, read_vmg
 from disc_badger.disc.dvd_video.vts import (
+    VTS_IFO_FILE_NUMBER,
     Vts,
     VtsCell,
     VtsCellBlockMode,
     VtsChapter,
     VtsPgc,
-    make_vts_ifo_name,
+    make_vts_file_name,
 )
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.sector_source import UnreadError
@@ -552,7 +553,12 @@ def read_dvd_titles(file_source: FileSource) -> DvdTitles:
         [
             path
             for number in title_set_numbers
-            for path in make_ifo_copy_paths(make_vts_ifo_name(number))
+            for path in make_ifo_copy_paths(
+                make_vts_file_name(
+                    number=number,
+                    file_number=VTS_IFO_FILE_NUMBER,
+                ),
+            )
         ],
     )
 

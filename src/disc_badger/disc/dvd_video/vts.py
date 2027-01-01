@@ -90,6 +90,9 @@ from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES
 
 _LOGGER = logging.getLogger(__name__)
 
+VTS_IFO_FILE_NUMBER = 0
+"""The file number a title set's IFO file's name gives, as in `VTS_01_0`."""
+
 # The fields of the VTSI_MAT used.
 _PTT_SRPT_SECTOR_BYTES = slice(200, 204)
 _PGCIT_SECTOR_BYTES = slice(204, 208)
@@ -364,15 +367,20 @@ def _log_if_past_end(
         )
 
 
-def make_vts_ifo_name(number: int) -> str:
-    """Return the name of a title set's IFO file, such as `VTS_01_0`.
+def make_vts_file_name(
+    number: int,
+    file_number: int,
+) -> str:
+    """Return the name of one of a title set's files, such as `VTS_01_0`.
 
-    The name is without its directory or extension, as `IfoFile` takes it.
+    The name is without its directory or extension, as `IfoFile` takes an IFO's.
 
     Args:
         number: The title set's number, from 1 to 99.
+        file_number: The file's number: `VTS_IFO_FILE_NUMBER` for the IFO file,
+            or 1 to 9 for a title VOB.
     """
-    return f"VTS_{number:02d}_0"
+    return f"VTS_{number:02d}_{file_number}"
 
 
 class Vts:
@@ -406,7 +414,10 @@ class Vts:
         self.number = number
         self._ifo = IfoFile(
             file_source=file_source,
-            name=make_vts_ifo_name(number),
+            name=make_vts_file_name(
+                number=number,
+                file_number=VTS_IFO_FILE_NUMBER,
+            ),
         )
         self._ptt_srpt_name = f"the VTS_PTT_SRPT of {self._ifo.name}"
         self._pgcit_name = f"the VTS_PGCIT of {self._ifo.name}"
@@ -746,6 +757,14 @@ class Vts:
         )
         return self._read_pgcit_header(pgcit_offset).entry_count
 
+    def _describe_pgc(self, pgc_number: int) -> str:
+        """Return how a message names a program chain.
+
+        Args:
+            pgc_number: The program chain's number in the title set, from 1.
+        """
+        return f"program chain {pgc_number} in {self._pgcit_name}"
+
     def _read_pgc(self, pgc_number: int) -> VtsPgc:
         """Read a program chain, as `read_pgc` does.
 
@@ -792,7 +811,7 @@ class Vts:
         pgc_start = int.from_bytes(pointer[_PGC_START_BYTES], byteorder="big")
         if pgc_start < header.list_end:
             message = (
-                f"program chain {pgc_number} in {name} starts at byte "
+                f"{self._describe_pgc(pgc_number)} starts at byte "
                 f"{pgc_start} (the table's list of {header.entry_count} "
                 f"program chains ends at byte {header.list_end - 1})"
             )
@@ -837,12 +856,13 @@ class Vts:
         # Parse the program chain. A program's first cell is checked against the
         # cells used, so a cell table taken as none leaves every program
         # unusable.
-        pgc_name = f"program chain {pgc_number} in {name}"
+        pgc_name = self._describe_pgc(pgc_number)
         cells = tuple(
             _parse_cell(
                 entry=cell_table[offset : offset + _CELL_SIZE_BYTES],
-                description=(
-                    f"cell {offset // _CELL_SIZE_BYTES + 1} of {pgc_name}"
+                description=self.describe_cell(
+                    pgc_number=pgc_number,
+                    cell_number=offset // _CELL_SIZE_BYTES + 1,
                 ),
             )
             for offset in range(0, len(cell_table), _CELL_SIZE_BYTES)
@@ -959,3 +979,16 @@ class Vts:
             )
             raise ValueError(message)
         return self._ifo.read_table(lambda: self._read_pgc(pgc_number))
+
+    def describe_cell(
+        self,
+        pgc_number: int,
+        cell_number: int,
+    ) -> str:
+        """Return how a message names a cell, as this title set's own do.
+
+        Args:
+            pgc_number: Its program chain's number in the title set, from 1.
+            cell_number: Its number in its program chain, from 1.
+        """
+        return f"cell {cell_number} of {self._describe_pgc(pgc_number)}"

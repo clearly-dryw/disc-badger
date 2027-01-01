@@ -45,6 +45,9 @@ from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES, UnreadError
 
 _LOGGER = logging.getLogger(__name__)
 
+VIDEO_TS_PATH = "VIDEO_TS"
+"""The path of the directory holding the DVD-Video files."""
+
 VMG_NAME = "VIDEO_TS"
 """The name of the Video Manager's IFO, without its directory or extension."""
 
@@ -278,7 +281,7 @@ def make_ifo_copy_paths(name: str) -> tuple[str, str]:
     Returns:
         The primary copy's path, then the backup copy's.
     """
-    return f"VIDEO_TS/{name}.IFO", f"VIDEO_TS/{name}.BUP"
+    return f"{VIDEO_TS_PATH}/{name}.IFO", f"{VIDEO_TS_PATH}/{name}.BUP"
 
 
 class IfoFile:
