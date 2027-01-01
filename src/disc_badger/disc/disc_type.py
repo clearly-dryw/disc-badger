@@ -32,6 +32,7 @@ import logging
 from enum import Enum, auto, unique
 
 from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.disc_unsupported_error import DiscUnsupportedError
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.sector_source import UnreadError
 
@@ -50,15 +51,6 @@ _BLU_RAY_PLAYLIST_DIRECTORY_PATH = "BDMV/PLAYLIST"
 
 _BLU_RAY_INDEX_HEADER_SIZE_BYTES = 8
 _BLU_RAY_INDEX_TYPE_INDICATOR = b"INDX"
-
-
-class DiscUnsupportedError(Exception):
-    """A disc Disc Badger doesn't support; the message says why.
-
-    For example "the disc holds both a VIDEO_TS and a BDMV directory". Its data
-    may be valid, but what it holds isn't known well enough to rip it, so it's
-    refused rather than guessed at.
-    """
 
 
 @unique

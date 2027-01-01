@@ -54,7 +54,8 @@ read through a source, so they work the same whichever one they're given, and
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.disc_structure import DiscStructure
-from disc_badger.disc.disc_type import DiscType, DiscUnsupportedError
+from disc_badger.disc.disc_type import DiscType
+from disc_badger.disc.disc_unsupported_error import DiscUnsupportedError
 from disc_badger.disc.sector_source import (
     SECTOR_SIZE_BYTES,
     SectorSource,
