@@ -10,7 +10,7 @@ from disc_badger.disc import file_source, udf
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
-from disc_badger.disc.sector_source import UnreadError
+from disc_badger.disc.sector_source import SectorRange, UnreadError
 from disc_badger.disc.udf import (
     UdfBlockAddress,
     UdfDirectoryEntry,
@@ -401,4 +401,33 @@ class FileSourceUdf(FileSource):
             file_entry=self._read_file_entry_at_path(path),
             offset=offset,
             size_bytes=size_bytes,
+        )
+
+    @override
+    def read_file_sectors(self, path: str) -> tuple[SectorRange, ...]:
+        """Return the runs of the disc's sectors holding the file at `path`.
+
+        The runs are in the file's order, each holding the sectors its part of
+        the data needs; the data itself isn't read. Data the disc doesn't
+        record, which reads as zeros, and data embedded in the File Entry have
+        no sectors of their own, so are left out. A run starting where the one
+        before it ends is merged into it.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, including
+                a partly parsed directory on the way without the name `path`
+                gives; if the file isn't a regular file, such as a symbolic
+                link; or if an extent before the file's last doesn't fill its
+                last block, or the file has data in a block outside its
+                partition.
+            DiscUnsupportedError: If the file has data in a metadata partition.
+        """
+        return self._read_file_entry_at_path(path).find_sectors(
+            description=f"the file {path!a}",
         )

@@ -8,6 +8,8 @@ the files in a disc's UDF file system, read through a sector source.
 from collections.abc import Sequence
 from typing import Protocol
 
+from disc_badger.disc.sector_source import SectorRange
+
 __all__ = [
     "READ_MAX_SIZE_BYTES",
     "FileSource",
@@ -162,5 +164,27 @@ class FileSource(Protocol):
             DiscFormatError: If the structures it needs aren't valid.
             ValueError: If the range isn't all in the file, or holds more than
                 `READ_MAX_SIZE_BYTES`, a caller's bug.
+        """
+        ...
+
+    def read_file_sectors(self, path: str) -> tuple[SectorRange, ...]:
+        """Return the runs of the disc's sectors holding the file at `path`.
+
+        The runs are in the file's order, each holding the sectors its part of
+        the data needs; the data itself isn't read. Data the disc doesn't
+        record, which reads as zeros, has no sectors, so is left out. A run
+        starting where the one before it ends is merged into it.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+            UnreadError: If a sector it needs wasn't read.
+            DiscFormatError: If the structures it needs aren't valid, or don't
+                say which sectors hold the file's data.
+            DiscUnsupportedError: If they say it in a way Disc Badger doesn't
+                support.
         """
         ...

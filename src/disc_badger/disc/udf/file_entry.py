@@ -3,15 +3,19 @@
 
 import bisect
 import itertools
+import math
 from dataclasses import dataclass
 from enum import IntEnum, unique
 from functools import cached_property
 
 from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.disc_unsupported_error import DiscUnsupportedError
+from disc_badger.disc.sector_source import SectorRange
 from disc_badger.disc.udf.allocation_descriptor import (
     ALLOCATION_DESCRIPTOR_SIZES_BYTES,
     ALLOCATION_EMBEDDED,
     UdfExtent,
+    UdfExtentRecorded,
 )
 from disc_badger.disc.udf.basic_types import parse_uint
 from disc_badger.disc.udf.descriptor_tag import (
@@ -19,7 +23,13 @@ from disc_badger.disc.udf.descriptor_tag import (
     log_bad_crc,
     parse_tag,
 )
-from disc_badger.disc.udf.partition import UdfBlockAddress, describe_block
+from disc_badger.disc.udf.partition import (
+    BLOCK_SIZE_BYTES,
+    UdfBlockAddress,
+    UdfPartitionMetadata,
+    describe_block,
+    find_physical_lba,
+)
 
 # A File Entry, from ECMA-167 part 4 section 14.9, figure 21::
 #
@@ -207,6 +217,96 @@ class UdfFileEntry:
                 f"({file_type.name} required)"
             )
             raise DiscFormatError(message)
+
+    def find_sectors(self, description: str) -> tuple[SectorRange, ...]:
+        """Return the runs of the disc's sectors holding the file's data.
+
+        The runs are in the file's order, each holding the sectors its part of
+        the data needs; nothing is read. Data the disc doesn't record, which
+        reads as zeros, and data embedded in the File Entry have no sectors of
+        their own, so are left out. A run starting where the one before it ends
+        is merged into it, even with such data between them.
+
+        Args:
+            description: The file as a message names it, such as "the file
+                'VIDEO_TS/VTS_01_1.VOB'".
+
+        Raises:
+            DiscFormatError: If an extent before the file's last doesn't fill
+                its last block, or the file has data in a block outside its
+                partition.
+            DiscUnsupportedError: If the file has data in a metadata partition.
+        """
+        sector_ranges: list[SectorRange] = []
+        for extent_number, (extent, extent_start) in enumerate(
+            zip(self.extents, self.extent_starts, strict=True),
+            start=1,
+        ):
+            # Stop at the file's end: extents past it hold none of its data.
+            if extent_start >= self.size_bytes:
+                break
+
+            # Raise for an extent before the file's last that doesn't fill its
+            # last block: the file's data would go on partway through a sector,
+            # so its sectors wouldn't follow its bytes. ECMA-167 part 4 section
+            # 12.1 has every extent but a file's last fill its blocks.
+            extent_end = extent_start + extent.size_bytes
+            if extent_end < self.size_bytes and (
+                extent.size_bytes % BLOCK_SIZE_BYTES
+            ):
+                message = (
+                    f"extent {extent_number} of {description} is "
+                    f"{extent.size_bytes} bytes (a whole number of "
+                    f"{BLOCK_SIZE_BYTES}-byte blocks required, as the file "
+                    "goes on after it)"
+                )
+                raise DiscFormatError(message)
+
+            # Skip data with no sectors of its own.
+            if not isinstance(extent, UdfExtentRecorded):
+                continue
+
+            # Raise for data in a metadata partition: each of its blocks is
+            # found through the metadata file or its mirror, which may give
+            # different sectors for it. A file's data is typically in a physical
+            # partition.
+            partition = extent.address.partition
+            if isinstance(partition, UdfPartitionMetadata):
+                message = (
+                    f"{description} has data in "
+                    f"{describe_block(extent.address)} (Disc Badger finds a "
+                    "file's sectors only in a physical partition)"
+                )
+                raise DiscUnsupportedError(message)
+
+            # Find the sectors of the extent's part of the file, which ends at
+            # the file's end.
+            part_size_bytes = min(
+                extent.size_bytes,
+                self.size_bytes - extent_start,
+            )
+            sector_count = math.ceil(part_size_bytes / BLOCK_SIZE_BYTES)
+            first_lba = find_physical_lba(
+                partition=partition,
+                block=extent.address.block,
+                block_count=sector_count,
+            )
+
+            # Add the run, merged into the last if it follows on from it. An
+            # extent holds under 1 GiB, as its length has 30 bits (ECMA-167 part
+            # 4 section 14.14.1.1), so a larger file takes several, typically
+            # back to back.
+            if sector_ranges and sector_ranges[-1].stop_lba == first_lba:
+                last = sector_ranges[-1]
+                sector_ranges[-1] = SectorRange(
+                    first_lba=last.first_lba,
+                    sector_count=last.sector_count + sector_count,
+                )
+                continue
+            sector_ranges.append(
+                SectorRange(first_lba=first_lba, sector_count=sector_count),
+            )
+        return tuple(sector_ranges)
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Sector sources: where the parsers get a disc's sectors from."""
+"""Sector sources, where the parsers get a disc's sectors from, and runs."""
 
 # Every parser reads a disc's sectors through a source, so the same parser reads
 # a disc in a drive, a rip folder, or test data, and never needs to know which.
@@ -7,6 +7,7 @@
 # raises UnreadError, rather than reading as zeros, which a parser would take
 # for real data: an empty directory, or no file system at all.
 
+from dataclasses import dataclass
 from typing import Protocol
 
 SECTOR_SIZE_BYTES = 2048
@@ -66,3 +67,21 @@ class SectorSource(Protocol):
         # Every implementation raises ValueError for a negative `lba`, or a
         # `count` under 1: either is a caller's bug.
         ...
+
+
+@dataclass(frozen=True)
+class SectorRange:
+    """A run of consecutive sectors on the disc.
+
+    Attributes:
+        first_lba: The address of its first sector.
+        sector_count: How many sectors it holds, 1 or more.
+    """
+
+    first_lba: int
+    sector_count: int
+
+    @property
+    def stop_lba(self) -> int:
+        """The address of the sector after its last."""
+        return self.first_lba + self.sector_count

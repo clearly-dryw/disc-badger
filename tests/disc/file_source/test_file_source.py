@@ -179,6 +179,18 @@ def test_file_source_reads_a_files_size(
 
 
 @each_file_source
+def test_file_source_reads_a_files_sectors(
+    make_file_source: Callable[[Mapping[str, bytes]], FileSource],
+) -> None:
+    # Each source puts the files in different sectors, so only their counts are
+    # compared.
+    file_source = make_file_source(FILES)
+    sector_ranges = file_source.read_file_sectors("BDMV/STREAM/00000.m2ts")
+    assert [sector_range.sector_count for sector_range in sector_ranges] == [3]
+    assert file_source.read_file_sectors("EMPTY.TXT") == ()
+
+
+@each_file_source
 @pytest.mark.parametrize(
     "path",
     ["MISSING", "BDMV/MISSING", "EMPTY.TXT/MISSING"],
@@ -202,6 +214,9 @@ def test_file_source_raises_file_not_found_for_a_missing_path(
     with pytest.raises(FileNotFoundError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_range(path=path, offset=0, size_bytes=0)
+    with pytest.raises(FileNotFoundError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_sectors(path)
 
 
 @each_file_source
@@ -245,6 +260,9 @@ def test_file_source_refuses_to_read_a_directory(
     with pytest.raises(IsADirectoryError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_range(path="BDMV", offset=0, size_bytes=0)
+    with pytest.raises(IsADirectoryError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_sectors("BDMV")
 
 
 @each_file_source

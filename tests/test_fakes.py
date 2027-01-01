@@ -2,6 +2,7 @@
 import pytest
 
 from disc_badger.disc import SECTOR_SIZE_BYTES, UnreadError
+from disc_badger.disc.sector_source import SectorRange
 from disc_badger.drive.commands import make_eject, make_inquiry
 from disc_badger.drive.inquiry import (
     InquiryData,
@@ -146,6 +147,9 @@ def test_file_source_fake_raises_the_errors_given() -> None:
     with pytest.raises(UnreadError):
         # It raises, so there is no result to use.
         _ = fake.read_file_range(path="a/b", offset=0, size_bytes=0)
+    with pytest.raises(UnreadError):
+        # It raises, so there is no result to use.
+        _ = fake.read_file_sectors("a/b")
     assert fake.list_directory("") == ("A", "C")
     assert fake.read_file("C") == b"C"
 
@@ -157,12 +161,14 @@ def test_file_source_fake_records_the_reads_made() -> None:
     _ = fake.read_file_size_bytes("A")
     _ = fake.read_file("A")
     _ = fake.read_file_range(path="A", offset=0, size_bytes=1)
+    _ = fake.read_file_sectors("A")
     assert fake.calls == [
         ("prefetch_files", "A"),
         ("prefetch_files", "B"),
         ("read_file_size_bytes", "A"),
         ("read_file", "A"),
         ("read_file_range", "A"),
+        ("read_file_sectors", "A"),
     ]
 
 
@@ -212,6 +218,41 @@ def test_file_source_fake_refuses_a_sector_error_for_a_missing_file(
         _ = FileSourceFake(
             files={"A": b"", "D/E": b""},
             sector_errors={(path, 0): UnreadError(lba=1)},
+        )
+
+
+def test_file_source_fake_lays_out_files_back_to_back() -> None:
+    # A file whose runs are given keeps its place in the layout of the rest. Its
+    # path is given in another case, which finds it all the same.
+    given = (SectorRange(first_lba=100, sector_count=1),)
+    fake = FileSourceFake(
+        files={
+            "A": bytes(2 * SECTOR_SIZE_BYTES),
+            "B": b"B",
+            "C": b"",
+            "D": b"D",
+        },
+        file_sectors={"b": given},
+    )
+    assert fake.read_file_sectors("A") == (
+        SectorRange(first_lba=0, sector_count=2),
+    )
+    assert fake.read_file_sectors("B") == given
+    assert fake.read_file_sectors("C") == ()
+    assert fake.read_file_sectors("D") == (
+        SectorRange(first_lba=3, sector_count=1),
+    )
+
+
+@pytest.mark.parametrize("path", ["B", "D"], ids=["missing", "a directory"])
+def test_file_source_fake_refuses_sectors_for_a_missing_file(
+    path: str,
+) -> None:
+    with pytest.raises(AssertionError, match=rf"^no file '{path}' for its"):
+        # It raises, so there is no result to use.
+        _ = FileSourceFake(
+            files={"A": b"", "D/E": b""},
+            file_sectors={path: ()},
         )
 
 

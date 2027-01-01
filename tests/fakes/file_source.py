@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A stand-in for a file source: `FileSourceFake`."""
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import override
 
@@ -12,6 +13,7 @@ from disc_badger.disc import (
 )
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.paths import split_path
+from disc_badger.disc.sector_source import SectorRange
 
 
 def _fold_path(path: str) -> tuple[str, ...]:
@@ -42,6 +44,7 @@ class FileSourceFake(FileSource):
         sector_errors: (
             Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
         ) = None,
+        file_sectors: Mapping[str, tuple[SectorRange, ...]] | None = None,
     ) -> None:
         """Hold `files`, each file's data by its path.
 
@@ -61,6 +64,12 @@ class FileSourceFake(FileSource):
                 for none. It's raised by any read including the sector, as if
                 that sector couldn't be read, so the path must be a file's in
                 `files`.
+            file_sectors: The runs of the disc's sectors `read_file_sectors`
+                gives for a file, by its path, or None for none. The path must
+                be a file's in `files`. A file not given has one run, or none if
+                it's empty: the files are laid out back to back from sector 0,
+                in the order `files` gives them, as a pressed DVD lays out a
+                title set's VOB files.
         """
         self.calls = []
 
@@ -110,6 +119,23 @@ class FileSourceFake(FileSource):
             folded = _fold_path(path)
             assert folded in self._files, f"no file {path!a} for its sector"
             self._sector_errors[folded, index] = error
+
+        # Lay out each file's data in one run, back to back from sector 0, then
+        # keep the runs given for a file in place of its own.
+        self._file_sectors: dict[tuple[str, ...], tuple[SectorRange, ...]] = {}
+        first_lba = 0
+        for folded, data in self._files.items():
+            sector_count = math.ceil(len(data) / SECTOR_SIZE_BYTES)
+            self._file_sectors[folded] = (
+                (SectorRange(first_lba=first_lba, sector_count=sector_count),)
+                if sector_count
+                else ()
+            )
+            first_lba += sector_count
+        for path, sector_ranges in (file_sectors or {}).items():
+            folded = _fold_path(path)
+            assert folded in self._files, f"no file {path!a} for its sectors"
+            self._file_sectors[folded] = sector_ranges
 
     def _raise_error(self, path: str) -> None:
         """Raise the error given for `path`, or for a path it's under, if any.
@@ -277,3 +303,8 @@ class FileSourceFake(FileSource):
             size_bytes=size_bytes,
         )
         return data[offset:end]
+
+    @override
+    def read_file_sectors(self, path: str) -> tuple[SectorRange, ...]:
+        self.calls.append(("read_file_sectors", path))
+        return self._file_sectors[self._find_file(path)]

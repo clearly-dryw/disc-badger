@@ -4,6 +4,7 @@ import pytest
 
 from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
 from disc_badger.disc.file_source.file_source_udf import FileSourceUdf
+from disc_badger.disc.sector_source import SectorRange
 from disc_badger.disc.udf import UdfFileSystem
 from tests.fakes import (
     PARTITION_FIRST_LBA,
@@ -179,6 +180,18 @@ def test_file_source_udf_reads_a_size_without_reading_the_data() -> None:
     assert error_info.value.lba == PLAYLIST_DATA_LBA
 
 
+def test_file_source_udf_reads_a_files_sectors_without_its_data() -> None:
+    # The data's sector wasn't read, so the sectors were found without it.
+    sectors = make_udf_sectors_with_files(FILES)
+    file_source = make_file_source(
+        make_sector_source(sectors=sectors, unread=(PLAYLIST_DATA_LBA,)),
+    )
+    sector_ranges = file_source.read_file_sectors("BDMV/PLAYLIST/00000.mpls")
+    assert sector_ranges == (
+        SectorRange(first_lba=PLAYLIST_DATA_LBA, sector_count=1),
+    )
+
+
 @pytest.mark.parametrize(
     "unread_lba",
     [ROOT_LBA, PLAYLIST_LBA, PLAYLIST_FILE_LBA],
@@ -332,6 +345,9 @@ def test_file_source_udf_refuses_to_read_a_symbolic_link() -> None:
     with pytest.raises(DiscFormatError, match=message):
         # It raises, so there is no result to use.
         _ = file_source.read_file_range(path="A", offset=0, size_bytes=0)
+    with pytest.raises(DiscFormatError, match=message):
+        # It raises, so there is no result to use.
+        _ = file_source.read_file_sectors("A")
 
 
 def test_file_source_udf_reads_only_the_sectors_a_range_needs() -> None:
