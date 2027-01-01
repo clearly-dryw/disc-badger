@@ -1,18 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 
 import pytest
 
-from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
+from disc_badger.disc import (
+    SECTOR_SIZE_BYTES,
+    DiscFormatError,
+    DiscUnsupportedError,
+    UnreadError,
+)
 from disc_badger.disc.dvd_video import (
     DvdPart,
     DvdTitle,
     DvdTitles,
     read_dvd_titles,
 )
+from disc_badger.disc.sector_source import SectorRange
 from tests.fakes import (
     FileSourceFake,
     make_vmg_ifo,
@@ -27,6 +34,15 @@ VTS_1_IFO_PATH = "VIDEO_TS/VTS_01_0.IFO"
 VTS_1_BUP_PATH = "VIDEO_TS/VTS_01_0.BUP"
 VTS_2_IFO_PATH = "VIDEO_TS/VTS_02_0.IFO"
 VTS_2_BUP_PATH = "VIDEO_TS/VTS_02_0.BUP"
+VTS_1_VOB_PATH = "VIDEO_TS/VTS_01_1.VOB"
+VTS_2_VOB_PATH = "VIDEO_TS/VTS_02_1.VOB"
+
+# Where each title set's title VOB is on the disc, by the title set's number,
+# and how many sectors it holds: enough for the cells of its program chains,
+# unless a test gives others.
+VOB_LBAS = {1: 1000, 2: 2000}
+VTS_1_VOB_SECTOR_COUNT = 400
+VTS_2_VOB_SECTOR_COUNT = 50
 
 # How long a program chain or a cell `make_vts_pgc` and `make_vts_cell` make
 # plays, restated on purpose: 0:01:23 and 5 frames at 25 frames a second.
@@ -80,6 +96,10 @@ def make_part(
         title_set_number=title_set_number,
         first_sector=sectors[0],
         last_sector=sectors[1],
+        sector_range=SectorRange(
+            first_lba=VOB_LBAS[title_set_number] + sectors[0],
+            sector_count=sectors[1] - sectors[0] + 1,
+        ),
         playback_time=PLAYBACK_TIME_S,
         pgc_number=pgc_number,
         cell_number=cell_number,
@@ -103,6 +123,7 @@ EXPECTED_TITLES = (
         chapter_starts=(0, 1, 2),
         playback_time=2 * PLAYBACK_TIME_S,
         is_random=False,
+        has_cells_past_video=False,
         used_backup=False,
     ),
     DvdTitle(
@@ -113,6 +134,7 @@ EXPECTED_TITLES = (
         chapter_starts=(0,),
         playback_time=PLAYBACK_TIME_S,
         is_random=False,
+        has_cells_past_video=False,
         used_backup=False,
     ),
     DvdTitle(
@@ -130,6 +152,7 @@ EXPECTED_TITLES = (
         chapter_starts=(0,),
         playback_time=PLAYBACK_TIME_S,
         is_random=False,
+        has_cells_past_video=False,
         used_backup=False,
     ),
 )
@@ -164,7 +187,8 @@ def make_files(
 ) -> dict[str, bytes]:
     """Return a disc's files: two title sets, holding titles 1 and 2, and 3.
 
-    Each IFO file has a BUP file holding the same bytes.
+    Each IFO file has a BUP file holding the same bytes, and each title set has
+    one title VOB.
 
     Args:
         vts_1_ifo: Title set 1's IFO, or None for `make_vts_1_ifo`'s.
@@ -193,7 +217,43 @@ def make_files(
     ):
         files[f"VIDEO_TS/{name}.IFO"] = ifo
         files[f"VIDEO_TS/{name}.BUP"] = ifo
+    files[VTS_1_VOB_PATH] = bytes(VTS_1_VOB_SECTOR_COUNT * SECTOR_SIZE_BYTES)
+    files[VTS_2_VOB_PATH] = bytes(VTS_2_VOB_SECTOR_COUNT * SECTOR_SIZE_BYTES)
     return files
+
+
+def make_file_source(
+    files: Mapping[str, bytes],
+    sector_errors: (
+        Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
+    ) = None,
+    file_sectors_errors: Mapping[str, DiscUnsupportedError] | None = None,
+) -> FileSourceFake:
+    """Return a disc holding `files`, each title VOB at its place in `VOB_LBAS`.
+
+    Args:
+        files: The disc's files.
+        sector_errors: The error a read of a sector of a file raises, as
+            `FileSourceFake` takes them.
+        file_sectors_errors: The error finding a file's sectors raises, as
+            `FileSourceFake` takes them.
+    """
+    file_sectors = {
+        path: (
+            SectorRange(
+                first_lba=VOB_LBAS[title_set_number],
+                sector_count=math.ceil(len(files[path]) / SECTOR_SIZE_BYTES),
+            ),
+        )
+        for title_set_number, path in ((1, VTS_1_VOB_PATH), (2, VTS_2_VOB_PATH))
+        if path in files
+    }
+    return FileSourceFake(
+        files=files,
+        sector_errors=sector_errors,
+        file_sectors=file_sectors,
+        file_sectors_errors=file_sectors_errors,
+    )
 
 
 def read_all(
@@ -201,6 +261,7 @@ def read_all(
     sector_errors: (
         Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
     ) = None,
+    file_sectors_errors: Mapping[str, DiscUnsupportedError] | None = None,
 ) -> DvdTitles:
     """Return what the tables of a disc holding `files` say about its titles.
 
@@ -208,8 +269,14 @@ def read_all(
         files: The disc's files.
         sector_errors: The error a read of a sector of a file raises, as
             `FileSourceFake` takes them.
+        file_sectors_errors: The error finding a file's sectors raises, as
+            `FileSourceFake` takes them.
     """
-    file_source = FileSourceFake(files=files, sector_errors=sector_errors)
+    file_source = make_file_source(
+        files=files,
+        sector_errors=sector_errors,
+        file_sectors_errors=file_sectors_errors,
+    )
     return read_dvd_titles(file_source)
 
 
@@ -218,15 +285,25 @@ def read_titles(
     sector_errors: (
         Mapping[tuple[str, int], UnreadError | DiscFormatError] | None
     ) = None,
-) -> tuple[DvdTitle | UnreadError | DiscFormatError, ...]:
+    file_sectors_errors: Mapping[str, DiscUnsupportedError] | None = None,
+) -> tuple[
+    DvdTitle | UnreadError | DiscFormatError | DiscUnsupportedError,
+    ...,
+]:
     """Return the titles a disc holding `files` gives.
 
     Args:
         files: The disc's files.
         sector_errors: The error a read of a sector of a file raises, as
             `FileSourceFake` takes them.
+        file_sectors_errors: The error finding a file's sectors raises, as
+            `FileSourceFake` takes them.
     """
-    return read_all(files=files, sector_errors=sector_errors).titles
+    return read_all(
+        files=files,
+        sector_errors=sector_errors,
+        file_sectors_errors=file_sectors_errors,
+    ).titles
 
 
 def read_title_1(vts_1_ifo: bytes) -> DvdTitle:
@@ -270,32 +347,55 @@ def test_dvd_titles_are_read_in_two_sweeps_across_the_disc() -> None:
     # Title 1 is in title set 2, so reading in title order would read title set
     # 2's tables first.
     files = make_files(vmg_ifo=make_vmg_ifo(titles=[(2, 1), (1, 1), (1, 2)]))
-    file_source = FileSourceFake(files=files)
+    file_source = make_file_source(files)
     titles = read_dvd_titles(file_source).titles
 
-    # Both copies of both IFO files are prefetched before any is read. Then each
-    # copy's first sector is read, title set 1's copies first, then title set
-    # 1's tables before title set 2's.
+    # Both copies of both IFO files, and every title VOB each title set may
+    # have, are prefetched before any is read. The title VOBs' paths are
+    # restated on purpose.
+    vob_paths = [
+        f"VIDEO_TS/VTS_{title_set_number:02}_{vob_number}.VOB"
+        for title_set_number in (1, 2)
+        for vob_number in range(1, 10)
+    ]
+    prefetch_paths = [
+        path for method, path in file_source.calls if method == "prefetch_files"
+    ]
+    assert prefetch_paths == [
+        VTS_1_IFO_PATH,
+        VTS_1_BUP_PATH,
+        *vob_paths[:9],
+        VTS_2_IFO_PATH,
+        VTS_2_BUP_PATH,
+        *vob_paths[9:],
+    ]
     ifo_paths = {VTS_1_IFO_PATH, VTS_1_BUP_PATH, VTS_2_IFO_PATH, VTS_2_BUP_PATH}
     ifo_calls = [
         (method, path)
         for method, path in file_source.calls
         if path in ifo_paths
     ]
-    assert ifo_calls[:4] == [
-        ("prefetch_files", VTS_1_IFO_PATH),
-        ("prefetch_files", VTS_1_BUP_PATH),
-        ("prefetch_files", VTS_2_IFO_PATH),
-        ("prefetch_files", VTS_2_BUP_PATH),
+    assert all(method == "prefetch_files" for method, _ in ifo_calls[:4])
+
+    # Then each copy's first sector is read, and each title set's title VOBs are
+    # found, title set 1's first, then title set 1's tables before title set
+    # 2's.
+    first_sweep_paths = [
+        path
+        for method, path in file_source.calls
+        if method in {"read_file_range", "read_file_sectors"}
+        and path in {*ifo_paths, VTS_1_VOB_PATH, VTS_2_VOB_PATH}
+    ]
+    assert first_sweep_paths[:6] == [
+        VTS_1_IFO_PATH,
+        VTS_1_BUP_PATH,
+        VTS_1_VOB_PATH,
+        VTS_2_IFO_PATH,
+        VTS_2_BUP_PATH,
+        VTS_2_VOB_PATH,
     ]
     read_paths = [
         path for method, path in ifo_calls if method == "read_file_range"
-    ]
-    assert read_paths[:4] == [
-        VTS_1_IFO_PATH,
-        VTS_1_BUP_PATH,
-        VTS_2_IFO_PATH,
-        VTS_2_BUP_PATH,
     ]
     table_paths = read_paths[4:]
     vts_1_read_count = table_paths.count(VTS_1_IFO_PATH)
@@ -754,6 +854,100 @@ def test_dvd_titles_of_a_title_set_whose_ifo_cant_be_read_arent_read() -> None:
     }
     titles = read_titles(files=make_files(), sector_errors=sector_errors)
     assert isinstance(titles[0], UnreadError)
+    assert titles[1] is titles[0]
+    assert titles[2] == EXPECTED_TITLES[2]
+
+
+def test_dvd_title_leaves_out_a_cell_past_its_title_sets_title_vobs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Title set 1's title VOB holds 250 sectors, so program chain 2's only cell,
+    # sectors 200 to 299, and program chain 3's, sectors 300 to 399, aren't all
+    # in it.
+    files = make_files()
+    files[VTS_1_VOB_PATH] = bytes(250 * SECTOR_SIZE_BYTES)
+    with caplog.at_level(logging.WARNING):
+        titles = read_titles(files)
+    title_1 = titles[0]
+    assert isinstance(title_1, DvdTitle)
+    assert title_1.parts == EXPECTED_TITLES[0].parts[:2]
+    assert title_1.chapter_starts == (0, 1)
+    assert title_1.has_cells_past_video
+    assert isinstance(titles[1], DiscFormatError)
+    assert str(titles[1]) == (
+        "title 2 has no video (its chapters name no program chain with a cell "
+        "that can be used)"
+    )
+    assert titles[2] == EXPECTED_TITLES[2]
+    assert warnings_of(caplog)[:2] == [
+        (
+            "a cell is left out of title 1 (cell 1 of program chain 2 in the "
+            "VTS_PGCIT of VTS_01_0, sectors 200 to 299, isn't all in title set "
+            "1's title VOBs (they're 250 sectors))"
+        ),
+        (
+            "chapter 3 of title 1 is left out (program chain 2 has no cell "
+            "that can be used)"
+        ),
+    ]
+
+
+def test_dvd_title_keeps_angle_2_if_angle_1s_cell_is_past_the_vobs() -> None:
+    # Cells 2 and 3 are an angle block, and angle 1's cell, cell 2, is past the
+    # title VOB's 400 sectors, so angle 2's is kept in its place.
+    pgc = make_vts_pgc(
+        entry_cells=[1],
+        cells=[
+            make_vts_cell(first_sector=0, last_sector=9),
+            make_vts_cell(first_sector=400, last_sector=409, flags=ANGLE_FIRST),
+            make_vts_cell(first_sector=10, last_sector=19, flags=ANGLE_LAST),
+        ],
+    )
+    title = read_title_1(make_vts_1_ifo(pgcs=[pgc], titles=[[(1, 1)]]))
+    assert [part.cell_number for part in title.parts] == [1, 3]
+    assert title.parts[1].is_angle_block
+    assert title.has_cells_past_video
+
+
+def test_dvd_title_says_another_angles_cell_is_past_the_vobs() -> None:
+    # Cells 2 and 3 are an angle block, and angle 2's cell, cell 3, is past the
+    # title VOB's 400 sectors. Angle 1's cell is kept all the same.
+    pgc = make_vts_pgc(
+        entry_cells=[1],
+        cells=[
+            make_vts_cell(first_sector=0, last_sector=9),
+            make_vts_cell(first_sector=10, last_sector=19, flags=ANGLE_FIRST),
+            make_vts_cell(first_sector=400, last_sector=409, flags=ANGLE_LAST),
+        ],
+    )
+    title = read_title_1(make_vts_1_ifo(pgcs=[pgc], titles=[[(1, 1)]]))
+    assert [part.cell_number for part in title.parts] == [1, 2]
+    assert title.has_cells_past_video
+
+
+def test_dvd_titles_of_a_title_set_without_title_vobs_arent_read() -> None:
+    files = make_files()
+    del files[VTS_1_VOB_PATH]
+    titles = read_titles(files)
+    assert isinstance(titles[0], DiscFormatError)
+    assert str(titles[0]) == (
+        "title set 1 has no title VOBs (no file or directory "
+        f"{VTS_1_VOB_PATH!a})"
+    )
+    assert titles[1] is titles[0]
+    assert titles[2] == EXPECTED_TITLES[2]
+
+
+def test_dvd_titles_of_a_title_set_with_unsupported_vobs_arent_read() -> None:
+    unsupported = DiscUnsupportedError("FAKE")
+    titles = read_titles(
+        files=make_files(),
+        file_sectors_errors={VTS_1_VOB_PATH: unsupported},
+    )
+    assert isinstance(titles[0], DiscUnsupportedError)
+    assert str(titles[0]) == (
+        "title set 1's first title VOB can't be used (FAKE)"
+    )
     assert titles[1] is titles[0]
     assert titles[2] == EXPECTED_TITLES[2]
 

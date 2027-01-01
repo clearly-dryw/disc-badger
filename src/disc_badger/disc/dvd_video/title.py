@@ -11,16 +11,27 @@
 # the table (`ifoRead_PGCIT_internal` in `src/ifo_read.c`). The title keeps the
 # rest of its video, unless none is left.
 #
+# A cell not all in its title set's title VOBs is left out too, as a cell that
+# can't be used, and the title says so: its video can't be located.
+#
 # The title sets' IFO files are read in two sweeps across the disc, rather than
 # one jump out and back for each: first each title set's two copies' first
 # sectors, as opening an IFO file checks them, then each title set's tables.
+# Each title set's title VOBs are found in the first sweep too, prefetched with
+# its IFO files, without reading the video.
 
 import logging
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from disc_badger.disc.disc_format_error import DiscFormatError
+from disc_badger.disc.disc_unsupported_error import DiscUnsupportedError
 from disc_badger.disc.dvd_video.ifo import make_ifo_copy_paths
+from disc_badger.disc.dvd_video.title_vobs import (
+    TitleVobs,
+    list_title_vob_paths,
+    read_title_vobs,
+)
 from disc_badger.disc.dvd_video.vmg import VmgTitle, read_vmg
 from disc_badger.disc.dvd_video.vts import (
     VTS_IFO_FILE_NUMBER,
@@ -32,9 +43,37 @@ from disc_badger.disc.dvd_video.vts import (
     make_vts_file_name,
 )
 from disc_badger.disc.file_source import FileSource
-from disc_badger.disc.sector_source import UnreadError
+from disc_badger.disc.sector_source import SectorRange, UnreadError
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _TitleSet:
+    """A title set: its tables, and where its video is on the disc.
+
+    Attributes:
+        vts: Its tables.
+        vobs: Its title VOBs, which hold its titles' video.
+    """
+
+    vts: Vts
+    vobs: TitleVobs
+
+
+@dataclass
+class _PgcParts:
+    """What adding a program chain's cells to a title's parts found.
+
+    Attributes:
+        part_indexes: The index in the title's parts of the part each usable
+            cell is played as, by the cell's number.
+        has_cells_past_video: Whether any cell isn't all in the title set's
+            title VOBs, so was left out.
+    """
+
+    part_indexes: dict[int, int]
+    has_cells_past_video: bool
 
 
 @dataclass(frozen=True)
@@ -46,6 +85,7 @@ class DvdPart:
         first_sector: Its first sector, counted from the start of the title
             set's title VOBs.
         last_sector: Its last sector, counted likewise.
+        sector_range: Where those sectors are on the disc.
         playback_time: How long it plays, in seconds.
         pgc_number: Which of the title set's program chains it's from, from 1.
         cell_number: Which of that program chain's cells it is, from 1.
@@ -59,6 +99,7 @@ class DvdPart:
     title_set_number: int
     first_sector: int
     last_sector: int
+    sector_range: SectorRange
     playback_time: Fraction
     pgc_number: int
     cell_number: int
@@ -83,6 +124,10 @@ class DvdTitle:
             the program chains it plays.
         is_random: Whether a player plays any of its program chains' programs in
             a random order.
+        has_cells_past_video: Whether any cell of the program chains it plays
+            isn't all in its title set's title VOBs, so was left out: the disc's
+            tables and its file system disagree, and part of its video is
+            missing. A cell of an angle other than angle 1 counts too.
         used_backup: Whether its title set's IFO's backup copy gave any sector
             used, because the primary copy couldn't give it, or a table in it
             wasn't valid.
@@ -95,6 +140,7 @@ class DvdTitle:
     chapter_starts: tuple[int, ...]
     playback_time: Fraction
     is_random: bool
+    has_cells_past_video: bool
     used_backup: bool
 
 
@@ -103,15 +149,19 @@ class DvdTitles:
     """What the disc's tables say about its titles.
 
     Attributes:
-        titles: Each title, title 1 first: a `DvdTitle`, or an `UnreadError` or
-            a `DiscFormatError` saying why the title can't be read. One title
-            that can't be read leaves the others readable, so a caller checks
-            each with `isinstance`, and uses the others.
+        titles: Each title, title 1 first: a `DvdTitle`, or an `UnreadError`, a
+            `DiscFormatError`, or a `DiscUnsupportedError` saying why the title
+            can't be read. One title that can't be read leaves the others
+            readable, so a caller checks each with `isinstance`, and uses the
+            others.
         vmg_used_backup: Whether `VIDEO_TS.BUP` gave any sector used, because
             `VIDEO_TS.IFO` couldn't give it, or its title table wasn't valid.
     """
 
-    titles: tuple[DvdTitle | UnreadError | DiscFormatError, ...]
+    titles: tuple[
+        DvdTitle | UnreadError | DiscFormatError | DiscUnsupportedError,
+        ...,
+    ]
     vmg_used_backup: bool
 
 
@@ -157,7 +207,7 @@ def _divide_into_runs(
 
 
 def _make_part(
-    vts: Vts,
+    title_set: _TitleSet,
     pgc_number: int,
     cell_number: int,
     cell: VtsCell,
@@ -165,15 +215,19 @@ def _make_part(
     """Return the part a title plays a cell as.
 
     Args:
-        vts: The cell's title set's tables.
+        title_set: The cell's title set. Its title VOBs must hold the cell.
         pgc_number: The cell's program chain's number, from 1.
         cell_number: The cell's number in its program chain, from 1.
         cell: The cell.
     """
     return DvdPart(
-        title_set_number=vts.number,
+        title_set_number=title_set.vts.number,
         first_sector=cell.first_sector,
         last_sector=cell.last_sector,
+        sector_range=title_set.vobs.find_sector_range(
+            first_sector=cell.first_sector,
+            last_sector=cell.last_sector,
+        ),
         playback_time=cell.playback_time,
         pgc_number=pgc_number,
         cell_number=cell_number,
@@ -186,43 +240,73 @@ def _make_part(
 def _add_pgc_parts(
     pgc: VtsPgc,
     pgc_number: int,
-    vts: Vts,
+    title_set: _TitleSet,
     title_name: str,
     parts: list[DvdPart],
-) -> dict[int, int]:
+) -> _PgcParts:
     """Add a program chain's kept cells to a title's parts.
 
     Of each run of cells, the first is kept: angle 1's cell of an angle block,
-    or a cell outside one.
+    or a cell outside one. A cell not all in the title VOBs can't be used.
 
     Args:
         pgc: The program chain.
         pgc_number: Its number, from 1.
-        vts: Its title set's tables.
+        title_set: Its title set.
         title_name: How a message names the title, such as "title 1".
         parts: The title's parts so far, which the kept cells' parts are added
             to.
 
     Returns:
-        Each usable cell's part's index in `parts`, by the cell's number.
+        Where the usable cells' parts are, and whether a cell is past the video.
     """
+    # Take a cell not all in the title VOBs as one that can't be used: its video
+    # can't be located. An angle block then keeps its next cell, and a chapter
+    # starting there starts at the nearest usable cell.
+    vobs = title_set.vobs
+    cells: list[VtsCell | DiscFormatError] = []
+    has_cells_past_video = False
+    for cell_number, cell in enumerate(pgc.cells, start=1):
+        if isinstance(cell, VtsCell) and not vobs.holds_sectors(
+            first_sector=cell.first_sector,
+            last_sector=cell.last_sector,
+        ):
+            cell_name = title_set.vts.describe_cell(
+                pgc_number=pgc_number,
+                cell_number=cell_number,
+            )
+            message = (
+                f"{cell_name}, sectors {cell.first_sector} to "
+                f"{cell.last_sector}, isn't all in title set "
+                f"{title_set.vts.number}'s title VOBs (they're "
+                f"{vobs.sector_range.sector_count} sectors)"
+            )
+            cells.append(DiscFormatError(message))
+            has_cells_past_video = True
+            continue
+        cells.append(cell)
+
     # Divide the cells into runs, and keep the first of each. Every cell of a
     # run is played as the cell kept, so a chapter starting at another angle's
     # cell starts at angle 1's.
     part_indexes: dict[int, int] = {}
-    for run in _divide_into_runs(cells=pgc.cells, title_name=title_name):
+    for run in _divide_into_runs(cells=tuple(cells), title_name=title_name):
         kept_number, kept_cell = run[0]
         for cell_number, _ in run:
             part_indexes[cell_number] = len(parts)
         parts.append(
             _make_part(
-                vts=vts,
+                title_set=title_set,
                 pgc_number=pgc_number,
                 cell_number=kept_number,
                 cell=kept_cell,
             ),
         )
-    return part_indexes
+
+    return _PgcParts(
+        part_indexes=part_indexes,
+        has_cells_past_video=has_cells_past_video,
+    )
 
 
 def _find_chapter_start(
@@ -335,7 +419,7 @@ def _read_chapters(
 def _build_title(
     number: int,
     vmg_title: VmgTitle,
-    vts: Vts,
+    title_set: _TitleSet,
 ) -> DvdTitle:
     """Build a title from its title set's tables.
 
@@ -345,7 +429,7 @@ def _build_title(
     Args:
         number: The title's number on the disc, from 1.
         vmg_title: The title's entry in the Video Manager's title table.
-        vts: The title's title set's tables.
+        title_set: The title's title set.
 
     Returns:
         The title.
@@ -358,6 +442,7 @@ def _build_title(
             has a cell that can be used.
     """
     # Read the title's chapters, and how many program chains its title set has.
+    vts = title_set.vts
     title_name = f"title {number}"
     chapters = _read_chapters(
         vts=vts,
@@ -370,7 +455,7 @@ def _build_title(
     # chains the chapters name to the title's parts as they're met.
     parts: list[DvdPart] = []
     pgcs: dict[int, VtsPgc | DiscFormatError] = {}
-    pgc_part_indexes: dict[int, dict[int, int]] = {}
+    pgc_parts: dict[int, _PgcParts] = {}
     chapter_starts: list[int] = []
     for chapter_number, chapter in enumerate(chapters, start=1):
         # Leave out a chapter in a program chain the title set doesn't list.
@@ -400,11 +485,11 @@ def _build_title(
 
         # Add the program chain's kept cells to the title's parts the first time
         # a chapter names it.
-        if pgc_number not in pgc_part_indexes:
-            pgc_part_indexes[pgc_number] = _add_pgc_parts(
+        if pgc_number not in pgc_parts:
+            pgc_parts[pgc_number] = _add_pgc_parts(
                 pgc=pgc,
                 pgc_number=pgc_number,
-                vts=vts,
+                title_set=title_set,
                 title_name=title_name,
                 parts=parts,
             )
@@ -414,7 +499,7 @@ def _build_title(
             chapter=chapter,
             chapter_name=chapter_name,
             pgc=pgc,
-            part_indexes=pgc_part_indexes[pgc_number],
+            part_indexes=pgc_parts[pgc_number].part_indexes,
         )
         if part_index is None:
             continue
@@ -441,18 +526,22 @@ def _build_title(
             start=Fraction(0),
         ),
         is_random=any(pgc.is_random for pgc in played_pgcs),
+        has_cells_past_video=any(
+            added_parts.has_cells_past_video
+            for added_parts in pgc_parts.values()
+        ),
         used_backup=vts.used_backup,
     )
 
 
 def _build_titles(
-    vts: Vts,
+    title_set: _TitleSet,
     vmg_titles: list[tuple[int, VmgTitle]],
 ) -> dict[int, DvdTitle | UnreadError | DiscFormatError]:
     """Build a title set's titles from its tables.
 
     Args:
-        vts: The title set's tables.
+        title_set: The title set.
         vmg_titles: The title set's titles, each as its number on the disc and
             its entry in the Video Manager's title table.
 
@@ -466,7 +555,7 @@ def _build_titles(
             titles[number] = _build_title(
                 number=number,
                 vmg_title=vmg_title,
-                vts=vts,
+                title_set=title_set,
             )
         except (UnreadError, DiscFormatError) as error:
             titles[number] = error
@@ -476,7 +565,7 @@ def _build_titles(
     # need a sector an earlier one didn't.
     return {
         number: (
-            replace(title, used_backup=vts.used_backup)
+            replace(title, used_backup=title_set.vts.used_backup)
             if isinstance(title, DvdTitle)
             else title
         )
@@ -487,35 +576,49 @@ def _build_titles(
 def _read_title_set(
     file_source: FileSource,
     number: int,
-) -> Vts:
-    """Return a title set's tables, from its IFO file or the IFO's backup.
+) -> _TitleSet:
+    """Return a title set's tables and where its title VOBs are.
+
+    The tables are from its IFO file or the IFO's backup.
 
     Args:
         file_source: The disc's files.
         number: The title set's number, from 1 to 99.
 
     Returns:
-        The title set's tables.
+        The title set.
 
     Raises:
         UnreadError: If no copy of the IFO could be chosen, and something needed
-            to check one wasn't read.
+            to check one wasn't read; or if a sector finding the title VOBs
+            needs wasn't read.
         DiscFormatError: If neither copy of the IFO is there, or no copy could
-            be chosen, and everything needed to check them was read.
+            be chosen, and everything needed to check them was read; or if the
+            first title VOB isn't there, or can't be used as its structures
+            aren't valid.
+        DiscUnsupportedError: If the first title VOB can't be used as its
+            structures say where its data is in a way Disc Badger doesn't
+            support.
     """
     # Find the IFO file. The Video Manager lists the title set, so a missing IFO
     # file is a fault of the disc's tables, as one that can't be used is.
     try:
-        return Vts(file_source=file_source, number=number)
+        vts = Vts(file_source=file_source, number=number)
     except FileNotFoundError as error:
         message = f"title set {number} has no tables ({error})"
         raise DiscFormatError(message) from error
+
+    # Find where the title VOBs, which hold the titles' video, are.
+    return _TitleSet(
+        vts=vts,
+        vobs=read_title_vobs(file_source=file_source, title_set_number=number),
+    )
 
 
 def read_dvd_titles(file_source: FileSource) -> DvdTitles:
     """Read each title's video and chapters, from the disc's tables.
 
-    Only the tables are read, never the video.
+    Only the tables, and where the title VOBs are, are read, never the video.
 
     Args:
         file_source: The disc's files.
@@ -533,7 +636,10 @@ def read_dvd_titles(file_source: FileSource) -> DvdTitles:
     # Read the Video Manager's title table, and group its titles by title set.
     # If a title's entry in the table can't be used, keep why.
     vmg = read_vmg(file_source)
-    titles: dict[int, DvdTitle | UnreadError | DiscFormatError] = {}
+    titles: dict[
+        int,
+        DvdTitle | UnreadError | DiscFormatError | DiscUnsupportedError,
+    ] = {}
     vmg_titles_by_set: dict[int, list[tuple[int, VmgTitle]]] = {}
     for number, vmg_title in enumerate(vmg.titles, start=1):
         if isinstance(vmg_title, DiscFormatError):
@@ -544,36 +650,39 @@ def read_dvd_titles(file_source: FileSource) -> DvdTitles:
         )
     title_set_numbers = sorted(vmg_titles_by_set)
 
-    # Prefetch both copies of every title set's IFO file before reading any.
-    # What finds them, such as UDF's File Entries, typically sits together near
-    # the start of the disc, and the copies across it, so finding each just
-    # before reading it would move the drive's head out and back once for each
-    # title set, typically a few tenths of a second each way.
+    # Prefetch both copies of every title set's IFO file, and its title VOBs,
+    # before reading any. What finds them, such as UDF's File Entries, typically
+    # sits together near the start of the disc, and the copies across it, so
+    # finding each just before reading it would move the drive's head out and
+    # back once for each title set, typically a few tenths of a second each way.
     file_source.prefetch_files(
         [
             path
             for number in title_set_numbers
-            for path in make_ifo_copy_paths(
-                make_vts_file_name(
-                    number=number,
-                    file_number=VTS_IFO_FILE_NUMBER,
+            for path in (
+                *make_ifo_copy_paths(
+                    make_vts_file_name(
+                        number=number,
+                        file_number=VTS_IFO_FILE_NUMBER,
+                    ),
                 ),
+                *list_title_vob_paths(number),
             )
         ],
     )
 
-    # Find each title set's IFO file in number order, the order a DVD typically
-    # records them in, so the drive reads both copies' first sectors in one
-    # sweep across the disc. If a title set's can't be found, keep why for each
-    # of its titles.
-    title_sets: dict[int, Vts] = {}
+    # Find each title set's IFO file and title VOBs in number order, the order a
+    # DVD typically records them in, so the drive reads both copies' first
+    # sectors in one sweep across the disc. If a title set's can't be found,
+    # keep why for each of its titles.
+    title_sets: dict[int, _TitleSet] = {}
     for title_set_number in title_set_numbers:
         try:
             title_sets[title_set_number] = _read_title_set(
                 file_source=file_source,
                 number=title_set_number,
             )
-        except (UnreadError, DiscFormatError) as error:
+        except (UnreadError, DiscFormatError, DiscUnsupportedError) as error:
             titles.update(
                 (number, error)
                 for number, _ in vmg_titles_by_set[title_set_number]
@@ -581,10 +690,10 @@ def read_dvd_titles(file_source: FileSource) -> DvdTitles:
 
     # Build each title set's titles from its tables, in number order, so the
     # drive reads the tables in a second sweep.
-    for title_set_number, vts in title_sets.items():
+    for title_set_number, title_set in title_sets.items():
         titles.update(
             _build_titles(
-                vts=vts,
+                title_set=title_set,
                 vmg_titles=vmg_titles_by_set[title_set_number],
             ),
         )
