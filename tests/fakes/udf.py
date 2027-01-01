@@ -19,7 +19,12 @@ from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.udf.allocation_descriptor import UdfExtentRecorded
 from disc_badger.disc.udf.descriptor_tag import TagIdentifier
 from disc_badger.disc.udf.directory import UdfDirectoryEntry
-from disc_badger.disc.udf.partition import UdfBlockAddress, UdfPartitionPhysical
+from disc_badger.disc.udf.partition import (
+    UdfBlockAddress,
+    UdfPartition,
+    UdfPartitionMetadata,
+    UdfPartitionPhysical,
+)
 from disc_badger.disc.udf.volume import UdfVolume
 from tests.fakes.file_source import FileSourceFake
 from tests.fakes.sector_source import SectorSourceFake
@@ -102,6 +107,15 @@ EXPECTED_VOLUME = UdfVolume(
         address=UdfBlockAddress(partition=PARTITION, block=FILE_SET_BLOCK),
         size_bytes=2048,
     ),
+)
+
+# The metadata partition `make_metadata_udf_sectors` builds, as the reader
+# should find it.
+METADATA_PARTITION = UdfPartitionMetadata(
+    physical_partition=PARTITION,
+    metadata_file_block=METADATA_FILE_BLOCK,
+    mirror_file_block=MIRROR_FILE_BLOCK,
+    mirror_has_own_copy=True,
 )
 
 COMPRESSION_ID_8_BITS = 8
@@ -286,6 +300,24 @@ def make_short_ad(
             extent of allocation descriptors.
     """
     return _pack_u32(extent_type << 30 | size_bytes) + _pack_u32(block)
+
+
+def make_recorded_extent(
+    block: int,
+    size_bytes: int,
+    partition: UdfPartition = PARTITION,
+) -> UdfExtentRecorded:
+    """Return an extent recorded at `block` of `partition`.
+
+    Args:
+        block: The extent's first block.
+        size_bytes: How many bytes it holds.
+        partition: The partition holding it.
+    """
+    return UdfExtentRecorded(
+        address=UdfBlockAddress(partition=partition, block=block),
+        size_bytes=size_bytes,
+    )
 
 
 def make_long_ad(

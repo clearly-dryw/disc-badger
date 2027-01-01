@@ -157,8 +157,8 @@ class FileSourceFake(FileSource):
             if error is not None:
                 raise error
 
-    def _find_file_data(self, path: str) -> bytes:
-        """Return the data of the file at `path`.
+    def _find_file(self, path: str) -> tuple[str, ...]:
+        """Return the names in the path of the file at `path`, case folded.
 
         Args:
             path: The file's path. It may not hold the names `.` or `..`.
@@ -176,7 +176,22 @@ class FileSourceFake(FileSource):
             raise IsADirectoryError(f"{path!a} is a directory")
         if folded not in self._files:
             raise FileNotFoundError(f"no file or directory {path!a}")
-        return self._files[folded]
+        return folded
+
+    def _find_file_data(self, path: str) -> bytes:
+        """Return the data of the file at `path`.
+
+        Args:
+            path: The file's path. It may not hold the names `.` or `..`.
+
+        Raises:
+            UnreadError: If that's the error given for `path`, or a path it's
+                under.
+            DiscFormatError: If that's the error given likewise.
+            FileNotFoundError: If nothing is at `path`.
+            IsADirectoryError: If there's a directory at `path`.
+        """
+        return self._files[self._find_file(path)]
 
     @override
     def list_directory(self, path: str) -> tuple[str, ...]:

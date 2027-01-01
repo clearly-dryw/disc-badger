@@ -9,17 +9,12 @@ import pytest
 from disc_badger.disc import SECTOR_SIZE_BYTES, DiscFormatError, UnreadError
 from disc_badger.disc.udf.allocation_descriptor import (
     UdfExtentEmbedded,
-    UdfExtentRecorded,
     UdfExtentUnrecorded,
 )
 from disc_badger.disc.udf.directory import UdfDirectory
 from disc_badger.disc.udf.file_entry import UdfFileEntry
 from disc_badger.disc.udf.file_system import UdfFileSystem
-from disc_badger.disc.udf.partition import (
-    UdfBlockAddress,
-    UdfPartition,
-    UdfPartitionMetadata,
-)
+from disc_badger.disc.udf.partition import UdfBlockAddress
 from tests.fakes import (
     DIRECTORY_FILE_TYPE,
     DIRECTORY_PATH,
@@ -30,6 +25,7 @@ from tests.fakes import (
     METADATA_FILE_EXTENTS,
     METADATA_FILE_TYPE,
     METADATA_MIRROR_FILE_TYPE,
+    METADATA_PARTITION,
     MIRROR_FILE_BLOCK,
     MIRROR_FILE_EXTENTS,
     PARTITION,
@@ -48,6 +44,7 @@ from tests.fakes import (
     make_file_set_descriptor,
     make_long_ad,
     make_metadata_udf_sectors,
+    make_recorded_extent,
     make_sector_source,
     make_short_ad,
     make_terminating_descriptor,
@@ -101,24 +98,6 @@ def make_entry_sectors(
     for block, data in (blocks or {}).items():
         sectors[PARTITION_FIRST_LBA + block] = data
     return sectors
-
-
-def make_recorded_extent(
-    block: int,
-    size_bytes: int,
-    partition: UdfPartition = PARTITION,
-) -> UdfExtentRecorded:
-    """Return an extent recorded at `block` of `partition`.
-
-    Args:
-        block: The extent's first block.
-        size_bytes: How many bytes it holds.
-        partition: The partition holding it.
-    """
-    return UdfExtentRecorded(
-        address=UdfBlockAddress(partition=partition, block=block),
-        size_bytes=size_bytes,
-    )
 
 
 def test_file_system_finds_the_root_directory() -> None:
@@ -850,12 +829,6 @@ def test_read_file_range_refuses_a_block_outside_its_partition() -> None:
 # Metadata partitions
 ################################################################################
 
-METADATA_PARTITION = UdfPartitionMetadata(
-    physical_partition=PARTITION,
-    metadata_file_block=METADATA_FILE_BLOCK,
-    mirror_file_block=MIRROR_FILE_BLOCK,
-    mirror_has_own_copy=True,
-)
 METADATA_FILE_LBA = PARTITION_FIRST_LBA + METADATA_FILE_BLOCK
 MIRROR_FILE_LBA = PARTITION_FIRST_LBA + MIRROR_FILE_BLOCK
 METADATA_LBAS = list_metadata_block_lbas(METADATA_FILE_EXTENTS)
