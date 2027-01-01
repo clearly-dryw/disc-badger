@@ -12,9 +12,7 @@
 # The TT_SRPT (Title Search Pointer Table) lists the disc's titles, from
 # libdvdread's `tt_srpt_t` and `title_info_t`::
 #
-#     bytes 0-1  nr_of_srpts: how many titles it lists
-#     bytes 2-3  zero_1
-#     bytes 4-7  last_byte: the offset of its last byte
+#     bytes 0-7  its header, as `table_header.py` gives its layout
 #     bytes 8-   title: each title's entry, title 1 first, back to back, 12
 #                bytes each
 #
@@ -38,6 +36,10 @@ from dataclasses import dataclass
 
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.dvd_video.ifo import VMG_NAME, IfoFile
+from disc_badger.disc.dvd_video.table_header import (
+    TABLE_HEADER_SIZE_BYTES,
+    read_table_header,
+)
 from disc_badger.disc.dvd_video.vts import (
     TITLE_MAX_CHAPTERS,
     VTS_MAX_NUMBER,
@@ -56,11 +58,6 @@ _TT_SRPT_SECTOR_BYTES = slice(196, 200)
 # tt_srpt.
 _VMGI_MAT_READ_SIZE_BYTES = _TT_SRPT_SECTOR_BYTES.stop  # 200
 
-# The TT_SRPT's header, and its fields.
-_TT_SRPT_HEADER_SIZE_BYTES = 8
-_TITLE_COUNT_BYTES = slice(0, 2)
-_LAST_BYTE_BYTES = slice(4, 8)
-
 # A title's entry in the TT_SRPT, and its fields.
 _TITLE_ENTRY_SIZE_BYTES = 12
 _ANGLE_COUNT_BYTE = 1
@@ -68,10 +65,10 @@ _CHAPTER_COUNT_BYTES = slice(2, 4)
 _TITLE_SET_NUMBER_BYTE = 6
 _TITLE_SET_TITLE_NUMBER_BYTE = 7
 
-# The smallest last_byte holding the first title's entry: the offset of that
-# entry's last byte.
-_TT_SRPT_MIN_LAST_BYTE = (
-    _TT_SRPT_HEADER_SIZE_BYTES + _TITLE_ENTRY_SIZE_BYTES - 1  # 19
+# The smallest TT_SRPT holding the first title's entry: its header and that
+# entry.
+_TT_SRPT_MIN_SIZE_BYTES = (
+    TABLE_HEADER_SIZE_BYTES + _TITLE_ENTRY_SIZE_BYTES  # 20
 )
 
 # A disc lists at most 99 titles, as libdvdread checks. A real disc typically
@@ -210,13 +207,14 @@ def _read_title_count(
             or the TT_SRPT lists none or more than are allowed, or its last_byte
             ends it before its first title's entry ends.
     """
-    header = ifo.read_range(
-        offset=tt_srpt_offset,
-        size_bytes=_TT_SRPT_HEADER_SIZE_BYTES,
+    header = read_table_header(
+        ifo=ifo,
+        ifo_offset=tt_srpt_offset,
+        entry_size_bytes=_TITLE_ENTRY_SIZE_BYTES,
     )
 
     # Check how many titles it lists.
-    title_count = int.from_bytes(header[_TITLE_COUNT_BYTES], byteorder="big")
+    title_count = header.entry_count
     if not (1 <= title_count <= _VMG_MAX_TITLES):
         message = (
             f"the TT_SRPT lists {title_count} titles (1 to {_VMG_MAX_TITLES} "
@@ -225,24 +223,23 @@ def _read_title_count(
         raise DiscFormatError(message)
 
     # If last_byte is 0, the title count alone says where the table ends.
-    last_byte = int.from_bytes(header[_LAST_BYTE_BYTES], byteorder="big")
-    if last_byte == 0:
+    if header.size_bytes is None:
         return title_count
 
     # If last_byte ends the table before the first title's entry ends, the table
     # holds no title, so raise.
-    if last_byte < _TT_SRPT_MIN_LAST_BYTE:
+    if header.size_bytes < _TT_SRPT_MIN_SIZE_BYTES:
         message = (
-            f"the TT_SRPT ends at byte {last_byte} (at least "
-            f"{_TT_SRPT_MIN_LAST_BYTE} required, to hold its first title's "
-            "entry)"
+            f"the TT_SRPT ends at byte {header.size_bytes - 1} (at least "
+            f"{_TT_SRPT_MIN_SIZE_BYTES - 1} required, to hold its first "
+            "title's entry)"
         )
         raise DiscFormatError(message)
 
     # If last_byte ends the table before the last title's entry, take only the
     # entries it holds, as libdvdread does: the bytes past the table aren't the
     # entries'.
-    held_size_bytes = last_byte + 1 - _TT_SRPT_HEADER_SIZE_BYTES
+    held_size_bytes = header.size_bytes - TABLE_HEADER_SIZE_BYTES
     held_count = held_size_bytes // _TITLE_ENTRY_SIZE_BYTES
     if held_count < title_count:
         _LOGGER.warning(
@@ -250,7 +247,7 @@ def _read_title_count(
             "ends at byte %d)",
             held_count,
             title_count,
-            last_byte,
+            header.size_bytes - 1,
         )
     return min(title_count, held_count)
 
@@ -340,7 +337,7 @@ def _read_titles(ifo: IfoFile) -> tuple[VmgTitle | DiscFormatError, ...]:
 
     # Read their entries, and parse each.
     entries = ifo.read_range(
-        offset=tt_srpt_offset + _TT_SRPT_HEADER_SIZE_BYTES,
+        offset=tt_srpt_offset + TABLE_HEADER_SIZE_BYTES,
         size_bytes=title_count * _TITLE_ENTRY_SIZE_BYTES,
     )
     return tuple(

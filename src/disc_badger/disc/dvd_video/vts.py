@@ -13,9 +13,7 @@
 # The VTS_PTT_SRPT (Part of Title Search Pointer Table) lists each of the title
 # set's titles' chapters, from libdvdread's `vts_ptt_srpt_t`::
 #
-#     bytes 0-1  nr_of_srpts: how many titles it lists
-#     bytes 2-3  zero_1
-#     bytes 4-7  last_byte: the offset of its last byte
+#     bytes 0-7  its header, as `table_header.py` gives its layout
 #     bytes 8-   ttu_offset: where each title's chapters start, as an offset
 #                from the start of the table, title 1 first, back to back, 4
 #                bytes each
@@ -34,9 +32,7 @@
 # The VTS_PGCIT (Program Chain Information Table) lists the title set's program
 # chains, from libdvdread's `pgcit_t`::
 #
-#     bytes 0-1  nr_of_pgci_srp: how many program chains it lists
-#     bytes 2-3  zero_1
-#     bytes 4-7  last_byte: the offset of its last byte
+#     bytes 0-7  its header, as `table_header.py` gives its layout
 #     bytes 8-   pgci_srp: a pointer to each program chain, program chain 1
 #                first, back to back, 8 bytes each
 #
@@ -84,6 +80,11 @@ from fractions import Fraction
 from disc_badger.disc.disc_format_error import DiscFormatError
 from disc_badger.disc.dvd_video.ifo import IfoFile
 from disc_badger.disc.dvd_video.playback_time import parse_playback_time
+from disc_badger.disc.dvd_video.table_header import (
+    TABLE_HEADER_SIZE_BYTES,
+    TableHeader,
+    read_table_header,
+)
 from disc_badger.disc.file_source import FileSource
 from disc_badger.disc.sector_source import SECTOR_SIZE_BYTES
 
@@ -96,12 +97,6 @@ _PGCIT_SECTOR_BYTES = slice(204, 208)
 # How much of the VTSI_MAT is read: up to the end of its last field used,
 # vts_pgcit.
 _VTSI_MAT_READ_SIZE_BYTES = _PGCIT_SECTOR_BYTES.stop  # 208
-
-# The header of a table listing entries, such as the VTS_PTT_SRPT, and its
-# fields.
-_TABLE_HEADER_SIZE_BYTES = 8
-_ENTRY_COUNT_BYTES = slice(0, 2)
-_LAST_BYTE_BYTES = slice(4, 8)
 
 # A title's offset, in the VTS_PTT_SRPT's list after its header.
 _TITLE_OFFSET_SIZE_BYTES = 4
@@ -176,25 +171,6 @@ class _VtsiMat:
 
     ptt_srpt_sector: int
     pgcit_sector: int
-
-
-@dataclass(frozen=True)
-class _TableHeader:
-    """What the header of a table listing entries says.
-
-    Attributes:
-        ifo_offset: Where the table starts, in bytes from the start of the IFO.
-        entry_count: How many entries it lists.
-        list_end: The offset of the first byte after its list of entries, from
-            the start of the table.
-        size_bytes: How many bytes it holds, or None if its last_byte is 0, so
-            it doesn't say.
-    """
-
-    ifo_offset: int
-    entry_count: int
-    list_end: int
-    size_bytes: int | None
 
 
 @dataclass(frozen=True)
@@ -274,28 +250,6 @@ class VtsPgc:
     is_random: bool
     program_entry_cells: tuple[int | DiscFormatError, ...]
     cells: tuple[VtsCell | DiscFormatError, ...]
-
-
-def _parse_table_header(
-    header: bytes,
-    ifo_offset: int,
-    entry_size_bytes: int,
-) -> _TableHeader:
-    """Return what the header of a table listing entries says.
-
-    Args:
-        header: The header's bytes.
-        ifo_offset: Where the table starts, in bytes from the start of the IFO.
-        entry_size_bytes: The size of each entry in the table's list.
-    """
-    entry_count = int.from_bytes(header[_ENTRY_COUNT_BYTES], byteorder="big")
-    last_byte = int.from_bytes(header[_LAST_BYTE_BYTES], byteorder="big")
-    return _TableHeader(
-        ifo_offset=ifo_offset,
-        entry_count=entry_count,
-        list_end=_TABLE_HEADER_SIZE_BYTES + entry_count * entry_size_bytes,
-        size_bytes=last_byte + 1 if last_byte else None,
-    )
 
 
 def _parse_chapter(entry: bytes) -> VtsChapter:
@@ -387,7 +341,7 @@ def _parse_program_entry(
 
 
 def _log_if_past_end(
-    header: _TableHeader,
+    header: TableHeader,
     end: int,
     description: str,
 ) -> None:
@@ -507,7 +461,7 @@ class Vts:
             raise DiscFormatError(message)
         return sector * SECTOR_SIZE_BYTES
 
-    def _read_ptt_srpt_header(self, ptt_srpt_offset: int) -> _TableHeader:
+    def _read_ptt_srpt_header(self, ptt_srpt_offset: int) -> TableHeader:
         """Read the VTS_PTT_SRPT's header.
 
         Args:
@@ -523,11 +477,8 @@ class Vts:
                 header isn't valid.
         """
         name = self._ptt_srpt_name
-        header = _parse_table_header(
-            header=self._ifo.read_range(
-                offset=ptt_srpt_offset,
-                size_bytes=_TABLE_HEADER_SIZE_BYTES,
-            ),
+        header = read_table_header(
+            ifo=self._ifo,
             ifo_offset=ptt_srpt_offset,
             entry_size_bytes=_TITLE_OFFSET_SIZE_BYTES,
         )
@@ -555,7 +506,7 @@ class Vts:
 
         return header
 
-    def _read_pgcit_header(self, pgcit_offset: int) -> _TableHeader:
+    def _read_pgcit_header(self, pgcit_offset: int) -> TableHeader:
         """Read the VTS_PGCIT's header.
 
         Any count of program chains is read, 0 too, as libdvdread reads it, and
@@ -573,18 +524,15 @@ class Vts:
             UnreadError: If a sector it needs wasn't read from either copy.
             DiscFormatError: If the IFO is too short to hold the header.
         """
-        return _parse_table_header(
-            header=self._ifo.read_range(
-                offset=pgcit_offset,
-                size_bytes=_TABLE_HEADER_SIZE_BYTES,
-            ),
+        return read_table_header(
+            ifo=self._ifo,
             ifo_offset=pgcit_offset,
             entry_size_bytes=_PGC_POINTER_SIZE_BYTES,
         )
 
     def _read_pgc_list(
         self,
-        header: _TableHeader,
+        header: TableHeader,
         pgc_start: int,
         list_offset: int,
         size_bytes: int,
@@ -687,8 +635,8 @@ class Vts:
         # next title's start, or for the last title, where the table ends. If
         # the table doesn't say, raise.
         offset_list = self._ifo.read_range(
-            offset=header.ifo_offset + _TABLE_HEADER_SIZE_BYTES,
-            size_bytes=header.list_end - _TABLE_HEADER_SIZE_BYTES,
+            offset=header.ifo_offset + TABLE_HEADER_SIZE_BYTES,
+            size_bytes=header.list_end - TABLE_HEADER_SIZE_BYTES,
         )
         title_offsets = [
             int.from_bytes(
@@ -836,7 +784,7 @@ class Vts:
         pointer = self._ifo.read_range(
             offset=(
                 header.ifo_offset
-                + _TABLE_HEADER_SIZE_BYTES
+                + TABLE_HEADER_SIZE_BYTES
                 + (pgc_number - 1) * _PGC_POINTER_SIZE_BYTES
             ),
             size_bytes=_PGC_POINTER_SIZE_BYTES,
